@@ -24,7 +24,7 @@ const base = `http://localhost:${args.port}`;
 let state: string | undefined = randomBytes(16).toString("hex");
 
 const manifest = {
-  name: "marshal-factory-naimneman99",
+  name: "Instelit Factory (naimneman99)",
   url: "https://github.com/naimneman99/marshal-factory",
   hook_attributes: { url: `${ingestBase}/webhooks/github`, active: true },
   redirect_url: `${base}/callback`,

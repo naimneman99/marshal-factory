@@ -77,13 +77,13 @@ const EXPECTED = {
         "comment",
         "src-pr",
         "368968ca-5f44-4b9f-8953-4b89e8bcd24c",
-        "marshal-factory has a pull request ready for review: https://g/pr/1\n\ndone"
+        "Instelit has a pull request ready for review: https://g/pr/1\n\ndone"
       ],
       [
         "comment",
         "src-wait",
         "4ac8711f-b5ac-4093-b778-86a8e21f9bab",
-        "marshal-factory stopped and needs an answer before it can continue:\n\nWhich layout?"
+        "Instelit stopped and needs an answer before it can continue:\n\nWhich layout?"
       ],
       [
         "labelsOf",
@@ -111,7 +111,7 @@ const EXPECTED = {
         "comment",
         "src-fail",
         "b1e0641a-e8ae-43b6-a329-344171e78538",
-        "marshal-factory gave up on this issue (attempt 2): boom\n\nAdd the `factory` label again to retry."
+        "Instelit gave up on this issue (attempt 2): boom\n\nAdd the `factory` label again to retry."
       ],
       [
         "update",
@@ -131,7 +131,7 @@ const EXPECTED = {
         "comment",
         "src-q1",
         "e859071b-d221-4990-bacb-cdf002be4667",
-        "Picked up by marshal-factory."
+        "Picked up by Instelit."
       ],
       [
         "labelsOf",
@@ -152,7 +152,7 @@ const EXPECTED = {
         "comment",
         "src-q2",
         "fbadf7f5-f936-4d2c-ab88-0d811cc8d183",
-        "Picked up by marshal-factory again (attempt 2, branch factory/SRC-7-a2)."
+        "Picked up by Instelit again (attempt 2, branch factory/SRC-7-a2)."
       ]
     ],
     "rows": [

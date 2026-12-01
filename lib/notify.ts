@@ -169,7 +169,7 @@ export function renderNotice(event: Pick<NotifyEvent, "id" | "kind" | "job" | "r
 
 /** What Settings' "Send test" shows on each of the person's devices. */
 export const testNotice = (actor: string): Notice => ({
-  title: "Marshal Factory",
+  title: "Instelit",
   body: `Test sent by ${actor}. Notifications reach this device.`,
   url: "/settings#notifications",
   tag: "test",

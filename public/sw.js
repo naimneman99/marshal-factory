@@ -7,7 +7,7 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 // The payload is lib/notify.ts's Notice. Every push must show a notification, or the browser
 // shows its own and may drop the subscription, so one that cannot be read still shows something.
 self.addEventListener("push", (event) => {
-  let notice = { title: "Marshal Factory", body: "Something needs you.", url: "/inbox", tag: undefined, urgent: false };
+  let notice = { title: "Instelit", body: "Something needs you.", url: "/inbox", tag: undefined, urgent: false };
   try {
     notice = { ...notice, ...event.data.json() };
   } catch {}

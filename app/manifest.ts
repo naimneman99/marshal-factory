@@ -4,7 +4,7 @@ import type { MetadataRoute } from "next";
 // delivers them only to a Home Screen app.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Marshal Factory",
+    name: "Instelit",
     short_name: "Factory",
     description: "Supervision panel for the Claude Code software factory",
     start_url: "/inbox",

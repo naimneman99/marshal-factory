@@ -1,6 +1,6 @@
-# marshal-factory
+# Instelit
 
-A software factory that turns Linear issues into pull requests while you watch.
+Instelit turns Linear issues into pull requests while you watch.
 
 You label an issue in Linear, or file one from the panel. A runner on your Mac picks it up within seconds and starts a [T3 Code](https://github.com/pingdotgg/t3code) thread for it on its own branch, `factory/<issue>`, either on the Mac itself or in its own [Modal](https://modal.com) sandbox in the cloud. The thread runs a harness (Claude Code, Codex, or another agent T3 offers, such as Cursor) with PStack, and works the issue on its own: triage, investigation, implementation, verification, and a pull request. Every stage, subagent, model and dollar spent streams live to a web panel, which notifies your phone and desktop when something needs you. When the agent needs a decision, it asks on the Linear issue and continues once you reply.
 
@@ -53,7 +53,7 @@ Fork the repo first if you want Vercel to deploy your copy. This checkout is the
 
 ### 2. Change the two values tied to the original setup
 
-- `scripts/setup-github-app.ts`: the manifest uses this fork's name (`marshal-factory-naimneman99`) and URL. GitHub App names are unique across GitHub, so change the name if GitHub reports it is taken.
+- `scripts/setup-github-app.ts`: the manifest uses this fork's name (`Instelit Factory (naimneman99)`) and URL. GitHub App names are unique across GitHub, so change the name if GitHub reports it is taken.
 - `lib/migrate-guard.ts`: `PRODUCTION_ENDPOINTS` names the production database endpoint, so a preview build can never migrate production. You fill it in at step 4.
 
 ### 3. Prepare Linear
