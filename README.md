@@ -12,7 +12,7 @@ The pieces:
 
 - **Panel** (`app/`, `components/`): a Next.js app on Vercel. Its **Jobs** page shows every job as a board or a list (the header's Board/List switch; the panel remembers your pick), with each run's timeline and cost in a side panel you can expand to full view. **Inbox** lists what needs you: questions, PRs to review, failures. The panel files jobs and approves merges. Only the owner can sign in.
 - **Ingest Function** (`functions/ingest/`): a Neon Function that receives the Linear and GitHub webhooks and the reporter's events, and writes them to Postgres.
-- **Runner** (`runner/`): a Bun daemon on your Mac, run by launchd. It is the only part that touches T3, git and the GitHub API, starts and hibernates the Modal sandboxes, makes every merge, and posts the Slack notifications.
+- **Runner** (`runner/`): a Bun daemon on your Mac, run by launchd (or on Linux, by systemd). It is the only part that touches T3, git and the GitHub API, starts and hibernates the Modal sandboxes, makes every merge, and posts the Slack notifications.
 - **Slack app** (`app/api/slack/`, optional): notifications, buttons to answer, merge or request changes, and `/factory` to file jobs. The routes run on Vercel and act through the same inbox actions as the panel.
 - **Reporter** (`hooks/`, `mcp/`): Claude Code hooks and a small MCP server, installed into each target repo. They send the run's progress to the ingest Function.
 - **Playbook** (`playbooks/factory.md`): the instructions every factory thread follows. It extends PStack's bug-fix and feature playbooks.
@@ -27,9 +27,9 @@ Accounts:
 - **Vercel**, for the panel.
 - Optional: **Modal**, to run jobs in cloud sandboxes ([Running jobs in Modal sandboxes](#running-jobs-in-modal-sandboxes)), and **Slack**, for notifications and acting from Slack ([Connecting Slack](#connecting-slack)).
 
-On the Mac that runs the factory:
+On the machine that runs the factory:
 
-- macOS. The runner installs as a launchd agent and identifies the Mac by its hardware UUID.
+- macOS or Linux. On macOS the runner installs as a launchd agent and identifies the Mac by its hardware UUID. On Linux it installs as a systemd user unit, logs to the journal, and identifies the machine by `/etc/machine-id`.
 - [Bun](https://bun.sh), git, and the [GitHub CLI](https://cli.github.com) signed in (`gh auth login`). Threads push branches and open PRs with your own git and `gh` credentials.
 - Claude Code with the PStack plugin installed.
 - T3 Code, running, with its `t3` command line tool. The installer looks for it at `~/.t3/bin/t3`, then on your `PATH`, or you can set `T3CODE_CLI_PATH`.
@@ -182,6 +182,16 @@ tail -f ~/Library/Logs/marshal-factory/runner.log
 
 This installs the LaunchAgent `com.marshal-factory.runner`. It starts at login and restarts if it exits. Within a minute the log shows `realtime` `live` and a `heartbeat`, and your Mac appears under **Machines** in the panel. The runner still needs a repo to work in, which the next section adds.
 
+On Linux the same command installs the systemd user unit `marshal-factory-runner.service`, and the log is the journal:
+
+```sh
+bun scripts/install-runner.ts
+journalctl --user -u marshal-factory-runner -f -o cat
+loginctl enable-linger $USER
+```
+
+Without linger, the runner stops when you log out and waits for a login after a reboot; the installer reminds you while it is off.
+
 ## Add your repo
 
 A target repo is any git repo whose `origin` is on GitHub and whose default branch is `main`. The GitHub App must be installed on it.
@@ -256,7 +266,8 @@ The optional `factory` object in `~/.config/marshal-factory/config.json` overrid
 
 - `teamKey` (`FAC`) and `label` (`factory`): the Linear team and label to work on.
 - `maxInFlight` (4): how many jobs this Mac runs at once.
-- `provider` (`claudeAgent`) and `model` (`claude-opus-5-5`): what new threads run on.
+- `provider` (`claudeAgent`) and `model` (`claude-opus-5-5`): what new threads run on when Settings holds no choice.
+- `harness` (none): `{ "provider": ..., "model": ... }` pins this machine's harness over Settings, for a machine whose subscriptions allow only some. A repo default and a ticket's **Harness** label still beat it.
 - `stuckAfterMinutes` (30) and `failAfterNudgeMinutes` (30): when a quiet job gets nudged, and when it fails after the nudge.
 - `cleanupGraceDays` (3): how long a failed job's worktree is kept.
 
@@ -299,15 +310,17 @@ bun scripts/rollout.ts
 
 It waits for Vercel's production deploy (which runs the migrations), stops the runner, pulls, migrates, redeploys the ingest Function and rebuilds the sandbox image when they changed, and starts the runner again. [docs/operations.md](docs/operations.md#rolling-out-a-merge) has the steps and the opt-in canary.
 
+With runners on several machines, roll out on each. A runner whose database has a migration its checkout lacks claims and launches nothing new until it is rolled out; it still watches and stops the jobs it holds, logs `version:behind`, and **Machines** shows it in red.
+
 ## Troubleshooting
 
-- **Start with the runner log**: `~/Library/Logs/marshal-factory/runner.log`. Each line is one JSON event. Errors name the step that failed.
+- **Start with the runner log**: `~/Library/Logs/marshal-factory/runner.log` on macOS, `journalctl --user -u marshal-factory-runner -o cat` on Linux. Each line is one JSON event. Errors name the step that failed.
 - **An issue isn't picked up.** Check that it is in your team (`teamKey`), has the label, and is in an unstarted state such as Todo. Also check that **Repositories** lists at least one repo or `factory.repos` isn't empty, and that the Linear webhook exists under Linear → Settings → API. The runner also polls every 90 seconds, so a missed webhook only delays the job.
-- **Machine shows offline.** The runner isn't sending heartbeats. Check `launchctl list | grep marshal-factory`, then the log. Run `bun runner/index.ts --once` in the live checkout to do one pass by hand and see its output.
+- **Machine shows offline.** The runner isn't sending heartbeats. Check `launchctl list | grep marshal-factory` (Linux: `systemctl --user status marshal-factory-runner`), then the log. Run `bun runner/index.ts --once` in the live checkout to do one pass by hand and see its output.
 - **Sign-up fails with "Invalid origin."** Neon Auth only accepts sign-ups from its trusted domains, and the panel's domain isn't one of them. Run `neon neon-auth domain add https://<your panel domain> --branch main`, then sign up again. See [the owner account steps](docs/operations.md#panel-access-and-deploys).
 - **The board has no live updates.** Check the three Realtime variables in Vercel. Previews never subscribe to live updates; only production does.
 - **A run has no stages or costs.** The target repo's hooks aren't reaching ingest. Check that the files from `install-target` are on the repo's `main`, and that `secret` in your config equals `FACTORY_INGEST_SECRET` in the Function.
-- **You moved the live checkout.** `~/.local/share/marshal-factory` and the LaunchAgent hold its old path. Run `install-target` for any repo, which relinks it, and `install-runner` again.
+- **You moved the live checkout.** `~/.local/share/marshal-factory` and the LaunchAgent or systemd unit hold its old path. Run `install-runner` again, which relinks it.
 - **Repositories shows a repo as failed with "The image build was still running after 45 minutes, so the factory stopped it."** The runner never saw the warm-image build finish, for example because a rollout restarted it while the build ran. Until a new image lands, that repo's jobs run without a warm image (the runner logs `sandbox:warm-image-outdated`), so they clone and install from scratch. Press **Rebuild image** on the repo's Repositories entry; the image builds in a few minutes and the repo returns to Ready. See Freshness in [Onboarding a repository](docs/operations.md#onboarding-a-repository).
 
 ## Developing

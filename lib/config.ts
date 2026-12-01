@@ -82,9 +82,11 @@ export const factorySchema = z
     /** The provider and model for new factory threads when the panel's settings hold none. */
     provider: z.string().default(DEFAULT_PROVIDER),
     model: z.string().default(DEFAULT_MODEL),
+    /** Pins this machine's harness over the panel's Settings, for a machine whose subscriptions allow only some; a repo default and a ticket's Harness label still go over it. */
+    harness: z.object({ provider: z.string().min(1), model: z.string().min(1) }).optional(),
     /** How often the runner's timer runs the watchdog and usage reconcile. */
     tickSeconds: z.number().positive().default(90),
-    /** Overrides this Mac's IOPlatformUUID as its id in the machines table, so test runners keep their own row. */
+    /** Overrides this machine's hardware id (IOPlatformUUID on macOS, /etc/machine-id on Linux) as its id in the machines table, so test runners keep their own row. */
     machineId: z.string().min(1).optional(),
     /** T3's state database, read-only, for the machine inventory. */
     t3StatePath: z.string().optional(),

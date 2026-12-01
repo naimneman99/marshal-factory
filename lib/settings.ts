@@ -24,8 +24,8 @@ export const settingsInputSchema = z.object({
 export type SettingsInput = z.input<typeof settingsInputSchema>;
 
 export type HarnessChoice = { provider: string; model: string };
-/** Where the harness came from: the panel's Settings, the runner config, or the job's repo default. */
-export type EffectiveHarness = HarnessChoice & { from: "settings" | "config" | "repo" };
+/** Where the harness came from: the panel's Settings, the runner config's default or this machine's pin, or the job's repo default. */
+export type EffectiveHarness = HarnessChoice & { from: "settings" | "config" | "machine" | "repo" };
 export type SettingsChoice = HarnessChoice & { execution?: Execution };
 
 export async function readSettings(database: Db): Promise<SettingsRow | null> {
@@ -47,8 +47,16 @@ export async function writeSettings(database: Db, choice: SettingsChoice, by: st
     .onConflictDoUpdate({ target: settings.id, set: values });
 }
 
-export const resolveHarness = (saved: SettingsRow | null, fallback: HarnessChoice): EffectiveHarness =>
-  saved ? { provider: saved.provider, model: saved.model, from: "settings" } : { provider: fallback.provider, model: fallback.model, from: "config" };
+/**
+ * The harness before a repo default and the ticket's labels go over it: this machine's pinned
+ * `factory.harness`, else the panel's Settings, else the runner config's provider and model.
+ */
+export const resolveHarness = (saved: SettingsRow | null, config: HarnessChoice & { harness?: HarnessChoice }): EffectiveHarness =>
+  config.harness
+    ? { provider: config.harness.provider, model: config.harness.model, from: "machine" }
+    : saved
+      ? { provider: saved.provider, model: saved.model, from: "settings" }
+      : { provider: config.provider, model: config.model, from: "config" };
 
 export const resolveExecution = (saved: SettingsRow | null): Execution => saved?.execution ?? DEFAULT_EXECUTION;
 

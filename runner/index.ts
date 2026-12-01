@@ -15,7 +15,7 @@ const { and, asc, eq, getTableColumns, isNull } = await import("drizzle-orm");
 const { db } = await import("../db/client");
 const { intents, jobs } = await import("../db/schema");
 const ops = await import("./ops");
-const { createBeat, inventoryCollectors, systemCollectors, thisMachine } = await import("./heartbeat");
+const { createBeat, inventoryCollectors, runnerVersion, systemCollectors, thisMachine } = await import("./heartbeat");
 const { closeBroadcast, deliveryFor, expirePairings, INTENT_ATTEMPTS, leaseIntent, loggable, receiptIntent, recordReceipt } = await import("./intents");
 const { launchQueued } = await import("./launch");
 const { openT3, tickSandboxes } = await import("./lifecycle");
@@ -52,6 +52,15 @@ process.on("unhandledRejection", (reason) =>
 );
 const serial = queue.serial;
 
+const version = await runnerVersion(log);
+// Before the startup beat and reconcile, so neither claims or reports anything before the first check.
+await isolated(version.check);
+/**
+ * While the database has a migration this checkout lacks, nothing new is claimed or launched; the
+ * jobs already here are still watched, stopped and written back until a rollout restarts the runner.
+ */
+const held = () => (version.behind() ? { held: "version:behind" } : undefined);
+
 /** Launches what this machine has room for, then tells each source about the jobs it now holds. */
 /**
  * Write-back for every caller. A job whose source item is gone is logged once and then skipped, and
@@ -65,7 +74,7 @@ async function writeBackPass() {
 }
 
 async function launchAndAnnounce() {
-  const launched = await launchQueued(logWorktree);
+  const launched = held() ?? (await launchQueued(logWorktree));
   const announced = await isolated(ops.announceClaims);
   return announced ? { launched, announced } : { launched };
 }
@@ -74,7 +83,7 @@ async function handle(intent: IntentRow) {
   // Each step reaches a source only where it needs one, so a source outage does not block the rest.
   switch (intent.kind) {
     case "claim":
-      return { claimed: await ops.claim(), ...(await launchAndAnnounce()) };
+      return { claimed: held() ?? (await ops.claim()), ...(await launchAndAnnounce()) };
     case "stop":
       return { stop: await ops.stopJob(intent.job_id!, intent.detail ?? "stopped in its source") };
     case "answer":
@@ -204,7 +213,9 @@ async function tick() {
   return {
     // First, so stage reports a hook or MCP call could not deliver reach the board before anything reads it.
     outbox: await isolated(flushLocalOutbox),
-    claimed: await isolated(() => ops.claim()),
+    // Before the claim, so a migration applied since the last tick holds this tick's claims and launches.
+    version: await isolated(version.check),
+    claimed: held() ?? (await isolated(() => ops.claim())),
     // An answer can land before its question reached the source, and its intent then finds nothing.
     resumed: await isolated(ops.resumeAnswered),
     // Stops whose webhook never arrived; before deliverStops, so a new stop is messaged this tick.
@@ -241,7 +252,7 @@ const beat = createBeat({
   heartbeatCollectors: systemCollectors(async () => ({
     max: ops.config.factory.maxInFlight,
     inFlight: await ops.machineInFlight(machine.id),
-  })),
+  }), async () => version.report()),
   inventoryCollectors: inventoryCollectors(),
   inventoryMs: ops.config.factory.inventoryMinutes * 60_000,
   log,

@@ -1,9 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { loadLimits } from "../lib/config";
 import { readRollout, ROLLOUT_PATH, startupVerdict, touchedInputs } from "../lib/rollout";
+import { journalArgs, LAUNCHD_LOG } from "../lib/runner-service";
 import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 
 // Rolls merged main out to the live setup, in the order the parts depend on each other, and stops
@@ -28,7 +29,6 @@ const option = (name: string) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const checkout = resolve(option("--checkout") ?? join(import.meta.dirname, ".."));
-const LOG_PATH = join(homedir(), "Library/Logs/marshal-factory/runner.log");
 const ALREADY_STOPPED = "--runner-stopped";
 
 const t0 = Date.now();
@@ -165,12 +165,12 @@ async function afterPull() {
     } else log(`image: ${image.imageId} is current (built from ${image.factoryCommit.slice(0, 7)})`);
   }
 
-  const offset = existsSync(LOG_PATH) ? statSync(LOG_PATH).size : 0;
+  const logSinceRestart = runnerLog();
   run("bun", ["scripts/install-runner.ts"]);
   runnerStopped = false;
   log("waiting for the runner's first tick");
   const verdict = await waitFor("the runner's first tick", 15 * 60_000, 5_000, () => {
-    const v = startupVerdict(readFrom(LOG_PATH, offset).split("\n"));
+    const v = startupVerdict(logSinceRestart().split("\n"));
     return v.state === "waiting" ? undefined : v;
   });
   if (verdict.state === "failed") throw new StepError(`the runner came up unhealthy: ${verdict.why}`);
@@ -180,6 +180,16 @@ async function afterPull() {
   writeFileSync(ROLLOUT_PATH, `${JSON.stringify({ commit: head, at: new Date().toISOString() }, null, 2)}\n`);
   chmodSync(ROLLOUT_PATH, 0o600);
   log(`rolled out ${head.slice(0, 7)}; recorded in ${ROLLOUT_PATH}`);
+}
+
+/** Reads the runner's log from now on: the journal on Linux, launchd's log file on macOS. */
+function runnerLog() {
+  if (process.platform === "linux") {
+    const since = new Date();
+    return () => read("journalctl", journalArgs(since));
+  }
+  const offset = existsSync(LAUNCHD_LOG) ? statSync(LAUNCHD_LOG).size : 0;
+  return () => readFrom(LAUNCHD_LOG, offset);
 }
 
 function readFrom(path: string, offset: number) {

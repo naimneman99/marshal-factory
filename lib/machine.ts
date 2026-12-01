@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { harnessSchema, type Harness } from "./harness";
+import { versionReportSchema } from "./version";
 
 export const UNKNOWN = "unknown";
 const known = <T extends z.ZodType>(shape: T) => z.union([shape, z.literal(UNKNOWN)]);
@@ -10,6 +11,8 @@ export const heartbeatSchema = z.object({
   memory: known(z.object({ usedBytes: z.number().nonnegative(), totalBytes: z.number().positive() })),
   disk: known(z.object({ freeBytes: z.number().nonnegative(), totalBytes: z.number().positive() })),
   capacity: known(z.object({ max: z.number().int().positive(), inFlight: z.number().int().nonnegative() })),
+  /** On every beat, so the panel shows at once a runner that stopped taking jobs because its database is ahead (lib/version.ts). */
+  version: known(versionReportSchema),
 });
 export type Heartbeat = z.infer<typeof heartbeatSchema>;
 

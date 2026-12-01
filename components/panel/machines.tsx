@@ -175,9 +175,11 @@ function Workspaces({ inventory }: { inventory: Inventory | null }) {
 }
 
 /** The facts that say whether the machine can take work, in one line under its name. */
-function Facts({ machine, inventory }: { machine: MachineRow; inventory: Inventory | null }) {
+function Facts({ machine, heartbeat, inventory }: { machine: MachineRow; heartbeat: Heartbeat | null; inventory: Inventory | null }) {
   const t3 = known(inventory?.t3);
-  const sha = known(inventory?.runnerSha);
+  const version = known(heartbeat?.version);
+  // The heartbeat's commit is the running process's, fresher than the inventory's.
+  const sha = known(version?.commit) ?? known(inventory?.runnerSha);
   const connect = inventory ? known(inventory.connect) : null;
   return (
     <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -196,6 +198,15 @@ function Facts({ machine, inventory }: { machine: MachineRow; inventory: Invento
         <dt>Runner</dt>
         <dd className="font-mono">{sha ? sha.slice(0, 7) : "unknown"}</dd>
       </div>
+      {version && (
+        <div className="flex gap-1.5">
+          <dt>Migration</dt>
+          <dd className={cn(version.behind > 0 && "text-destructive")}>
+            <span className="font-mono">{version.migration ?? "none"}</span>
+            {version.behind > 0 && ` · ${version.behind} newer in the database; takes no new jobs until rolled out`}
+          </dd>
+        </div>
+      )}
       <div className="flex min-w-0 gap-1.5">
         <dt>ID</dt>
         <dd className="truncate font-mono text-faint">{machine.id}</dd>
@@ -227,7 +238,7 @@ function MachineSection({ machine, now }: { machine: MachineRow; now: number | n
             {now !== null && ` · ${ago(now - machine.last_seen_at.getTime())}`}
           </span>
         </div>
-        <Facts machine={machine} inventory={inventory} />
+        <Facts machine={machine} heartbeat={heartbeat} inventory={inventory} />
       </header>
       {/* An offline machine's numbers are its last heartbeat's, so they fade. */}
       <div className={cn(online === false && "opacity-60")}>

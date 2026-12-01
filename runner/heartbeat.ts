@@ -1,15 +1,17 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpus, hostname, loadavg, totalmem } from "node:os";
+import { readFile } from "node:fs/promises";
+import { cpus, homedir, hostname, loadavg, totalmem } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { machines } from "../db/schema";
 import { loadConfig } from "../lib/config";
 import { UNKNOWN, type Heartbeat, type Inventory } from "../lib/machine";
 import { sandboxReadiness } from "../lib/sandbox";
 import { connectStatus, readHarnesses, readProjects, readT3Runtime } from "../lib/t3-state";
+import { newestMigration, versionGate } from "../lib/version";
 import { baseImageBuild } from "./base-image";
 import { message, withTimeout } from "./queue";
 
@@ -18,17 +20,26 @@ const RUNNER_DIR = join(import.meta.dirname, "..");
 const text = async (cmd: string, args: string[], cwd?: string) =>
   (await run(cmd, args, { cwd, timeout: 5_000, maxBuffer: 1024 * 1024 })).stdout;
 
-export type Machine = { id: string; name: string; idFrom: "config" | "ioreg" | "hostname" };
+export type Machine = { id: string; name: string; idFrom: "config" | "ioreg" | "machine-id" | "hostname" };
 
-/** Falls back to the host name when ioreg fails, so the runner starts instead of crash-looping under launchd. */
-export async function identify(override?: string): Promise<Machine> {
-  const name = (await text("scutil", ["--get", "ComputerName"]).then((out) => out.trim(), () => "")) || hostname();
-  if (override) return { id: override, name, idFrom: "config" };
+/** The Mac's IOPlatformUUID, or on Linux the id systemd keeps in /etc/machine-id; undefined when it can't be read. */
+async function hardwareId(platform: NodeJS.Platform, machineIdPath: string): Promise<Pick<Machine, "id" | "idFrom"> | undefined> {
+  if (platform === "linux") {
+    const id = await readFile(machineIdPath, "utf8").then((out) => out.trim(), () => "");
+    return id ? { id, idFrom: "machine-id" } : undefined;
+  }
   const uuid = await text("ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"]).then(
     (out) => /"IOPlatformUUID" = "([^"]+)"/.exec(out)?.[1],
     () => undefined,
   );
-  return uuid ? { id: uuid, name, idFrom: "ioreg" } : { id: `hostname:${hostname()}`, name, idFrom: "hostname" };
+  return uuid ? { id: uuid, idFrom: "ioreg" } : undefined;
+}
+
+/** Falls back to the host name when the hardware id can't be read, so the runner starts instead of crash-looping under its service manager. */
+export async function identify(override?: string, { platform = process.platform, machineIdPath = "/etc/machine-id" } = {}): Promise<Machine> {
+  const name = (await text("scutil", ["--get", "ComputerName"]).then((out) => out.trim(), () => "")) || hostname();
+  if (override) return { id: override, name, idFrom: "config" };
+  return { name, ...((await hardwareId(platform, machineIdPath)) ?? { id: `hostname:${hostname()}`, idFrom: "hostname" }) };
 }
 
 let machine: Promise<Machine> | undefined;
@@ -49,6 +60,17 @@ export function parseVmStat(output: string, totalBytes: number) {
   return { usedBytes, totalBytes };
 }
 
+/** Linux counts the cache it can hand back in MemAvailable, so memory in use is the rest. */
+export function parseMeminfo(output: string) {
+  const bytes = (name: string) => {
+    const kb = new RegExp(`^${name}:\\s+(\\d+) kB$`, "m").exec(output)?.[1];
+    if (kb === undefined) throw new Error(`/proc/meminfo has no ${name} line`);
+    return Number(kb) * 1024;
+  };
+  const totalBytes = bytes("MemTotal");
+  return { usedBytes: totalBytes - bytes("MemAvailable"), totalBytes };
+}
+
 export function parseDf(output: string) {
   const [header, row] = output.trim().split("\n");
   if (!header?.startsWith("Filesystem") || !header.includes("1024-blocks") || !row) throw new Error("df output has no 1024-blocks table");
@@ -59,28 +81,47 @@ export function parseDf(output: string) {
   return { freeBytes: freeKb * 1024, totalBytes: totalKb * 1024 };
 }
 
-export type HeartbeatCollectors = { [K in keyof Heartbeat]: () => Promise<Heartbeat[K]> };
+/** The created_at of every migration applied to the database, from the table drizzle-kit migrate keeps. */
+export async function appliedMigrations() {
+  const { rows } = await db.execute<{ created_at: string }>(sql`select created_at from drizzle.__drizzle_migrations`);
+  return rows.map((row) => Number(row.created_at));
+}
+
+/** Reads this checkout's commit and newest migration once, at startup: the process runs the code it loaded, whatever is pulled later. */
+export async function runnerVersion(log: Log, dir = RUNNER_DIR) {
+  const [commit, journal] = await Promise.all([
+    text("git", ["rev-parse", "HEAD"], dir).then((out) => out.trim(), () => UNKNOWN),
+    readFile(join(dir, "drizzle/meta/_journal.json"), "utf8"),
+  ]);
+  return versionGate({ commit, migration: newestMigration(JSON.parse(journal)), applied: appliedMigrations, log });
+}
+
+export type HeartbeatCollectors = {[K in keyof Heartbeat]: () => Promise<Heartbeat[K]> };
 export type InventoryCollectors = { [K in keyof Inventory]-?: () => Promise<Inventory[K]> };
 
 const settle = <T>(collect: () => Promise<T>) => collect().catch((): typeof UNKNOWN => UNKNOWN);
 
-export function systemCollectors(capacity: () => Promise<Heartbeat["capacity"]>): HeartbeatCollectors {
+export function systemCollectors(capacity: () => Promise<Heartbeat["capacity"]>, version: () => Promise<Heartbeat["version"]>): HeartbeatCollectors {
+  const linux = process.platform === "linux";
   return {
     cpu: async () => ({ load1: loadavg()[0]!, cores: cpus().length }),
-    memory: async () => parseVmStat(await text("vm_stat", []), totalmem()),
-    disk: async () => parseDf(await text("df", ["-k", "/System/Volumes/Data"])),
+    memory: async () => (linux ? parseMeminfo(await readFile("/proc/meminfo", "utf8")) : parseVmStat(await text("vm_stat", []), totalmem())),
+    // The volume that holds the worktrees: the data volume on macOS, the home directory's on Linux; -P keeps Linux's df to the POSIX table.
+    disk: async () => parseDf(await text("df", linux ? ["-Pk", homedir()] : ["-k", "/System/Volumes/Data"])),
     capacity,
+    version,
   };
 }
 
 export async function collectHeartbeat(collectors: HeartbeatCollectors): Promise<Heartbeat> {
-  const [cpu, memory, disk, capacity] = await Promise.all([
+  const [cpu, memory, disk, capacity, version] = await Promise.all([
     settle(collectors.cpu),
     settle(collectors.memory),
     settle(collectors.disk),
     settle(collectors.capacity),
+    settle(collectors.version),
   ]);
-  return { cpu, memory, disk, capacity };
+  return { cpu, memory, disk, capacity, version };
 }
 
 export function parseOrigin(url: string) {
