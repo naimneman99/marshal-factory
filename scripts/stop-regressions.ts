@@ -17,7 +17,9 @@ const { inboxKind, inboxReason } = await import("../lib/inbox");
 const { parseStop } = await import("../lib/stop");
 const { listSubagents, interruptThread } = await import("../lib/t3-client");
 const { canReclaim, canReclaimSql, stopping } = await import("../runner/binding");
-const { bindThread, ingestClient, machineInFlight, stopJob, threads, writeBack } = await import("../runner/ops");
+const { bindThread, ingestClient, machineInFlight, stopJob, threads, writeBack, wireHosts } = await import("../runner/ops");
+// Sandboxed jobs reach Modal through the host runner/index.ts registers at startup.
+wireHosts();
 const { confirmStops, retryStop } = await import("../runner/stops");
 const { teardownFinished } = await import("../runner/lifecycle");
 

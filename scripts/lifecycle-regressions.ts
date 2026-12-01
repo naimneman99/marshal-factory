@@ -17,7 +17,9 @@ const { modal } = await import("../lib/modal-host");
 const { CODEX_AUTH, GITHUB_TOKEN_PATH, pinnedVersions, playbooksVersion, readSlotHealth, sandboxReadiness } = await import("../lib/sandbox");
 const { github } = await import("../lib/github/pulls");
 const { canReclaim, canReclaimSql } = await import("../runner/binding");
-const { checkPullRequests, config, deliverStops, ingestClient, reconcileUsage, resumeAnswered, threads, toLaunch, watchdog } = await import("../runner/ops");
+const { checkPullRequests, config, deliverStops, ingestClient, reconcileUsage, resumeAnswered, threads, toLaunch, watchdog, wireHosts } = await import("../runner/ops");
+// Sandboxed jobs reach Modal through the host runner/index.ts registers at startup.
+wireHosts();
 const { hibernateIdle, reap, refreshTokens, sandboxesInFlight, teardownFinished, tickSandboxes, TOKEN_REFRESH_MS } = await import("../runner/lifecycle");
 const { launchInSandboxes } = await import("../runner/launch");
 const { CodexLoginError, sandboxRuntime, usableSlots } = await import("../runner/sandbox");

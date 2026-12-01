@@ -31,7 +31,7 @@ const inbox = await import("../lib/inbox-actions");
 const { approveMerge } = await import("../runner/merge-decision");
 const { closeJob, forwardReview, REVIEW_WAIT_MS, requestChanges } = await import("../runner/inbox");
 const { ingestClient, threads } = await import("../runner/ops");
-const { INTENT_ROUTES } = await import("../runner/intents");
+const { INTENT_KINDS } = await import("../lib/intent-kinds");
 const { serve } = await import("./serve");
 
 // --- the inbox's rules, pure
@@ -284,8 +284,8 @@ const putsTo = (n: number) => writes.filter((w) => w.method === "PUT" && w.path 
 
 try {
   await writeRepoAutonomy(db, { repo: REPO, autonomy: "off" }, OWNER, new Date());
-  assert.equal(INTENT_ROUTES.approve_merge, "owner", "only the job's machine merges through its App");
-  assert.equal(INTENT_ROUTES.request_changes, "owner", "and reaches its thread");
+  assert.equal(INTENT_KINDS.approve_merge.route, "owner", "only the job's machine merges through its App");
+  assert.equal(INTENT_KINDS.request_changes.route, "owner", "and reaches its thread");
 
   // --- owner checks on every action
   const HAND = await job("HAND", {}, { number: 1, files: [{ filename: "drizzle/0099_x.sql", additions: 400, deletions: 10 }] });

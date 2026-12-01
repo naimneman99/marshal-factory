@@ -5,6 +5,7 @@ import { z } from "zod";
 import * as schema from "@/db/schema";
 import { intents, jobs } from "@/db/schema";
 import { isOwner, type SessionUser } from "@/lib/auth/owner";
+import { knownIntentKind } from "@/lib/intent-kinds";
 import type { JobId } from "@/lib/sources/shapes";
 
 // Opening a sandboxed job's T3 from the panel. The owner asks for a pairing link; the panel
@@ -53,7 +54,7 @@ export async function requestPairing(deps: PairingDeps, jobId: JobId): Promise<P
   if (!job.sandbox_id && job.sandbox_snapshot) return { ok: false, message: HIBERNATED_MESSAGE };
   if (!job.sandbox_id) return { ok: false, message: "This job does not run in a cloud sandbox." };
   const id = `panel:open_t3:${randomUUID()}`;
-  await deps.db.insert(intents).values({ id, kind: "open_t3", job_id: job.id, created_at: (deps.now ?? (() => new Date()))() });
+  await deps.db.insert(intents).values({ id, kind: knownIntentKind("open_t3"), job_id: job.id, created_at: (deps.now ?? (() => new Date()))() });
   return { ok: true, intentId: id };
 }
 

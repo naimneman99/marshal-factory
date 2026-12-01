@@ -4,6 +4,7 @@ import { z } from "zod";
 import * as schema from "@/db/schema";
 import { auditLog, intents, jobs, type AuditRow, type IntentKind, type JobRow } from "@/db/schema";
 import { isOwner, type SessionUser } from "@/lib/auth/owner";
+import { knownIntentKind } from "@/lib/intent-kinds";
 import type { RepoName } from "@/lib/github/app";
 import type { Mergeable, PullsClient } from "@/lib/github/pulls";
 import {
@@ -88,7 +89,7 @@ async function record(deps: InboxDeps, job: JobRow, kind: IntentKind, requestId:
   const id = `panel:${kind}:${requestId}`;
   const now = (deps.now ?? (() => new Date()))();
   await deps.db.transaction(async (tx) => {
-    await tx.insert(intents).values({ id, kind, job_id: job.id, pr_url: job.pr_url, detail: JSON.stringify(detail), created_at: now }).onConflictDoNothing();
+    await tx.insert(intents).values({ id, kind: knownIntentKind(kind), job_id: job.id, pr_url: job.pr_url, detail: JSON.stringify(detail), created_at: now }).onConflictDoNothing();
     if (asked) await tx.insert(auditLog).values(auditRow(job, id, now, asked)).onConflictDoNothing();
   });
   return { ok: true, intentId: id };

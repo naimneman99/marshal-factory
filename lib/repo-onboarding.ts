@@ -5,6 +5,7 @@ import { z } from "zod";
 import type * as schema from "@/db/schema";
 import { intents, repoSettings, type IntentKind } from "@/db/schema";
 import { isOwner, type SessionUser } from "@/lib/auth/owner";
+import { knownIntentKind } from "@/lib/intent-kinds";
 import type { Installable } from "@/lib/github/installation";
 import { scrubbed } from "@/lib/modal-secrets";
 import { afterRecipe, modalSecretName, parseDetail, type OnboardingState } from "@/lib/onboarding";
@@ -87,7 +88,7 @@ export async function addRepository(deps: AddRepositoryDeps, input: unknown): Pr
   }
 }
 
-const intentRow = (kind: IntentKind, repo: string, at: Date) => ({ id: `panel:${kind}:${repo}:${randomUUID()}`, kind, detail: repo, created_at: at });
+const intentRow = (kind: IntentKind, repo: string, at: Date) => ({ id: `panel:${kind}:${repo}:${randomUUID()}`, kind: knownIntentKind(kind), detail: repo, created_at: at });
 
 export async function writeNewRepository(database: Db, repo: string, by: string, at: Date) {
   await database.transaction(async (tx) => {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import * as schema from "@/db/schema";
 import { intents, notificationSettings, pushSubscriptions, type PushSubscriptionRow } from "@/db/schema";
 import { isOwner, type SessionUser } from "@/lib/auth/owner";
+import { knownIntentKind } from "@/lib/intent-kinds";
 import { ensurePerson, personByEmail } from "@/lib/people";
 
 // Each person's notification settings and devices, as the panel's Settings edits them; the runner's
@@ -233,7 +234,7 @@ export async function requestPushTest(deps: NotificationDeps, requestId: string)
   const id = `panel:push_test:${requestId}`;
   await deps.db
     .insert(intents)
-    .values({ id, kind: "push_test", detail: JSON.stringify({ personId: person.id, actor: user.email }), created_at: at(deps) })
+    .values({ id, kind: knownIntentKind("push_test"), detail: JSON.stringify({ personId: person.id, actor: user.email }), created_at: at(deps) })
     .onConflictDoNothing();
   return { ok: true, intentId: id };
 }

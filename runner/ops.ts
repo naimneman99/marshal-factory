@@ -30,7 +30,3 @@ export * from "./jobs/stop-requests";
 export * from "./jobs/usage";
 export * from "./jobs/watchdog";
 export * from "./jobs/writeback";
-
-import { wireHosts } from "./jobs/hosts";
-
-wireHosts();

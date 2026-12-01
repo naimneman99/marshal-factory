@@ -328,6 +328,16 @@ With runners on several machines, roll out on each. A runner whose database has 
 - **You moved the live checkout.** `~/.local/share/marshal-factory` and the LaunchAgent or systemd unit hold its old path. Run `install-runner` again, which relinks it.
 - **Repositories shows a repo as failed with "The image build was still running after 45 minutes, so the factory stopped it."** The runner never saw the warm-image build finish, for example because a rollout restarted it while the build ran. Until a new image lands, that repo's jobs run without a warm image (the runner logs `sandbox:warm-image-outdated`), so they clone and install from scratch. Press **Rebuild image** on the repo's Repositories entry; the image builds in a few minutes and the repo returns to Ready. See Freshness in [Onboarding a repository](docs/operations.md#onboarding-a-repository).
 
+## Extending the factory
+
+The runner's work comes from the plugins listed in `factory.plugins.ts`. To add your own, write one file and add one line to that list; nothing is loaded from disk.
+
+- **A tick step**: `defineStep({ name, after: ["pullRequests"], every: 3_600_000, run: async (ctx) => ... })` from `runner/plugin.ts`, in a plugin's `steps`. `after` names the steps it must follow; without it, the step runs at the end of the tick. `every` is optional.
+- **An intent kind**: add its route and attempts to `MOD_INTENT_KINDS` in `lib/intent-kinds.ts`, which the panel and the ingest Function read, then handle it with `defineIntent({ kind, detail: zodSchema, handle: async (intent, ctx) => ... })` from `runner/intents.ts`, in a plugin's `intents`. Write the intent with `knownIntentKind(kind)`.
+- **A pass**: `{ name, on: ["tick"], run }` in a plugin's `passes`, for work that should run as its own queue step after each tick rather than inside it.
+
+The runner refuses to start when a kind has no handler or two, or when a step names an unknown step or the steps form a cycle; `bun run test:regressions plugins` checks the same without starting it. [docs/operations.md](docs/operations.md#parts) has the details.
+
 ## Developing
 
 Work in a separate clone or worktree, never in the live checkout. Run `bun dev` for the panel against a Neon branch of your own, not `main`.

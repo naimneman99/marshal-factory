@@ -22,6 +22,7 @@ import type { Autonomy, MergeDecision } from "../lib/merge-decision";
 import type { NotificationConfig, PushScope } from "../lib/notifications";
 import type { ScreenshotType } from "../lib/screenshots";
 import { ONBOARDING_STATES, type OnboardingDetail } from "../lib/onboarding";
+import type { IntentKind } from "../lib/intent-kinds";
 import type { JobId, JobSource } from "../lib/sources/shapes";
 import type { StopRecord } from "../lib/stop";
 import type { TicketRecord } from "../lib/ticket-overrides";
@@ -288,24 +289,6 @@ export const webhookDeliveries = pgTable("webhook_deliveries", {
   payload: jsonb("payload").notNull(),
 });
 
-export const intentKind = pgEnum("intent_kind", [
-  "claim",
-  "stop",
-  "answer",
-  "merged",
-  "recheck_conflicts",
-  "open_t3",
-  "approve_merge",
-  "request_changes",
-  "close_job",
-  "onboard_repo",
-  "rebuild_repo_image",
-  "repo_push",
-  "retry_stop",
-  "retry_job",
-  "push_test",
-]);
-
 /**
  * What a webhook asks the runner to do. Webhooks only record these; the runner acts on each one
  * through the same idempotent code its timer and startup reconcile use, then sets handled_at.
@@ -315,12 +298,14 @@ export const intentKind = pgEnum("intent_kind", [
  * The Repositories page records onboard_repo and rebuild_repo_image with the repo as detail; a push
  * to a default branch records repo_push with the repo and the changed files (lib/webhooks.ts).
  * Settings records push_test with the person as detail; a runner with the VAPID keys sends the test to their devices.
+ * kind is text, not an enum, so a mod adds a kind without a migration; every writer checks it
+ * against lib/intent-kinds.ts.
  */
 export const intents = pgTable(
   "intents",
   {
     id: text("id").primaryKey(),
-    kind: intentKind("kind").notNull(),
+    kind: text("kind").$type<IntentKind>().notNull(),
     job_id: text("job_id").$type<JobId>(),
     pr_url: text("pr_url"),
     detail: text("detail"),
@@ -527,7 +512,7 @@ export type RunRow = typeof runs.$inferSelect;
 export type AgentRow = typeof agents.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type IntentRow = typeof intents.$inferSelect;
-export type IntentKind = IntentRow["kind"];
+export type { IntentKind };
 export type MachineRow = typeof machines.$inferSelect;
 export type PersonRow = typeof people.$inferSelect;
 export type SettingsRow = typeof settings.$inferSelect;

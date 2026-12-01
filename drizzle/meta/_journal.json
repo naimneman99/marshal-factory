@@ -295,6 +295,13 @@
       "when": 1796092910580,
       "tag": "0041_web_push_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796095507745,
+      "tag": "0042_intent_kind_text",
+      "breakpoints": true
     }
   ]
 }

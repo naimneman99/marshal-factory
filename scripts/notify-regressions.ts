@@ -35,7 +35,8 @@ const {
 const { eventId, MAX_FAILURES, NOTIFY_WINDOW_MS, notifyEvents, reaches, redact, renderNotice, routeEvent } = await import("../lib/notify");
 const { vapidFromEnv, webPushNotifier } = await import("../lib/web-push");
 const { DELIVERY_KEEP_MS, notify, pushFromEnv, SENDING_STALE_MS, sendPushTest } = await import("../runner/notify");
-const { deliveryFor, INTENT_ATTEMPTS, INTENT_ROUTES } = await import("../runner/intents");
+const { deliveryFor } = await import("../runner/intents");
+const { INTENT_KINDS } = await import("../lib/intent-kinds");
 const { reportedPush } = await import("../lib/machine");
 
 // --- the fake push service: records every send, answers with a status per endpoint
@@ -173,10 +174,10 @@ try {
   const urgent = routeEvent({ ...pureEvent!, kind: "revert_failed" }, devices, (p) => configs[p]!, noon);
   assert.deepEqual(urgent.send.map((d) => d.id), ["a1", "b1", "c1"], "an urgent event goes out during quiet hours");
 
-  assert.equal(INTENT_ROUTES.push_test, "push");
+  assert.equal(INTENT_KINDS.push_test.route, "push");
   assert.equal(deliveryFor("push_test", null, "a"), "skip", "a runner without the VAPID keys leaves the test alone");
   assert.equal(deliveryFor("push_test", "b", "a", true), "lease", "any runner with the keys takes it");
-  assert.equal(INTENT_ATTEMPTS.push_test, 1, "a runner's error is the answer");
+  assert.equal(INTENT_KINDS.push_test.attempts, 1, "a runner's error is the answer");
 
   const now = Date.parse("2026-10-27T12:00:00Z");
   const machine = (report: unknown, seen = now) => ({ last_seen_at: new Date(seen), inventory: { runnerSha: "a", t3: "unknown", connect: "unknown", projects: { source: "unknown" }, repos: [], ...(report !== undefined && { push: report }) } });

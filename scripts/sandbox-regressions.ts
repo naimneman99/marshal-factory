@@ -15,7 +15,9 @@ const { TEST_MACHINE_ID } = await import("../lib/config");
 const { HostGoneError, hosts, localHost } = await import("../lib/host");
 const { modal, modalHost, realModal, sandboxName } = await import("../lib/modal-host");
 const { enabledPstack, imageProblem, parseVersion, browserServer, pinnedVersions, PSTACK_PLUGIN, REPO_DIR } = await import("../lib/sandbox");
-const { config, launchSettings, threads } = await import("../runner/ops");
+const { config, launchSettings, threads, wireHosts } = await import("../runner/ops");
+// Sandboxed jobs reach Modal through the host runner/index.ts registers at startup.
+wireHosts();
 const { launchInSandboxes, maybeStarted, recoverPending } = await import("../runner/launch");
 const { sandboxRuntime } = await import("../runner/sandbox");
 const { COMMITTED_ROOT } = await import("../lib/factory-root");

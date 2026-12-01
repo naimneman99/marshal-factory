@@ -15,7 +15,7 @@ const { allows, inboxItems, inboxKind, INBOX_ACTIONS, MAX_RETRY_NOTE_CHARS } = a
 const inbox = await import("../lib/inbox-actions");
 const { retryJob } = await import("../runner/inbox");
 const { claim, launchMessage } = await import("../runner/ops");
-const { INTENT_ROUTES, INTENT_ATTEMPTS } = await import("../runner/intents");
+const { INTENT_KINDS } = await import("../lib/intent-kinds");
 
 const stamp = Date.now() % 1_000_000;
 const REPO = "ski043/factory-demo";
@@ -62,8 +62,8 @@ async function failed(name: string, over: Partial<typeof jobs.$inferInsert> = {}
 try {
   assert.deepEqual(INBOX_ACTIONS.failed, ["retry", "close", "dismiss"], "a failed item offers Retry first");
   assert.ok(allows("failed", "retry") && !allows("handover", "retry") && !allows("question", "retry") && !allows("stop_unconfirmed", "retry"));
-  assert.equal(INTENT_ROUTES.retry_job, "any", "any machine can retry; the claim decides who launches");
-  assert.ok(INTENT_ATTEMPTS.retry_job > 0);
+  assert.equal(INTENT_KINDS.retry_job.route, "any", "any machine can retry; the claim decides who launches");
+  assert.ok(INTENT_KINDS.retry_job.attempts > 0);
 
   // --- the panel's action: owner checks, validation, one intent per request
   const A = await failed("a");

@@ -16,7 +16,9 @@ const { modal } = await import("../lib/modal-host");
 const { HIBERNATED_MESSAGE, requestPairing, takePairing } = await import("../lib/t3-pairing");
 const { config } = await import("../runner/config");
 const { openT3 } = await import("../runner/lifecycle");
-const { expirePairings, INTENT_ATTEMPTS, INTENT_ROUTES, loggable } = await import("../runner/intents");
+const { INTENT_KINDS } = await import("../lib/intent-kinds");
+const { expirePairings, jobIntents } = await import("../runner/intents/jobs");
+const definition = (kind: string) => jobIntents.intents.find((d) => d.kind === kind)!;
 
 modal.api = fakeModal;
 
@@ -56,8 +58,8 @@ async function answer(intentId: string, result: unknown, handledAt = new Date())
 const stored = async (intentId: string) => (await db.select().from(intents).where(eq(intents.id, intentId)))[0]!.result ?? "";
 
 try {
-  assert.equal(INTENT_ROUTES.open_t3, "owner", "only the job's runner can reach its sandbox");
-  assert.equal(INTENT_ATTEMPTS.open_t3, 1, "a failed pairing is not retried for a day");
+  assert.equal(INTENT_KINDS.open_t3.route, "owner", "only the job's runner can reach its sandbox");
+  assert.equal(INTENT_KINDS.open_t3.attempts, 1, "a failed pairing is not retried for a day");
 
   // A running sandbox with T3's tunnel: the link is built on the tunnel and minted with a 15 minute TTL.
   const sbRun = await sandbox("RUN", [3773]);
@@ -70,9 +72,9 @@ try {
   assert.ok(call.includes("--json"), "asks for JSON");
 
   // Logging never sees the link.
-  const logged = JSON.stringify(loggable("open_t3", minted));
+  const logged = JSON.stringify(definition("open_t3").loggable(minted));
   assert.ok(!logged.includes(TOKEN) && !logged.includes("pairUrl"), logged);
-  assert.deepEqual(loggable("claim", { claimed: 1 }), { claimed: 1 });
+  assert.deepEqual(definition("claim").loggable({ claimed: 1 }), { claimed: 1 });
 
   // A hibernated job is not woken; a sandbox without the tunnel or one that is gone is refused.
   const HIB = await insert("HIB", { stage: "pr", sandbox_snapshot: "im-snap-x" });
