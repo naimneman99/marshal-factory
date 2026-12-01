@@ -410,6 +410,13 @@ try {
   const [changeIntent] = await intentRows(CHANGE);
   const feedback = feedbackDetailSchema.parse(JSON.parse(changeIntent!.detail!));
   assert.deepEqual(feedback, { from: "panel", id: `panel:${id2}`, actor: OWNER, body: "Use the existing hook." });
+  await inbox.requestChanges(deps(), changeId, id2, "Use the existing hook.");
+  const changeAudits = await db.select().from(auditLog).where(eq(auditLog.job_id, changeId));
+  assert.deepEqual(
+    changeAudits.map((a) => [a.id, a.action, a.actor, a.result, a.detail]),
+    [[`panel:request_changes:${id2}`, "changes_requested", OWNER, null, "Use the existing hook."]],
+    "the request is audited for the session's owner, once for a double submit",
+  );
 
   failSend = true;
   await assert.rejects(requestChanges(changeId, feedback), /t3 thread send failed/);

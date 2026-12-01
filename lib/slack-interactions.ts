@@ -28,7 +28,8 @@ import { branchCosts } from "@/lib/spend";
 // Acting from Slack: the interactivity route (app/api/slack/interactions) hands every request here.
 // A click on an open message's button, or a modal's submission, runs the same inbox action the
 // panel runs (lib/inbox-actions.ts) as the owner, so Slack is one more front door to the same
-// intents and the runner does the rest. Only the Slack user SLACK_OWNER_USER_ID names may act.
+// intents and the runner does the rest; the audit log names the Slack member who clicked. Only
+// the Slack user SLACK_OWNER_USER_ID names may act.
 // The "Send to factory" shortcut and the New job modal it opens are lib/slack-new-job.ts's.
 // Slack wants an answer within 3 seconds, so the route acks and the work runs after it.
 
@@ -41,6 +42,20 @@ export function ownerFromAllowlist(allowlist = process.env.FACTORY_OWNER_EMAILS)
   const email = allowlist?.split(",")[0]?.trim();
   return email ? { email, emailVerified: true } : null;
 }
+
+type SlackUser = { id: string; username?: string };
+
+/** Who a Slack action is recorded as: the member who clicked, by handle and id, since the allow-list's email only stands for them. */
+export const slackActor = (user: SlackUser) => (user.username ? `@${user.username} on Slack (${user.id})` : `${user.id} on Slack`);
+
+/** The inbox actions' deps acting as the owner, recorded under the Slack member who clicked. */
+const asSlackUser = (inbox: InboxDeps, user: SlackUser): InboxDeps => ({
+  ...inbox,
+  user: async () => {
+    const owner = await inbox.user();
+    return owner && { ...owner, actor: slackActor(user) };
+  },
+});
 
 /**
  * The request id of one attempt at one action on one event: a double click, a second modal or a
@@ -266,7 +281,7 @@ async function follow(deps: InteractionDeps, intentId: string): Promise<InboxOut
  * Shows the pending state, runs the action and follows its intent. A refusal puts the buttons back
  * and says why; otherwise the notifier edits the message to its resolution.
  */
-async function act(deps: InteractionDeps, item: Item, action: InboxAction, text: string, reply: (text: string) => Promise<void>) {
+async function act(deps: InteractionDeps, user: SlackUser, item: Item, action: InboxAction, text: string, reply: (text: string) => Promise<void>) {
   const facts = await messageFacts(deps, item.job);
   const show = async (pending: string | null) => {
     try {
@@ -278,7 +293,7 @@ async function act(deps: InteractionDeps, item: Item, action: InboxAction, text:
   await show(PENDING_LABELS[action]);
   let outcome: InboxOutcome;
   try {
-    outcome = await runAction(deps.inbox, action, item.job, await nextRequestId(deps, item.event.id, action), text);
+    outcome = await runAction(asSlackUser(deps.inbox, user), action, item.job, await nextRequestId(deps, item.event.id, action), text);
     if (outcome.ok && outcome.intentId) outcome = await follow(deps, outcome.intentId);
   } catch (error) {
     outcome = { ok: false, message: safeMessage(deps.secrets, error) };
@@ -291,7 +306,7 @@ async function act(deps: InteractionDeps, item: Item, action: InboxAction, text:
   }
 }
 
-const userSchema = z.object({ id: z.string() });
+const userSchema = z.object({ id: z.string(), username: z.string().optional() });
 const blockActionsSchema = z.object({
   type: z.literal("block_actions"),
   user: userSchema,
@@ -367,7 +382,7 @@ async function clicked(deps: InteractionDeps, payload: z.infer<typeof blockActio
       }
       const item = await read();
       if (!item) return await reply(ALREADY_RESOLVED);
-      await act(deps, item, action, "", reply);
+      await act(deps, payload.user, item, action, "", reply);
     } catch (error) {
       await reply(safeMessage(deps.secrets, error)).catch(() => undefined);
     }
@@ -389,7 +404,7 @@ async function submitted(deps: InteractionDeps, payload: z.infer<typeof viewSubm
   const reply = (message: string) => deps.respond(meta.data.responseUrl, ephemeral(deps.secrets, message));
   deps.after(async () => {
     try {
-      await act(deps, item, action, text, reply);
+      await act(deps, payload.user, item, action, text, reply);
     } catch (error) {
       await reply(safeMessage(deps.secrets, error)).catch(() => undefined);
     }

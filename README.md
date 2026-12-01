@@ -254,6 +254,7 @@ The optional `factory` object in `~/.config/marshal-factory/config.json` overrid
 
 - `teamKey` (`FAC`) and `label` (`factory`): the Linear team and label to work on.
 - `maxInFlight` (4): how many jobs this Mac runs at once.
+- `person` (unset): the email of the person this runner works for, when several people share the factory. It runs their tickets (by Linear assignee) and unassigned ones, and leaves a ticket assigned to another person with a runner for that runner; unset, it runs only tickets that are no one's. A ticket assigned to someone who never ran a runner counts as no one's, so a single-person factory needs no `person`. See [People and responsibility](docs/operations.md#people-and-responsibility).
 - `provider` (`claudeAgent`) and `model` (`claude-opus-5-5`): what new threads run on.
 - `stuckAfterMinutes` (30) and `failAfterNudgeMinutes` (30): when a quiet job gets nudged, and when it fails after the nudge.
 - `cleanupGraceDays` (3): how long a failed job's worktree is kept.

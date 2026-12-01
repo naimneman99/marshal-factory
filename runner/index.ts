@@ -36,6 +36,7 @@ const { advanceOnboarding, onboardRepo, repoPushed, requestRebuild } = await imp
 const { repoPushDetailSchema } = await import("../lib/webhooks");
 const { notifySlack, sendSlackTest, slackFromEnv } = await import("./slack");
 const { keepSubscribed } = await import("./realtime");
+const { registerPerson } = await import("./person");
 type IntentRow = typeof intents.$inferSelect;
 
 const machine = await thisMachine();
@@ -248,8 +249,12 @@ const beat = createBeat({
 });
 
 // The startup beat marks this machine online at once; the slower inventory waits until the reconcile is done.
+// The person goes after the startup beat, which creates the machine row it marks, and before the first claim.
+const person = () => serial("person", () => registerPerson(machine.id, log));
+
 if (process.argv.includes("--once")) {
   await beat({ inventory: false });
+  await person();
   await serial("registry", ops.registerCheckouts);
   await serial("reconcile", startupReconcile);
   if (slackFromEnv()) await serial("slack", () => notifySlack());
@@ -265,6 +270,7 @@ if (process.argv.includes("--once")) {
 log("start", { pid: process.pid, tickSeconds: ops.config.factory.tickSeconds, machine });
 await beat({ inventory: false });
 setInterval(() => void beat(), ops.config.factory.tickSeconds * 1000);
+await person();
 // Before the first claim, so a fresh install has its checkouts registered and a default repo.
 await serial("registry", ops.registerCheckouts);
 await serial("reconcile", startupReconcile);

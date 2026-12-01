@@ -14,6 +14,8 @@ process.env.FACTORY_OWNER_EMAILS = OWNER;
 const TOKEN = "xoxb-regression-token-0123456789";
 const SIGNING = "regression-signing-secret-abcdef";
 const OWNER_SLACK = "U0OWNER";
+/** What the audit log and the intents record for the owner's clicks: the Slack member, not the allow-list's email it acts as. */
+const SLACK_ACTOR = "@owner on Slack (U0OWNER)";
 
 const { db } = await import("../db/client");
 const { auditLog, intents, jobs, slackMessages } = await import("../db/schema");
@@ -106,12 +108,15 @@ const send = (payload: object, headers?: Record<string, string>) => {
   );
 };
 let urls = 0;
+const slackUser = (id: string) => ({ id, ...(id === OWNER_SLACK && { username: "owner" }) });
 const click = (eventId: string, actionId: string, user = OWNER_SLACK) => {
   const response_url = `${base}/response/${++urls}`;
-  return { response_url, sent: send({ type: "block_actions", user: { id: user }, trigger_id: `trigger-${urls}`, response_url, actions: [{ action_id: actionId, block_id: `item:${eventId}` }] }) };
+  return { response_url, sent: send({ type: "block_actions", user: slackUser(user), trigger_id: `trigger-${urls}`, response_url, actions: [{ action_id: actionId, block_id: `item:${eventId}` }] }) };
 };
 const submit = (view: { callback_id: string; private_metadata: string }, text: string, user = OWNER_SLACK) =>
-  send({ type: "view_submission", user: { id: user }, view: { ...view, state: { values: { [TEXT_BLOCK]: { text: { type: "plain_text_input", value: text } } } } } });
+  send({ type: "view_submission", user: slackUser(user), view: { ...view, state: { values: { [TEXT_BLOCK]: { text: { type: "plain_text_input", value: text } } } } } });
+const audited = async (jobId: string) =>
+  (await db.select().from(auditLog).where(eq(auditLog.job_id, jobId as JobRow["id"]))).map((row) => [row.action, row.actor, row.detail]);
 /** The modal as the last views.update left it. */
 const modalView = () =>
   JSON.parse(calls.filter((c) => c.method === "views.update").at(-1)!.params.view!) as { callback_id: string; private_metadata: string; submit?: unknown; blocks: { type: string; optional?: boolean }[] };
@@ -212,7 +217,7 @@ try {
   assert.equal(approvals.length, 1, "a double click records one intent");
   const requestId = slackRequestId(hand.eventId, "approve");
   assert.equal(approvals[0]!.id, `panel:approve_merge:${requestId}`);
-  assert.deepEqual(approveDetailSchema.parse(JSON.parse(approvals[0]!.detail!)), { actor: OWNER, headSha: "h1", via: "inbox" }, "the head the decision read, as the inbox's approval");
+  assert.deepEqual(approveDetailSchema.parse(JSON.parse(approvals[0]!.detail!)), { actor: SLACK_ACTOR, headSha: "h1", via: "inbox" }, "the head the decision read, as the inbox's approval, by the Slack member who clicked");
   assert.deepEqual(await inbox.approveMerge(deps.inbox, hand.id, requestId, "h1"), { ok: true, intentId: approvals[0]!.id }, "the panel's own action finds the same intent");
   const pendingUpdate = updatesOf(hand.ts)[0]!;
   assert.match(pendingUpdate.params.text!, /⏳ Merging…/, "the message turns pending at once");
@@ -295,9 +300,10 @@ try {
   assert.deepEqual(feedbackDetailSchema.parse(JSON.parse(changeIntent!.detail!)), {
     from: "panel",
     id: `panel:${slackRequestId(changes.eventId, "request_changes")}`,
-    actor: OWNER,
+    actor: SLACK_ACTOR,
     body: "Rename the flag.",
   });
+  assert.deepEqual(await audited(changes.id), [["changes_requested", SLACK_ACTOR, "Rename the flag."]], "the audit log names the Slack member who asked");
   assert.match(updatesOf(changes.ts)[0]!.params.text!, /Sending your changes/);
 
   // --- answer: a modal, then the answer in the source and the answer intent
@@ -313,6 +319,7 @@ try {
   assert.deepEqual(replies.map((r) => [r.job.key, r.requestId, r.body]), [[`${prefix}-Q`, slackRequestId(question.eventId, "answer"), "Postgres."]], "posted in the source as the panel does");
   const [answerIntent] = await intentsFor(question.id);
   assert.equal(answerIntent!.id, `panel:answer:${slackRequestId(question.eventId, "answer")}`);
+  assert.deepEqual(await audited(question.id), [["answer_sent", SLACK_ACTOR, "Postgres."]], "an answer is audited too");
   assert.match(updatesOf(question.ts)[0]!.params.text!, /Answer sent/);
 
   // --- an error says why, without secrets, and puts the buttons back
@@ -343,7 +350,7 @@ try {
   await drain();
   const [retryIntent] = await intentsFor(retried.id);
   assert.equal(retryIntent!.id, `panel:retry_job:${slackRequestId(retried.eventId, "retry")}`);
-  assert.deepEqual([retryIntent!.kind, JSON.parse(retryIntent!.detail!)], ["retry_job", { actor: OWNER, attempt: 1, note: "Use the staging key." }]);
+  assert.deepEqual([retryIntent!.kind, JSON.parse(retryIntent!.detail!)], ["retry_job", { actor: SLACK_ACTOR, attempt: 1, note: "Use the staging key." }]);
   assert.match(updatesOf(retried.ts)[0]!.params.text!, /Retrying/);
 
   // --- dismiss acts at once
@@ -353,6 +360,7 @@ try {
   await drain();
   const [dismissed] = await db.select().from(jobs).where(eq(jobs.id, failed.id as JobRow["id"]));
   assert.ok(dismissed!.dismissed_at, "dismissed through the panel's action");
+  assert.deepEqual(await audited(failed.id), [["job_dismissed", SLACK_ACTOR, "Tests failed."]], "and audited for the Slack member");
   assert.match(updatesOf(failed.ts)[0]!.params.text!, /Dismissed/);
 
   // --- a stale button on a resolved item does nothing
