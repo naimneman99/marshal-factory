@@ -190,13 +190,15 @@ A target repo is any git repo whose `origin` is on GitHub and whose default bran
 bun scripts/install-target.ts ~/code/my-app
 ```
 
-This writes three things into the repo, all pointing at your live checkout:
+This writes three things into the repo:
 
 - `.claude/settings.json`: the reporter hooks.
 - `.mcp.json`: the `factory-report` MCP server.
 - `.agents/playbooks/factory.md`: a copy of the factory playbook. Threads follow the factory's own `playbooks/factory.md`, which every launch message names; the copy may only add notes about the repo.
 
-It merges with any settings the repo already has, adds `.claude/**` to the ESLint ignores when it can, and adds the repo to `factory.repos` in your config. Running it again changes nothing.
+The hooks and the server name `${HOME}/.local/share/marshal-factory`, not your checkout's path, so the same committed files work on every machine. The installer links that path to your live checkout (`created`, `relinked` or `unchanged` in its output); every machine that runs jobs needs the link, so run the installer once there too, or `ln -sfn <checkout> ~/.local/share/marshal-factory`. It refuses to replace anything there that is not a link.
+
+It merges with any settings the repo already has, adds `.claude/**` to the ESLint ignores when it can, and adds the repo to `factory.repos` in your config. A repo wired before the stable path names one machine's checkout; running the installer again moves it over and keeps the repo's own hooks and servers. Running it again after that changes nothing.
 
 Commit those files and push them to `main`. Every thread starts from a fresh worktree of `origin/main`, so a thread can only see the hooks once they're on `main`.
 
@@ -305,7 +307,7 @@ It waits for Vercel's production deploy (which runs the migrations), stops the r
 - **Sign-up fails with "Invalid origin."** Neon Auth only accepts sign-ups from its trusted domains, and the panel's domain isn't one of them. Run `neon neon-auth domain add https://<your panel domain> --branch main`, then sign up again. See [the owner account steps](docs/operations.md#panel-access-and-deploys).
 - **The board has no live updates.** Check the three Realtime variables in Vercel. Previews never subscribe to live updates; only production does.
 - **A run has no stages or costs.** The target repo's hooks aren't reaching ingest. Check that the files from `install-target` are on the repo's `main`, and that `secret` in your config equals `FACTORY_INGEST_SECRET` in the Function.
-- **You moved the live checkout.** The hooks and the LaunchAgent hold its old path. Run `install-target` for each repo and `install-runner` again.
+- **You moved the live checkout.** `~/.local/share/marshal-factory` and the LaunchAgent hold its old path. Run `install-target` for any repo, which relinks it, and `install-runner` again.
 - **Repositories shows a repo as failed with "The image build was still running after 45 minutes, so the factory stopped it."** The runner never saw the warm-image build finish, for example because a rollout restarted it while the build ran. Until a new image lands, that repo's jobs run without a warm image (the runner logs `sandbox:warm-image-outdated`), so they clone and install from scratch. Press **Rebuild image** on the repo's Repositories entry; the image builds in a few minutes and the repo returns to Ready. See Freshness in [Onboarding a repository](docs/operations.md#onboarding-a-repository).
 
 ## Developing
