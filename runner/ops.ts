@@ -1,7 +1,8 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "../db/client";
-import { agents, jobs, runs, type JobRow, type RunRow } from "../db/schema";
+import { agents, jobs, people, runs, type JobRow, type RunRow } from "../db/schema";
 import { STAGES, type Stage, type Usage } from "../lib/events";
+import { matchPerson, mayLaunch, mayLaunchSql } from "../lib/people";
 import { allSources, jobId, parseJob, parseJobs, sourceFor } from "../lib/sources";
 import { parseJobId, SOURCE_SHAPES } from "../lib/sources/shapes";
 import { SourceGoneError, type Job, type JobDraft, type JobId, type JobSource, type SourceAdapter } from "../lib/sources/types";
@@ -27,6 +28,7 @@ import { requestedStop } from "../lib/stop";
 import { canReclaimSql, heldStoppingSql, isStopped, PENDING, stopDeliverableSql, stoppingSql } from "./binding";
 import { config } from "./config";
 import { thisMachine } from "./heartbeat";
+import { thisPerson } from "./person";
 import { leaseSlot, teardownSandbox } from "./lifecycle";
 import { confirmStops, stopDelivered } from "./stops";
 import { postEvent } from "./ingest-client";
@@ -495,13 +497,21 @@ export async function registerCheckouts() {
  * what it could launch and the rest waits for one with room. The row insert is the claim; the
  * advisory lock serializes claimers. Each job goes to the repo its Repository label names, else to
  * the default repo (see lib/repositories.ts); with an empty registry, to this machine's first checkout.
- * A retry routes again from the labels the issue has now.
+ * A retry routes again from the labels the issue has now. A ticket assigned to another person is
+ * left for their runner to claim under its own capacity (lib/people.ts).
  */
 export async function claim({
   sources = allSources(),
   repos = factoryRepos,
   registry = () => readRegistry(db),
-}: { sources?: readonly SourceAdapter<JobSource>[]; repos?: () => Promise<string[]>; registry?: () => Promise<Registry> } = {}) {
+  person = thisPerson,
+}: {
+  sources?: readonly SourceAdapter<JobSource>[];
+  repos?: () => Promise<string[]>;
+  registry?: () => Promise<Registry>;
+  /** Who this runner works for; see runner/person.ts. */
+  person?: () => Promise<string | null>;
+} = {}) {
   const ready: { source: SourceAdapter<JobSource>; draft: JobDraft }[] = [];
   const failed: string[] = [];
   // One source down must not hold back the others; its error is thrown once they are claimed.
@@ -515,13 +525,37 @@ export async function claim({
       failed.push(`${source.source}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  const claimed = ready.length === 0 ? { claimed: [], inFlight: 0 } : await claimDrafts(ready, repos, registry);
+  const claimed = ready.length === 0 ? { claimed: [], inFlight: 0 } : await claimDrafts(ready, repos, registry, person);
   if (failed.length > 0) throw new Error(`could not read ready work from ${failed.join("; ")} (claimed ${claimed.claimed.join(", ") || "nothing"})`);
   return claimed;
 }
 
-async function claimDrafts(ready: readonly { source: SourceAdapter<JobSource>; draft: JobDraft }[], repos: () => Promise<string[]>, registry: () => Promise<Registry>) {
-  const [checkouts, known] = await Promise.all([repos(), registry()]);
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * A queued job no machine has launched follows its ticket's assignee. Its source offers it as ready
+ * on every pass until a launch announces the claim, so each pass hands it to whoever is assigned
+ * now; reassigning a waiting ticket is how it moves to another person's runner. Returns the keys it moved.
+ */
+async function reassignQueued(tx: Tx, responsible: ReadonlyMap<JobId, string | null>) {
+  if (responsible.size === 0) return [];
+  const assigned = JSON.stringify([...responsible].map(([id, person]) => ({ id, person })));
+  const moved = await tx.execute<{ key: string }>(sql`
+    update ${jobs} set responsible_id = v.person
+    from jsonb_to_recordset(${assigned}::jsonb) as v(id text, person text)
+    where ${jobs.id} = v.id and ${jobs.stage} = 'queued' and ${jobs.machine_id} is null and ${jobs.t3_thread_id} is null
+      and ${jobs.responsible_id} is distinct from v.person
+    returning ${jobs.key}`);
+  return moved.rows.map((row) => row.key);
+}
+
+async function claimDrafts(
+  ready: readonly { source: SourceAdapter<JobSource>; draft: JobDraft }[],
+  repos: () => Promise<string[]>,
+  registry: () => Promise<Registry>,
+  person: () => Promise<string | null>,
+) {
+  const [checkouts, known, myPerson] = await Promise.all([repos(), registry(), person()]);
   const targets = [...new Set([...checkouts, ...known.filter((r) => r.enabled).map((r) => r.repo)])];
   if (targets.length === 0) throw new Error("no repository is registered and factory.repos is empty, so there is no repository to claim work for");
   const targetOf = (source: SourceAdapter<JobSource>, draft: JobDraft) => routeRepo(source.overrides(draft.sourceState), known).repo ?? checkouts[0] ?? targets[0]!;
@@ -529,25 +563,37 @@ async function claimDrafts(ready: readonly { source: SourceAdapter<JobSource>; d
   return db.transaction(async (tx) => {
     // The lock's name predates other sources; runners on older code take the same one.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('marshal-factory linear-poll'))`);
+    const everyone = await tx.select().from(people);
+    const responsible = new Map(ready.map(({ source, draft }) => [jobId(source.source, draft.externalId), matchPerson(everyone, draft.assignee)] as const));
+    // Before the count, so a job just assigned to another person no longer holds a slot here.
+    const reassigned = await reassignQueued(tx, responsible);
+    // Only the queued jobs this machine could launch count: another person's backlog must not keep it from its own tickets.
     const [{ count }] = await tx
       .select({ count: sql<number>`count(*)::int` })
       .from(jobs)
       .where(
         or(
           and(me, or(inArray(jobs.stage, IN_FLIGHT), stoppingSql)),
-          and(isNull(jobs.machine_id), eq(jobs.stage, "queued"), inArray(jobs.repo, targets)),
+          and(isNull(jobs.machine_id), eq(jobs.stage, "queued"), inArray(jobs.repo, targets), mayLaunchSql(myPerson)),
         ),
       );
     let inFlight = count;
     const claimed: string[] = [];
+    const elsewhere: string[] = [];
     for (const { source, draft } of ready) {
+      const id = jobId(source.source, draft.externalId);
+      const owner = responsible.get(id) ?? null;
+      if (!mayLaunch(owner, myPerson)) {
+        elsewhere.push(draft.key);
+        continue;
+      }
       if (inFlight >= config.factory.maxInFlight) break;
       const now = new Date();
       const target = targetOf(source, draft);
       const inserted = await tx
         .insert(jobs)
         .values({
-          id: jobId(source.source, draft.externalId),
+          id,
           source: source.source,
           external_id: draft.externalId,
           key: draft.key,
@@ -557,6 +603,7 @@ async function claimDrafts(ready: readonly { source: SourceAdapter<JobSource>; d
           repo: target,
           writeback: draft.writeback,
           source_state: draft.sourceState,
+          responsible_id: owner,
           // Unused, but NOT NULL without a default until migration 0034 has run.
           budget_usd: 5,
           claimed_at: now,
@@ -599,6 +646,7 @@ async function claimDrafts(ready: readonly { source: SourceAdapter<JobSource>; d
             repo: target,
             writeback: draft.writeback,
             source_state: sql`${jobs.source_state} || excluded.source_state`,
+            responsible_id: owner,
             claimed_at: now,
             updated_at: now,
           },
@@ -610,7 +658,7 @@ async function claimDrafts(ready: readonly { source: SourceAdapter<JobSource>; d
       inFlight++;
       claimed.push(draft.key);
     }
-    return { claimed, inFlight };
+    return { claimed, inFlight, ...(reassigned.length > 0 && { reassigned }), ...(elsewhere.length > 0 && { elsewhere }) };
   });
 }
 
@@ -823,7 +871,13 @@ export async function finishStop(job: Job) {
   return "stopped";
 }
 
-export type LaunchSlot = { id: string; repos: readonly string[]; maxInFlight: number };
+export type LaunchSlot = {
+  id: string;
+  repos: readonly string[];
+  maxInFlight: number;
+  /** The person the machine's runner works for (runner/person.ts); absent or null, it launches only unassigned jobs. */
+  person?: string | null;
+};
 
 /** The harness new threads start on: the panel's saved settings, else this runner's config. */
 export async function effectiveHarness() {
@@ -838,7 +892,8 @@ export async function launchSettings() {
 
 /**
  * Marks a queued job as being launched by this machine, as one compare-and-set: false when another
- * launch or machine holds the job, the machine has no checkout of its repo, or the machine is full.
+ * launch or machine holds the job, the machine has no checkout of its repo, the job is another
+ * person's (lib/people.ts), or the machine is full.
  * The capacity count is read in the same statement, which holds because one machine runs one
  * runner and its launches run one at a time. The harness, where it runs and the ticket's overrides
  * are recorded with the marker, so a launch that launch recovery binds later still says what it ran on.
@@ -867,6 +922,7 @@ export async function claimLaunch(
         isNull(jobs.session_id),
         isNull(jobs.machine_id),
         inArray(jobs.repo, [...machine.repos]),
+        mayLaunchSql(machine.person),
         sql`(select count(*) from jobs held where held.machine_id = ${machine.id} and (held.stage in (${working}) or ${heldStoppingSql})) < ${machine.maxInFlight}`,
       ),
     )

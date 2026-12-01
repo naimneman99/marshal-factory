@@ -112,6 +112,23 @@ export const agents = pgTable(
   (t) => [index("agents_session_idx").on(t.session_id)],
 );
 
+/**
+ * The people who share the factory, one runner each (factory.person names a runner's person; see
+ * runner/person.ts). A ticket's assignee is matched to a row (lib/people.ts) and decides whose
+ * runner works it: jobs.responsible_id. A row is created by its person's runner and never deleted.
+ */
+export const people = pgTable("people", {
+  id: text("id").primaryKey(),
+  /** Lower case, so an assignee's email matches without lower() on this side. */
+  email: text("email").notNull().unique(),
+  display_name: text("display_name").notNull(),
+  /** The person's Linear user id, from the viewer of their runner's own API key; null until one is seen. */
+  linear_user_id: text("linear_user_id").unique(),
+  github_login: text("github_login"),
+  created_at: ts("created_at").notNull(),
+  updated_at: ts("updated_at").notNull(),
+});
+
 export const jobs = pgTable(
   "jobs",
   {
@@ -161,6 +178,8 @@ export const jobs = pgTable(
     conflict_head: text("conflict_head"),
     t3_thread_id: text("t3_thread_id"),
     machine_id: text("machine_id"),
+    /** Whose runner may launch the job: its assignee's people row. Null for an unassigned ticket or an assignee who is nobody's, which any runner takes. */
+    responsible_id: text("responsible_id").references(() => people.id, { onDelete: "set null" }),
     /** The T3 provider instance and model this attempt's thread was launched with; null before a launch. */
     provider: text("provider"),
     model: text("model"),
@@ -339,6 +358,8 @@ export const machines = pgTable("machines", {
   heartbeat: jsonb("heartbeat").notNull(),
   inventory: jsonb("inventory"),
   inventory_at: ts("inventory_at"),
+  /** Who the machine's runner works for (factory.person), set at its startup; null for a runner that names nobody. */
+  person_id: text("person_id").references(() => people.id, { onDelete: "set null" }),
 });
 
 /** Factory-wide settings the panel edits; the one row has id "factory". */
@@ -438,7 +459,24 @@ export const repoSettings = pgTable(
   ],
 );
 
-export const auditAction = pgEnum("audit_action", ["merge_requested", "merge_succeeded", "merge_failed", "sandbox_login_failed", "merge_decided", "override_fallback", "follow_up_filed", "review_dropped", "job_archived", "job_unarchived"]);
+export const auditAction = pgEnum("audit_action", [
+  "merge_requested",
+  "merge_succeeded",
+  "merge_failed",
+  "sandbox_login_failed",
+  "merge_decided",
+  "override_fallback",
+  "follow_up_filed",
+  "review_dropped",
+  "job_archived",
+  "job_unarchived",
+  "changes_requested",
+  "answer_sent",
+  "close_requested",
+  "stop_retry_requested",
+  "retry_requested",
+  "job_dismissed",
+]);
 export const auditResult = pgEnum("audit_result", ["ok", "head_moved", "not_mergeable", "refused", "error"]);
 
 /** Who asked the factory to change something outside it, and what happened. */
@@ -447,7 +485,7 @@ export const auditLog = pgTable(
   {
     id: text("id").primaryKey(),
     at: ts("at").notNull(),
-    /** The owner's email from the session. */
+    /** Who acted: the panel session's email, the Slack member a click came from, a GitHub reviewer, or the factory or a runner. */
     actor: text("actor").notNull(),
     action: auditAction("action").notNull(),
     job_id: text("job_id").notNull().$type<JobId>(),
@@ -469,6 +507,7 @@ export type JobRow = typeof jobs.$inferSelect;
 export type IntentRow = typeof intents.$inferSelect;
 export type IntentKind = IntentRow["kind"];
 export type MachineRow = typeof machines.$inferSelect;
+export type PersonRow = typeof people.$inferSelect;
 export type SettingsRow = typeof settings.$inferSelect;
 export type RepoSettingsRow = typeof repoSettings.$inferSelect;
 export type AuditRow = typeof auditLog.$inferSelect;

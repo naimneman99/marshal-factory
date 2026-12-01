@@ -15,7 +15,7 @@ import { forbidInTest } from "../test-mode";
 import { OVERRIDE_GROUPS, type SourceOverrides } from "../ticket-overrides";
 import { hmacHex, sameHex, type IntentDraft, type Verdict } from "../webhooks";
 import { jobId, type SourceStateDraftOf } from "./shapes";
-import type { Job as AnyJob, FileDraft, FiledJob, ImageFile, LabelGroupSpec, Reply, ResumePlan, SourceAdapter, SourceWebhook } from "./types";
+import type { Job as AnyJob, FileDraft, FiledJob, ImageFile, LabelGroupSpec, Reply, ResumePlan, SourceAdapter, SourcePerson, SourceWebhook } from "./types";
 import { SourceGoneError } from "./types";
 
 type Job = AnyJob<"linear">;
@@ -163,6 +163,8 @@ export function linearOverrides(state: SourceStateDraftOf<"linear">): SourceOver
   return { harness: inGroup(OVERRIDE_GROUPS.harness), runsOn: inGroup(OVERRIDE_GROUPS.runsOn), repository: inGroup(OVERRIDE_GROUPS.repository) };
 }
 
+const linearPerson = (user: { id: string; name: string; email?: string | null }): SourcePerson => ({ linearUserId: user.id, email: user.email ?? null, name: user.name });
+
 export type LinearDeps = {
   client: LinearClient;
   db: NodePgDatabase<typeof schema>;
@@ -278,7 +280,12 @@ export function createLinearAdapter(load: () => LinearDeps | Promise<LinearDeps>
           labels: n.labels.nodes.map((l) => l.name),
           labelGroups: n.labels.nodes.flatMap((l) => (l.parent ? [{ name: l.name, group: l.parent.name }] : [])),
         },
+        assignee: n.assignee ? linearPerson(n.assignee) : null,
       }));
+    },
+
+    async viewer() {
+      return linearPerson(await (await deps()).client.viewer());
     },
 
     async announceClaim(job) {

@@ -12,6 +12,8 @@ import { RECIPE_PATH, UNMERGED_RECIPE_PATH, type Recipe } from "../lib/recipe";
 import { listThreads, showThread, startThread as t3Start } from "../lib/t3-client";
 import { PENDING } from "./binding";
 import { thisMachine } from "./heartbeat";
+import { thisPerson } from "./person";
+import { mayLaunch } from "../lib/people";
 import type { JobSource } from "../lib/sources/types";
 import type { Execution } from "../lib/execution";
 import type { HarnessChoice } from "../lib/settings";
@@ -233,9 +235,11 @@ export async function launchQueued(onWorktree: (check: Record<string, unknown>) 
   const recovered = await recoverPending(checkouts);
   const machine = await thisMachine();
   if ((await machineInFlight(machine.id)) >= config.factory.maxInFlight) return recovered;
-  const queued = (await toLaunch()).filter((entry) => repos.includes(entry.repo));
+  const person = await thisPerson();
+  // Another person's job is left for their runner before any planning; claimLaunch checks it again.
+  const queued = (await toLaunch()).filter((entry) => repos.includes(entry.repo) && mayLaunch(entry.job.responsible_id, person));
   if (queued.length === 0) return recovered;
-  const slot = { id: machine.id, repos, maxInFlight: config.factory.maxInFlight };
+  const slot = { id: machine.id, repos, maxInFlight: config.factory.maxInFlight, person };
   const settings = await launchSettings();
   const harnesses = await overrideRuntime.harnesses();
   const can = capabilities();

@@ -14,6 +14,12 @@ const ACTION: Record<AuditRow["action"], { label: string; tone: string }> = {
   review_dropped: { label: "Review not forwarded", tone: "text-warning" },
   job_archived: { label: "Archived", tone: "text-foreground" },
   job_unarchived: { label: "Unarchived", tone: "text-foreground" },
+  changes_requested: { label: "Changes requested", tone: "text-foreground" },
+  answer_sent: { label: "Answered", tone: "text-foreground" },
+  close_requested: { label: "Close requested", tone: "text-foreground" },
+  stop_retry_requested: { label: "Stop retried", tone: "text-foreground" },
+  retry_requested: { label: "Retry requested", tone: "text-foreground" },
+  job_dismissed: { label: "Dismissed", tone: "text-foreground" },
 };
 
 const RESULT: Record<NonNullable<AuditRow["result"]>, string> = {
