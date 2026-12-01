@@ -1,3 +1,4 @@
+import { demoIntents } from "./runner/intents/demos";
 import { inboxIntents } from "./runner/intents/inbox";
 import { jobIntents } from "./runner/intents/jobs";
 import { webPush } from "./runner/intents/notify";
@@ -13,6 +14,8 @@ export const plugins = [
   jobIntents,
   inboxIntents,
   repoIntents,
+  // Review demo: runs a job's PR head on this machine until it is stopped, merged or closed.
+  demoIntents,
   // The tick's steps, the onboarding pass and the startup label sync.
   timer,
   // Settings' test notification and the notify pass; idle on a runner without the VAPID keys.

@@ -58,6 +58,12 @@ export const recipeSchema = z
     checks: z.object({ test: command.optional(), lint: command.optional(), typecheck: command.optional(), build: command.optional() }).strict(),
     env: z.array(envVarSchema).max(50).optional(),
     warmKey: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+    /**
+     * How Review demo runs the repo's in-review version on the job's runner machine, after setup.
+     * The runner sets PORT to a free port; url, with $PORT in it, is what the panel links to.
+     * Without url the demo is a desktop app that opens its own window.
+     */
+    demo: z.object({ command, url: z.string().trim().min(1).max(500).optional() }).strict().optional(),
   })
   .strict();
 export type Recipe = z.infer<typeof recipeSchema>;
