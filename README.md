@@ -53,7 +53,7 @@ Fork the repo first if you want Vercel to deploy your copy. This checkout is the
 
 ### 2. Change the two values tied to the original setup
 
-- `scripts/setup-github-app.ts`: change the manifest's `name` (`marshal-factory-ski043`) and `url`. GitHub App names are unique across GitHub, so you need your own, such as `marshal-factory-<you>`.
+- `scripts/setup-github-app.ts`: the manifest uses this fork's name (`marshal-factory-naimneman99`) and URL. GitHub App names are unique across GitHub, so change the name if GitHub reports it is taken.
 - `lib/migrate-guard.ts`: `PRODUCTION_ENDPOINTS` names the production database endpoint, so a preview build can never migrate production. You fill it in at step 4.
 
 ### 3. Prepare Linear
