@@ -16,6 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { STAGES } from "../lib/events";
 import type { AssessmentInput } from "../lib/assessment";
+import type { DemoRecord } from "../lib/demo";
 import type { CheckSource, EvidenceCheck, EvidenceSummary, Producer } from "../lib/evidence";
 import { DEFAULT_EXECUTION, type Execution } from "../lib/execution";
 import type { Autonomy, MergeDecision } from "../lib/merge-decision";
@@ -209,6 +210,8 @@ export const jobs = pgTable(
     /** When the owner archived the finished job off the panel; a stage newer than this shows it again. See lib/archive.ts. */
     archived_at: ts("archived_at"),
     archived_by: text("archived_by"),
+    /** The job's Review demo: the PR head running on its runner's machine; see lib/demo.ts. Read it with parseDemo. */
+    demo: jsonb("demo").$type<DemoRecord>(),
     claimed_at: ts("claimed_at").notNull(),
     updated_at: ts("updated_at").notNull(),
   },

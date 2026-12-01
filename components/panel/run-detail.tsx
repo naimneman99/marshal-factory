@@ -29,6 +29,7 @@ import { MergeButton } from "./merge-button";
 import { MergeDecisionSection } from "./merge-decision";
 import { ModelChip } from "./model-chip";
 import { OpenSandboxT3, useSandboxT3 } from "./open-sandbox-t3";
+import { useReviewDemo } from "./review-demo";
 import { SandboxSection } from "./sandbox-section";
 import { useFeed, type Feed } from "./sealed";
 import { StageTimeline } from "./stage-timeline";
@@ -214,6 +215,7 @@ export function RunDetail({
   const sandboxed = job ? sandboxState(job) !== null : false;
   const where = job && runsOn(job);
   const stopThread = job && (parseStop(job.stop)?.thread ?? job.t3_thread_id);
+  const demo = useReviewDemo(job, machineName);
 
   const place = machineName && (where?.kind === "modal" ? `Cloud sandbox via ${machineName}` : `Local · ${machineName}`);
   const spend = jobSpend ? (
@@ -258,6 +260,7 @@ export function RunDetail({
           </span>
           <span className="ms-auto flex items-center gap-1.5">
             {job?.stage === "pr" && job.pr_url && <MergeButton key={job.pr_url} jobId={job.id} jobKey={job.key} />}
+            {demo.button}
             {run.pr_url && (
               <Button render={<a href={run.pr_url} target="_blank" rel="noreferrer" />} variant="outline" size="sm">
                 Pull request
@@ -284,6 +287,7 @@ export function RunDetail({
         {job && <TicketOverrides job={job} harnesses={harnesses} />}
       </div>
       {job && <StopBanner job={job} t3Href={stopThread ? t3ThreadLink(stopThread, environmentId) : null} />}
+      {demo.status}
       {job?.nudged_at && job.nudged_stage === job.stage && (
         <div className="mx-4.5 mb-3.5 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs">
           <span className="font-semibold text-warning">Stuck</span> · the

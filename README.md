@@ -257,6 +257,14 @@ Within seconds the issue moves to In Progress, a comment says the factory took i
 
 **Review and merge.** At the PR stage, the issue moves to In Review with a link to the pull request, and the agent reports whether it is confident in what it built. In a repo set to **Merge when confident**, a confident PR that clears the hard limits is merged by the factory. Otherwise it lands in the Inbox: review it as you would any PR, then merge from the panel (**Merge**, or **Approve and merge** in the Inbox) or on GitHub, or send it back with **Request changes**. Every merge the factory makes, including your approvals, is done by the runner. Either way, the issue moves to Done and the worktree or sandbox is cleaned up. If main moves on and the PR conflicts, the factory tells the thread to merge main and fix it.
 
+**Try it before you merge.** Once a job has a PR open, its detail shows **Review demo**. The job's runner checks out the PR's current head in a throwaway worktree on its own machine and runs the `demo` command from that head's `.factory/setup.json`, after its `setup` commands. A desktop app opens its window on that machine. A web app gets a free port in `PORT`, and the panel links to the recipe's `url` with that port. **Restart at the latest push** picks up new commits, and **Stop demo** ends it. The demo also stops when the job merges or closes, and a runner restart ends it. A repo without a `demo` command shows what to add:
+
+```json
+"demo": { "command": "bun dev --port $PORT", "url": "http://localhost:$PORT" }
+```
+
+For a desktop app, leave out `url`, as in `{ "command": "flutter build linux && build/linux/x64/release/bundle/app" }`.
+
 **Stop a job.** Remove the `factory` label, or cancel the issue. The runner stops the thread.
 
 **When it fails.** A job fails when the agent gives up, or when it stays stuck after one nudge. The reason is posted on the issue, the issue goes back to Todo, and the label changes to `factory-failed`. To retry, press **Retry** on the job's item in the panel's Needs you inbox, with an optional note for the next attempt, or add `factory` to the issue again. The retry runs on a new branch (`factory/FAC-7-a2`). A failed job's worktree is kept for three days, so you can look at what it did. Spend is measured per attempt and shown on the card; no amount stops a run.
