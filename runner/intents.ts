@@ -10,7 +10,7 @@ import { PAIRING_TTL_MINUTES, type PairingResult } from "../lib/t3-pairing";
 //   any        one machine, whichever leases it first; a claim ends in claimLaunch's compare-and-set
 //   owner      the job's machine; a job no machine holds yet goes to any machine
 //   broadcast  every machine once, each recording its own intent_receipts row
-//   slack      one machine with a Slack token; the others leave it alone
+//   push       one machine with the VAPID keys; the others leave it alone
 export const INTENT_ROUTES = {
   claim: "any",
   stop: "owner",
@@ -26,8 +26,8 @@ export const INTENT_ROUTES = {
   repo_push: "any",
   retry_stop: "owner",
   retry_job: "any",
-  slack_test: "slack",
-} as const satisfies Record<IntentKind, "any" | "owner" | "broadcast" | "slack">;
+  push_test: "push",
+} as const satisfies Record<IntentKind, "any" | "owner" | "broadcast" | "push">;
 
 /**
  * How often a failing intent is tried before it is closed with its error. A pairing link is asked
@@ -54,7 +54,7 @@ export const INTENT_ATTEMPTS = {
   // The owner sees the error on the inbox item and can retry again.
   retry_job: 3,
   // The owner watches Settings for the outcome and can send another.
-  slack_test: 1,
+  push_test: 1,
 } as const satisfies Record<IntentKind, number>;
 
 /** An intent's result as the runner logs it: a pairing link only ever goes to the intent row. */
@@ -81,7 +81,7 @@ export async function expirePairings() {
 
 export type Delivery = "lease" | "receipt" | "skip";
 
-export function deliveryFor(kind: IntentKind, owner: string | null, me: string, hasSlack = false): Delivery {
+export function deliveryFor(kind: IntentKind, owner: string | null, me: string, hasPush = false): Delivery {
   const route = INTENT_ROUTES[kind];
   switch (route) {
     case "any":
@@ -90,8 +90,8 @@ export function deliveryFor(kind: IntentKind, owner: string | null, me: string, 
       return owner === null || owner === me ? "lease" : "skip";
     case "broadcast":
       return "receipt";
-    case "slack":
-      return hasSlack ? "lease" : "skip";
+    case "push":
+      return hasPush ? "lease" : "skip";
     default: {
       const unhandled: never = route;
       throw new Error(`no delivery for route ${String(unhandled)}`);

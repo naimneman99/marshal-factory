@@ -11,6 +11,7 @@ import { loadConfig } from "../lib/config";
 import { UNKNOWN, type Heartbeat, type Inventory } from "../lib/machine";
 import { sandboxReadiness } from "../lib/sandbox";
 import { connectStatus, readHarnesses, readProjects, readT3Runtime } from "../lib/t3-state";
+import { vapidFromEnv } from "../lib/web-push";
 import { newestMigration, versionGate } from "../lib/version";
 import { baseImageBuild } from "./base-image";
 import { message, withTimeout } from "./queue";
@@ -147,12 +148,12 @@ export function inventoryCollectors(): InventoryCollectors {
       const imageBuild = baseImageBuild();
       return { ...sandboxReadiness(factory.sandbox), ...(imageBuild && { imageBuild }) };
     },
-    slack: async () => ({ configured: Boolean(process.env.SLACK_BOT_TOKEN?.trim()), owner: Boolean(process.env.SLACK_OWNER_USER_ID?.trim()) }),
+    push: async () => ({ publicKey: vapidFromEnv(process.env)?.publicKey ?? null }),
   };
 }
 
 export async function collectInventory(collectors: InventoryCollectors): Promise<Inventory> {
-  const [runnerSha, t3, connect, projects, repos, harnesses, sandbox, slack] = await Promise.all([
+  const [runnerSha, t3, connect, projects, repos, harnesses, sandbox, push] = await Promise.all([
     settle(collectors.runnerSha),
     settle(collectors.t3),
     settle(collectors.connect),
@@ -160,9 +161,9 @@ export async function collectInventory(collectors: InventoryCollectors): Promise
     collectors.repos().catch((): Inventory["repos"] => []),
     settle(collectors.harnesses),
     settle(collectors.sandbox),
-    settle(collectors.slack),
+    settle(collectors.push),
   ]);
-  return { runnerSha, t3, connect, projects, repos, harnesses, sandbox, slack };
+  return { runnerSha, t3, connect, projects, repos, harnesses, sandbox, push };
 }
 
 export async function writeHeartbeat(machine: Machine, heartbeat: Heartbeat, now: Date) {

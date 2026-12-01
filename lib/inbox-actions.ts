@@ -3,7 +3,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import * as schema from "@/db/schema";
 import { auditLog, intents, jobs, type AuditRow, type IntentKind, type JobRow } from "@/db/schema";
-import { actorOf, isOwner, type SessionUser } from "@/lib/auth/owner";
+import { isOwner, type SessionUser } from "@/lib/auth/owner";
 import type { RepoName } from "@/lib/github/app";
 import type { Mergeable, PullsClient } from "@/lib/github/pulls";
 import {
@@ -62,7 +62,7 @@ async function ownerJob(deps: InboxDeps, jobId: JobId, action: InboxAction) {
   const [job] = await deps.db.select().from(jobs).where(eq(jobs.id, jobId));
   if (!job) return { ok: false, message: `No job ${jobId}.` } as const;
   if (!allows(inboxKind(job), action)) return { ok: false, message: NOT_OFFERED[action] } as const;
-  return { ok: true, actor: actorOf(user!), job } as const;
+  return { ok: true, actor: user!.email, job } as const;
 }
 
 /** Who asked for an action, and what they said; the audit row is keyed like its intent, so a double submit records one. */
@@ -126,7 +126,7 @@ export async function approveFromRunDetail(deps: InboxDeps, jobId: JobId, reques
   if (!job) return { ok: false, message: `No job ${jobId}.` };
   const refused = notMergeable(job);
   if (refused) return { ok: false, message: refused };
-  return record(deps, job, "approve_merge", requestId, { actor: actorOf(user!), headSha, via: "run_detail" } satisfies ApproveDetail);
+  return record(deps, job, "approve_merge", requestId, { actor: user!.email, headSha, via: "run_detail" } satisfies ApproveDetail);
 }
 
 export type MergeTarget = { title: string; headSha: string; repo: string; mergeable: Mergeable };

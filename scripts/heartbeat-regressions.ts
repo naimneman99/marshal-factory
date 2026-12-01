@@ -216,7 +216,7 @@ try {
       repos: async () => inventoryA.repos,
       harnesses: async () => inventoryA.harnesses,
       sandbox: async () => (sandboxEntered(), await sandboxGate, inventoryA.sandbox),
-      slack: async () => inventoryA.slack,
+      push: async () => inventoryA.push,
     },
     inventoryMs: 600_000,
     // Room for the beat's database writes, which a resent packet on a distant link stretches past 200 ms.

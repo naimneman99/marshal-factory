@@ -6,6 +6,8 @@ const OWNER = "owner@example.com";
 process.env.FACTORY_OWNER_EMAILS = OWNER;
 process.env.NEON_AUTH_BASE_URL ??= "https://auth.invalid/neondb/auth";
 process.env.NEON_AUTH_COOKIE_SECRET ??= "x".repeat(32);
+// Sealing a query needs a well-formed Realtime secret, not a real one: nothing here subscribes.
+process.env.NEON_REALTIME_SECRET ??= `nrt_live_1${Buffer.alloc(32, 7).toString("base64url")}`;
 
 const { auth, assertOwner } = await import("../lib/auth/server");
 const REFRESHED = "x-session-refreshed";
@@ -57,10 +59,10 @@ for (const path of ["/", "/api/live/runs"]) {
 }
 
 const matcher = new RegExp(`^${config.matcher[0]}$`);
-for (const path of ["/", "/api/live/runs", "/api/live/jobs/FAC-7/stages", "/machines", "/authors", "/auth/settings", "/auth/sign-in-evil", "/auth/sign-upx", "/auth/forbiddenx", "/favicon.icox", "/faviconxico", "/api/authx", "/api/slackx", "/_next/staticx", "/auth/sign-in.evil"]) {
+for (const path of ["/", "/api/live/runs", "/api/live/jobs/FAC-7/stages", "/machines", "/authors", "/auth/settings", "/auth/sign-in-evil", "/auth/sign-upx", "/auth/forbiddenx", "/favicon.icox", "/faviconxico", "/api/authx", "/_next/staticx", "/auth/sign-in.evil", "/sw.jsx", "/sw-js", "/manifest.webmanifestx", "/iconsx", "/api/slack/interactions"]) {
   assert.ok(matcher.test(path), `the proxy guards ${path}`);
 }
-for (const path of ["/auth/sign-in", "/auth/sign-in/", "/auth/sign-in.rsc", "/auth/sign-in.segments/_tree.segment.rsc", "/auth/sign-up", "/auth/forbidden", "/api/auth/sign-in/email", "/api/slack/interactions", "/api/slack/commands", "/_next/static/chunk.js", "/_next/image", "/favicon.ico"]) {
+for (const path of ["/auth/sign-in", "/auth/sign-in/", "/auth/sign-in.rsc", "/auth/sign-in.segments/_tree.segment.rsc", "/auth/sign-up", "/auth/forbidden", "/api/auth/sign-in/email", "/sw.js", "/manifest.webmanifest", "/icons/icon-192.png", "/_next/static/chunk.js", "/_next/image", "/favicon.ico"]) {
   assert.ok(!matcher.test(path), `the proxy lets ${path} through without a session`);
 }
 

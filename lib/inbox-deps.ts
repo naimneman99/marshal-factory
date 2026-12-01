@@ -3,7 +3,7 @@ import type { InboxDeps } from "@/lib/inbox-actions";
 import { newJobDeps } from "@/lib/new-job-deps";
 import { sourceFor } from "@/lib/sources";
 
-/** The inbox actions as the panel's server runs them, acting as `user`: the panel's session, or the owner a Slack click proved. */
+/** The inbox actions as the panel's server runs them, acting as `user`, the panel's session. */
 export function inboxDeps(user: InboxDeps["user"]): InboxDeps {
   return {
     db,

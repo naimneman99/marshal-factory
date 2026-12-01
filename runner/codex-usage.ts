@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { and, eq, like } from "drizzle-orm";
 import { db } from "../db/client";
 import { agents, runs, type RunRow } from "../db/schema";
-import { codexUsage, readRollouts, ROLLOUT_SLACK_MS } from "../lib/codex-usage";
+import { codexUsage, readRollouts, ROLLOUT_LEEWAY_MS } from "../lib/codex-usage";
 import type { Usage } from "../lib/events";
 import { HostAsleepError, HostGoneError, localHost, type JobHost } from "../lib/host";
 import { CODEX_HOME } from "../lib/sandbox";
@@ -41,7 +41,7 @@ const fingerprintOf = (u: Usage) => `${u.input}.${u.output}.${u.cacheRead}.${u.c
  */
 export async function recordCodexUsage(run: RunRow, host: JobHost, { final = false }: { final?: boolean } = {}) {
   const startedAt = run.started_at.getTime();
-  const rollouts = await readRollouts(host, codexHomeOf(host), startedAt - ROLLOUT_SLACK_MS);
+  const rollouts = await readRollouts(host, codexHomeOf(host), startedAt - ROLLOUT_LEEWAY_MS);
   const usage = codexUsage(rollouts, { cwd: run.cwd, branch: run.branch, startedAt });
   const main = usage && withModel(usage.main.usage, run.model);
   if (!usage || !main) return false;

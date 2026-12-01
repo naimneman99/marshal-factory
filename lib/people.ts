@@ -1,5 +1,7 @@
 import { eq, isNull, or } from "drizzle-orm";
-import { jobs, type PersonRow } from "../db/schema";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import * as schema from "../db/schema";
+import { jobs, people, type PersonRow } from "../db/schema";
 import type { SourcePerson } from "./sources/types";
 
 // Who works a ticket. The factory is shared by a few people, each with a runner on their own
@@ -26,3 +28,24 @@ export const mayLaunch = (responsibleId: string | null, person: string | null | 
 
 /** mayLaunch as a condition on jobs. */
 export const mayLaunchSql = (person: string | null | undefined) => (person ? or(isNull(jobs.responsible_id), eq(jobs.responsible_id, person)) : isNull(jobs.responsible_id));
+
+type Db = NodePgDatabase<typeof schema>;
+
+export async function personByEmail(database: Pick<Db, "select">, email: string): Promise<PersonRow | null> {
+  const [row] = await database.select().from(people).where(eq(people.email, normalEmail(email)));
+  return row ?? null;
+}
+
+/**
+ * The person a signed-in owner is, by their session email, created when missing: an owner whose
+ * runner has not started yet, or who runs none, still gets their own devices and notification
+ * settings. The runner that names them later finds the row and adds their source ids.
+ */
+export async function ensurePerson(database: Pick<Db, "select" | "insert">, email: string, now: Date): Promise<PersonRow> {
+  const address = normalEmail(email);
+  await database
+    .insert(people)
+    .values({ id: crypto.randomUUID(), email: address, display_name: address.split("@")[0]!, created_at: now, updated_at: now })
+    .onConflictDoNothing({ target: people.email });
+  return (await personByEmail(database, address))!;
+}

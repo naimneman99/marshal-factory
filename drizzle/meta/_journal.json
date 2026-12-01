@@ -288,6 +288,13 @@
       "when": 1796090933180,
       "tag": "0040_people_responsibility",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796092910580,
+      "tag": "0041_web_push_notifications",
+      "breakpoints": true
     }
   ]
 }

@@ -18,7 +18,7 @@ assert.equal(startupVerdict([line("start"), line("registry:error", { error: "db"
 assert.equal(startupVerdict([line("start"), line("unhandledRejection", { error: "x" })]).state, "failed");
 assert.equal(startupVerdict([line("start"), line("start")]).state, "failed", "a second start is a crash loop");
 
-assert.deepEqual(touchedInputs(["lib/ingest.ts", "README.md", "lib/slack.ts"], ["functions/ingest/index.ts", "lib/ingest.ts"]), ["lib/ingest.ts"], "only the bundle's own inputs count");
+assert.deepEqual(touchedInputs(["lib/ingest.ts", "README.md", "lib/notify.ts"], ["functions/ingest/index.ts", "lib/ingest.ts"]), ["lib/ingest.ts"], "only the bundle's own inputs count");
 assert.deepEqual(touchedInputs(["bun.lock"], ["lib/ingest.ts", "node_modules/pg/esm/index.mjs"]), ["bun.lock"], "a dependency counts through the lockfile");
 assert.deepEqual(touchedInputs(["bun.lock"], ["lib/ingest.ts"]), [], "but not for a bundle without dependencies");
 

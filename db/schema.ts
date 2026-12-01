@@ -19,10 +19,9 @@ import type { AssessmentInput } from "../lib/assessment";
 import type { CheckSource, EvidenceCheck, EvidenceSummary, Producer } from "../lib/evidence";
 import { DEFAULT_EXECUTION, type Execution } from "../lib/execution";
 import type { Autonomy, MergeDecision } from "../lib/merge-decision";
-import type { NotificationConfig } from "../lib/notifications";
+import type { NotificationConfig, PushScope } from "../lib/notifications";
 import type { ScreenshotType } from "../lib/screenshots";
 import { ONBOARDING_STATES, type OnboardingDetail } from "../lib/onboarding";
-import type { NotifyKind, SlackMessageState } from "../lib/slack";
 import type { JobId, JobSource } from "../lib/sources/shapes";
 import type { StopRecord } from "../lib/stop";
 import type { TicketRecord } from "../lib/ticket-overrides";
@@ -304,7 +303,7 @@ export const intentKind = pgEnum("intent_kind", [
   "repo_push",
   "retry_stop",
   "retry_job",
-  "slack_test",
+  "push_test",
 ]);
 
 /**
@@ -315,7 +314,7 @@ export const intentKind = pgEnum("intent_kind", [
  * human's GitHub review records request_changes too. Their detail is JSON; see lib/inbox.ts.
  * The Repositories page records onboard_repo and rebuild_repo_image with the repo as detail; a push
  * to a default branch records repo_push with the repo and the changed files (lib/webhooks.ts).
- * Settings records slack_test with the owner as detail; a runner with a Slack token posts the test message.
+ * Settings records push_test with the person as detail; a runner with the VAPID keys sends the test to their devices.
  */
 export const intents = pgTable(
   "intents",
@@ -375,43 +374,66 @@ export const settings = pgTable("settings", {
   updated_by: text("updated_by").notNull(),
 });
 
-/** Where Slack notifications go and which events send one; the one row has id "factory". See lib/notifications.ts. */
+/** Which events notify a person and their quiet hours, one row per person; see lib/notifications.ts. */
 export const notificationSettings = pgTable("notification_settings", {
-  id: text("id").primaryKey(),
+  person_id: text("person_id")
+    .primaryKey()
+    .references(() => people.id, { onDelete: "cascade" }),
   /** Read with parseNotificationConfig, so a row saved by an older panel still parses. */
   config: jsonb("config").$type<NotificationConfig>().notNull(),
   updated_at: ts("updated_at").notNull(),
-  /** The owner's email. */
-  updated_by: text("updated_by").notNull(),
 });
 
 /**
- * One Slack message per notification event (lib/slack.ts), keyed by the event's identity, so a
- * re-tick, a restart or a second runner never posts it twice. The runner inserts the row in
- * `posting` before it posts, then records where the message went; an `open` message is updated
- * while its event changes and once more, to `resolved`, when its event goes away.
+ * A browser that receives Web Push notifications for its person (lib/notify.ts routes events to
+ * them). The endpoint is the device; a push service answering 404 or 410 for it means the browser
+ * dropped the subscription, and the row goes with it.
  */
-export const slackMessages = pgTable(
-  "slack_messages",
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
   {
     id: text("id").primaryKey(),
-    job_id: text("job_id").$type<JobId>().notNull(),
-    kind: text("kind").$type<NotifyKind>().notNull(),
-    state: text("state").$type<SlackMessageState>().notNull(),
-    channel: text("channel"),
-    ts: text("ts"),
-    /** A hash of the message last sent, so an unchanged event is not updated again. */
-    fingerprint: text("fingerprint"),
-    /** What the resolved message says happened; null while open. */
-    resolution: text("resolution"),
+    person_id: text("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    /** The browser's public key and auth secret the payload is encrypted with. */
+    keys: jsonb("keys").$type<{ p256dh: string; auth: string }>().notNull(),
+    user_agent: text("user_agent"),
+    /** A short name from the user agent, such as "iPhone · Safari". */
+    device: text("device").notNull(),
+    /** The person's jobs and unassigned ones, or every job. */
+    scope: text("scope").$type<PushScope>().notNull().default("mine"),
     created_at: ts("created_at").notNull(),
-    updated_at: ts("updated_at").notNull(),
-    resolved_at: ts("resolved_at"),
+    last_success_at: ts("last_success_at"),
+    /** Sends that failed in a row; at MAX_FAILURES the device is skipped until it is enabled again or a test reaches it. */
+    failed_count: integer("failed_count").notNull().default(0),
+  },
+  (t) => [index("push_subscriptions_person_idx").on(t.person_id), check("push_subscriptions_scope_check", sql`${t.scope} in ('mine', 'all')`)],
+);
+
+/**
+ * One row per event and device, inserted as `sending` before the push goes out, so a re-tick, a
+ * restart or the other partner's runner never sends it twice: the insert is the lock. A row a dead
+ * runner left `sending` is sent again after a while; the event id is the notification's tag, so
+ * a device that already showed it replaces it rather than showing two.
+ */
+export const pushDeliveries = pgTable(
+  "push_deliveries",
+  {
+    event_id: text("event_id").notNull(),
+    subscription_id: text("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    job_id: text("job_id").$type<JobId>().notNull(),
+    state: text("state").$type<"sending" | "sent">().notNull(),
+    created_at: ts("created_at").notNull(),
+    sent_at: ts("sent_at"),
   },
   (t) => [
-    index("slack_messages_state_idx").on(t.state),
-    index("slack_messages_job_idx").on(t.job_id),
-    check("slack_messages_state_check", sql`${t.state} in ('posting', 'open', 'resolved')`),
+    primaryKey({ columns: [t.event_id, t.subscription_id] }),
+    index("push_deliveries_created_idx").on(t.created_at),
+    check("push_deliveries_state_check", sql`${t.state} in ('sending', 'sent')`),
   ],
 );
 
@@ -485,7 +507,7 @@ export const auditLog = pgTable(
   {
     id: text("id").primaryKey(),
     at: ts("at").notNull(),
-    /** Who acted: the panel session's email, the Slack member a click came from, a GitHub reviewer, or the factory or a runner. */
+    /** Who acted: the panel session's email, a GitHub reviewer, or the factory or a runner. */
     actor: text("actor").notNull(),
     action: auditAction("action").notNull(),
     job_id: text("job_id").notNull().$type<JobId>(),
@@ -513,4 +535,4 @@ export type RepoSettingsRow = typeof repoSettings.$inferSelect;
 export type AuditRow = typeof auditLog.$inferSelect;
 export type JobEvidenceRow = typeof jobEvidence.$inferSelect;
 export type NotificationSettingsRow = typeof notificationSettings.$inferSelect;
-export type SlackMessageRow = typeof slackMessages.$inferSelect;
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
