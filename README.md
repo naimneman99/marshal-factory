@@ -204,11 +204,11 @@ A target repo is any git repo whose `origin` is on GitHub and whose default bran
 bun scripts/install-target.ts ~/code/my-app
 ```
 
-This writes three things into the repo:
+This writes two things into the repo:
 
 - `.claude/settings.json`: the reporter hooks.
 - `.mcp.json`: the `factory-report` MCP server.
-- `.agents/playbooks/factory.md`: a copy of the factory playbook. Threads follow the factory's own `playbooks/factory.md`, which every launch message names; the copy may only add notes about the repo.
+- Not `.agents/playbooks/factory.md`. Threads follow the factory's own `playbooks/factory.md`, which every launch message names. A repo may keep that file for notes about itself, and the installer never touches it.
 
 The hooks and the server name `${HOME}/.local/share/marshal-factory`, not your checkout's path, so the same committed files work on every machine. The installer links that path to your live checkout (`created`, `relinked` or `unchanged` in its output); every machine that runs jobs needs the link, so run the installer once there too, or `ln -sfn <checkout> ~/.local/share/marshal-factory`. It refuses to replace anything there that is not a link.
 
