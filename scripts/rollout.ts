@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { loadLimits } from "../lib/config";
 import { readRollout, ROLLOUT_PATH, startupVerdict, touchedInputs } from "../lib/rollout";
@@ -10,9 +10,10 @@ import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 // Rolls merged main out to the live setup, in the order the parts depend on each other, and stops
 // at the first failure:
 //   1. wait for Vercel's production deploy of origin/main, which also migrates the database
+//      (skipped when the panel runs on this machine as the systemd unit marshal-factory-panel.service)
 //   2. refuse while this machine's runner has jobs in flight (--wait waits for them instead)
 //   3. stop the runner, pull main and bun install in the checkout
-//   4. bun run db:migrate
+//   4. bun run db:migrate, then rebuild and restart a local panel
 //   5. redeploy the ingest Function when its bundle's inputs changed since the last rollout
 //   6. rebuild the sandbox image when its pins drifted or its bundles' inputs changed since it was built
 //   7. reinstall the runner and wait for its first clean tick
@@ -30,6 +31,9 @@ const option = (name: string) => {
 };
 const checkout = resolve(option("--checkout") ?? join(import.meta.dirname, ".."));
 const ALREADY_STOPPED = "--runner-stopped";
+// A panel served from this checkout instead of Vercel: no Vercel deploy to wait for, and its build must follow the pull.
+const PANEL_UNIT = "marshal-factory-panel.service";
+const localPanel = process.platform === "linux" && existsSync(join(homedir(), ".config/systemd/user", PANEL_UNIT));
 
 const t0 = Date.now();
 const log = (message: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${message}`);
@@ -92,7 +96,8 @@ async function beforePull() {
     return false;
   }
   log(`rolling out ${target.slice(0, 7)} to ${checkout}; last rollout ${last ? `${last.commit.slice(0, 7)} at ${last.at}` : "none recorded"}`);
-  await waitForVercel(target);
+  if (localPanel) log(`panel: served here by ${PANEL_UNIT}, so there is no Vercel deploy to wait for`);
+  else await waitForVercel(target);
 
   process.chdir(checkout);
   process.loadEnvFile(".env.local");
@@ -144,6 +149,10 @@ async function afterPull() {
   const last = readRollout();
 
   run("bun", ["run", "db:migrate"]);
+  if (localPanel) {
+    run("bun", ["run", "build"]);
+    run("systemctl", ["--user", "restart", PANEL_UNIT]);
+  }
 
   const ingestChanged = changedSince(last?.commit);
   const ingestTouched = ingestChanged && touchedInputs(ingestChanged, bundleInputs(["functions/ingest/index.ts"]));

@@ -631,7 +631,8 @@ export async function advanceOnboarding({ only }: { only?: readonly string[] } =
     }
   }
   const started = await startBuilds({ only });
-  const reapDue = (rows.length > 0 || suspects.size > 0) && Date.now() - lastReap >= REAP_EVERY_MS;
+  // A machine without a Modal token never started an onboarding sandbox, and listing them would throw every tick.
+  const reapDue = sandboxRuntime.modalToken() && (rows.length > 0 || suspects.size > 0) && Date.now() - lastReap >= REAP_EVERY_MS;
   const reaped = reapDue ? await reapOnboarding(await db.select().from(repoSettings)) : [];
   if (reapDue) lastReap = Date.now();
   return { ...(results.length > 0 && { advanced: results }), ...(started && { started }), ...(reaped.length > 0 && { reaped }) };
