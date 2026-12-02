@@ -29,7 +29,7 @@ import { MergeButton } from "./merge-button";
 import { MergeDecisionSection } from "./merge-decision";
 import { ModelChip } from "./model-chip";
 import { OpenSandboxT3, useSandboxT3 } from "./open-sandbox-t3";
-import { useReviewDemo } from "./review-demo";
+import { useTryDemo } from "./try-demo";
 import { SandboxSection } from "./sandbox-section";
 import { useFeed, type Feed } from "./sealed";
 import { StageTimeline } from "./stage-timeline";
@@ -215,7 +215,7 @@ export function RunDetail({
   const sandboxed = job ? sandboxState(job) !== null : false;
   const where = job && runsOn(job);
   const stopThread = job && (parseStop(job.stop)?.thread ?? job.t3_thread_id);
-  const demo = useReviewDemo(job, machineName);
+  const demo = useTryDemo(job, machineName);
 
   const place = machineName && (where?.kind === "modal" ? `Cloud sandbox via ${machineName}` : `Local · ${machineName}`);
   const spend = jobSpend ? (

@@ -2,9 +2,8 @@ import { stopDemo, startDemo, reconcileDemos } from "../demos";
 import { defineIntent } from "../intents";
 import { defineStep, type Plugin } from "../plugin";
 
-// Review demo: the panel records start_demo and stop_demo for a job, and its runner runs or stops
-// the PR head on this machine (runner/demos.ts). Each tick stops the demos of jobs that merged or
-// closed and records the ones whose process is gone.
+// Try demo: the panel records start_demo and stop_demo for a job, and its runner runs or stops the
+// job's version on this machine (runner/demos.ts). Each tick records the demos whose process is gone.
 
 export const demoIntents = {
   name: "demos",

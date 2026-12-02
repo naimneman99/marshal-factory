@@ -43,7 +43,7 @@ export const BUILTIN_INTENT_KINDS = {
   retry_job: { route: "any", attempts: 3 },
   // The owner watches Settings for the outcome and can send another.
   push_test: { route: "push", attempts: 1 },
-  // Review demo runs on the job's machine; the owner sees a failure on the job and can try again.
+  // Try demo runs on the job's machine; the owner sees a failure on the job and can try again.
   start_demo: { route: "owner", attempts: 1 },
   stop_demo: { route: "owner", attempts: 3 },
 } as const satisfies Record<string, IntentKindSpec>;

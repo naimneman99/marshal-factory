@@ -5,20 +5,22 @@ import { useState } from "react";
 import { requestReviewDemo } from "@/app/actions/demo";
 import { Button } from "@/components/ui/button";
 import type { JobRow } from "@/db/schema";
-import { demoAvailable, isDemoLive, parseDemo, type DemoAction } from "@/lib/demo";
+import { demoRefusal, demoSource, parseDemo, type DemoAction } from "@/lib/demo";
 import { cn } from "@/lib/utils";
 import { Time } from "./time";
 
 /**
- * Review demo on a job's detail: the header button that starts or stops the PR head on the job's
- * runner machine, and the box under the header that says where the demo is. Returned together so
- * a failed request shows in the box. Both follow jobs.demo, which the runner keeps current.
+ * Try demo on a job's detail and its inbox item: the header button that starts or stops the job's
+ * version (its PR head, or its merge commit once merged) on the job's runner machine, and the box
+ * under the header that says where the demo is. Returned together so a failed request shows in the
+ * box. Both follow jobs.demo, which the runner keeps current. Before the job's first PR the button
+ * shows disabled, saying why.
  */
-export function useReviewDemo(job: JobRow | undefined, machineName: string | null) {
+export function useTryDemo(job: JobRow | undefined, machineName: string | null) {
   const [busy, setBusy] = useState<DemoAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const demo = job ? parseDemo(job.demo) : null;
-  const available = job ? demoAvailable(job) : false;
+  const refusal = job ? demoRefusal(job) : null;
 
   const act = async (action: DemoAction) => {
     if (!job) return;
@@ -29,7 +31,8 @@ export function useReviewDemo(job: JobRow | undefined, machineName: string | nul
     setBusy(null);
   };
 
-  if (!job || (!available && !isDemoLive(demo) && demo?.status !== "stopping")) return { button: null, status: null };
+  if (!job) return { button: null, status: null };
+  const what = demoSource(job).kind === "merged" ? "the merge commit" : "the PR head";
 
   const pending = demo?.status === "starting" || demo?.status === "stopping";
   const button =
@@ -39,9 +42,16 @@ export function useReviewDemo(job: JobRow | undefined, machineName: string | nul
         Stop demo
       </Button>
     ) : (
-      <Button variant="outline" size="sm" loading={busy === "start" || pending} disabled={!available || pending} onClick={() => void act("start")}>
+      <Button
+        variant="outline"
+        size="sm"
+        loading={busy === "start" || pending}
+        disabled={refusal !== null || pending}
+        title={refusal ?? `Run ${what} on the job's machine`}
+        onClick={() => void act("start")}
+      >
         <PlayIcon data-icon="inline-start" />
-        {demo?.status === "starting" ? "Starting demo" : demo?.status === "stopping" ? "Stopping demo" : "Review demo"}
+        {demo?.status === "starting" ? "Starting demo" : demo?.status === "stopping" ? "Stopping demo" : "Try demo"}
       </Button>
     );
 
@@ -54,13 +64,14 @@ export function useReviewDemo(job: JobRow | undefined, machineName: string | nul
           demo?.status === "failed" || error ? "border-destructive/40 bg-destructive/10" : "border-border bg-muted/40",
         )}
       >
-        <div className="font-semibold">Review demo</div>
-        {demo?.status === "starting" && <p className="text-muted-foreground">Waiting for the runner{on} to check out the PR head and start it…</p>}
+        <div className="font-semibold">Demo</div>
+        {demo?.status === "starting" && <p className="text-muted-foreground">Waiting for the runner{on} to check out {what} and start it…</p>}
         {demo?.status === "stopping" && <p className="text-muted-foreground">Waiting for the runner{on} to stop it…</p>}
         {demo?.status === "running" && (
           <>
             <p className="text-muted-foreground">
-              Running{on} at <span className="font-mono">{demo.head.slice(0, 7)}</span> since <Time date={new Date(demo.startedAt)} />.{" "}
+              Running{on} at {demo.source === "merged" ? "the merge commit " : demo.source === "pr" ? "the PR head " : ""}
+              <span className="font-mono">{demo.head.slice(0, 7)}</span> since <Time date={new Date(demo.startedAt)} />.{" "}
               {demo.url ? "It answers on the machine's localhost." : "Its window is open on that machine."} Setup runs first, so the first launch can take a while.
             </p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -72,7 +83,7 @@ export function useReviewDemo(job: JobRow | undefined, machineName: string | nul
               )}
               <Button variant="ghost" size="sm" loading={busy === "start"} onClick={() => void act("start")}>
                 <RotateCwIcon data-icon="inline-start" />
-                Restart at the latest push
+                {demoSource(job).kind === "merged" ? (demo.source === "merged" ? "Restart" : "Restart at the merge commit") : "Restart at the latest push"}
               </Button>
             </div>
           </>

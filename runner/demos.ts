@@ -5,15 +5,16 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
-import { jobs, type JobRow } from "../db/schema";
-import { DEMO_LOG_LINES, demoAvailable, demoRefusal, demoUrl, parseDemo, type DemoRecord } from "../lib/demo";
+import { jobs, repoSettings, type JobRow } from "../db/schema";
+import { DEMO_LOG_LINES, demoRefusal, demoSource, demoUrl, parseDemo, type DemoRecord } from "../lib/demo";
 import { exec } from "../lib/exec";
-import { parseRecipe, RECIPE_PATH } from "../lib/recipe";
+import { parseDetail } from "../lib/onboarding";
+import { parseRecipe, RECIPE_PATH, type Recipe } from "../lib/recipe";
 import type { JobId } from "../lib/sources/shapes";
 import { thisMachine } from "./heartbeat";
 import { factoryCheckouts } from "./jobs/claims";
 
-// Review demo on the runner's machine. Each job's demo lives under its own folder: a detached
+// Try demo on the runner's machine. Each job's demo lives under its own folder: a detached
 // worktree at the PR head, the script that runs the recipe's setup and demo command there, its log,
 // and the pid of the script's process group. The runner only ever signals a group whose leader still
 // runs that job's script, so a recycled pid or a process the owner started is never touched.
@@ -129,6 +130,35 @@ export function demoScript(worktree: string, setup: readonly string[], command: 
   return ["#!/bin/bash", `cd ${JSON.stringify(worktree)} || exit 1`, "(", "set -eo pipefail", ...setup, command, ")", ""].join("\n");
 }
 
+function readRecipe(dir: string) {
+  try {
+    return readFileSync(join(dir, RECIPE_PATH), "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The recipe on origin's default branch, for a commit made before the repo had one: how to run the
+ * app rarely depends on the commit, so an older version still gets its demo once the recipe lands.
+ * Without one there either, onboarding's stored recipe stands in until its recipe PR merges.
+ */
+async function defaultBranchRecipe(checkout: string, key: string) {
+  const ref = `refs/marshal-demo/${key}-default`;
+  try {
+    await git(checkout, ["fetch", "--quiet", "origin", `+HEAD:${ref}`], 180_000);
+    return await git(checkout, ["show", `${ref}:${RECIPE_PATH}`]);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The recipe onboarding wrote for the repo, kept while its recipe PR is not merged yet. */
+async function onboardingRecipe(repo: string) {
+  const [row] = await db.select({ detail: repoSettings.onboarding_detail }).from(repoSettings).where(sql`lower(${repoSettings.repo}) = lower(${repo})`);
+  return row ? parseDetail(row.detail).recipe : undefined;
+}
+
 /** What the runner did with a start or stop, for the intent's result. */
 export type DemoOutcome = { demo: DemoRecord["status"]; message?: string; head?: string };
 
@@ -139,7 +169,8 @@ async function fail(job: JobRow, message: string, head?: string): Promise<DemoOu
 }
 
 /**
- * Starts the job's demo at its PR's current head, replacing one already running: fetches the head,
+ * Starts the job's demo at its merge commit once merged, else its PR's current head, replacing one
+ * already running: fetches the commit,
  * checks it out in the demo worktree, reads the recipe there and runs setup and the demo command in
  * a detached process group with PORT set. Every refusal is stored on the job for the panel.
  */
@@ -159,23 +190,34 @@ export async function startDemo(jobId: JobId): Promise<DemoOutcome> {
     await removeWorktree(checkout, job.key);
     mkdirSync(dir, { recursive: true });
     const ref = `refs/marshal-demo/${job.key}`;
-    await git(checkout, ["fetch", "--quiet", "origin", `+refs/pull/${pr}/head:${ref}`], 180_000);
+    const source = demoSource(job);
+    await git(checkout, ["fetch", "--quiet", "origin", `+${source.kind === "merged" ? source.sha : `refs/pull/${pr}/head`}:${ref}`], 180_000);
     const head = await git(checkout, ["rev-parse", ref]);
     await git(checkout, ["worktree", "add", "--force", "--detach", worktree, head]);
 
-    let text: string;
-    try {
-      text = readFileSync(join(worktree, RECIPE_PATH), "utf8");
-    } catch {
-      return await fail(job, `The PR head has no ${RECIPE_PATH}, so there is no demo command to run.`, head);
+    const text = readRecipe(worktree) ?? (await defaultBranchRecipe(checkout, job.key));
+    let recipe: Recipe;
+    if (text !== undefined) {
+      const parsed = parseRecipe(text);
+      if (!parsed.ok) return await fail(job, parsed.error, head);
+      recipe = parsed.recipe;
+    } else {
+      const stored = await onboardingRecipe(job.repo);
+      if (!stored) {
+        const what = source.kind === "merged" ? "the merge commit" : "the PR head";
+        return await fail(
+          job,
+          `Neither ${what}, the default branch nor onboarding has ${RECIPE_PATH}, so there is no demo command to run. Onboard the repo from Repositories, or merge its recipe.`,
+          head,
+        );
+      }
+      recipe = stored;
     }
-    const parsed = parseRecipe(text);
-    if (!parsed.ok) return await fail(job, parsed.error, head);
-    const demo = parsed.recipe.demo;
+    const demo = recipe.demo;
     if (!demo) return await fail(job, `${RECIPE_PATH} has no "demo" command. Add one, such as {"command": "bun dev --port $PORT", "url": "http://localhost:$PORT"}.`, head);
 
     const port = await freePort();
-    writeFileSync(script, demoScript(worktree, parsed.recipe.setup, demo.command), { mode: 0o755 });
+    writeFileSync(script, demoScript(worktree, recipe.setup, demo.command), { mode: 0o755 });
     const out = openSync(log, "w");
     const child = spawn("bash", [script], { cwd: worktree, detached: true, stdio: ["ignore", out, out], env: { ...process.env, PORT: String(port) } });
     closeSync(out);
@@ -189,7 +231,7 @@ export async function startDemo(jobId: JobId): Promise<DemoOutcome> {
 
     const machine = await thisMachine();
     const url = demoUrl(demo.url, port);
-    await record(job.id, { status: "running", machine: machine.id, head, pid, ...(url && { url }), startedAt: now() });
+    await record(job.id, { status: "running", machine: machine.id, head, pid, ...(url && { url }), source: source.kind, startedAt: now() });
     return { demo: "running", head };
   } catch (error) {
     return fail(job, `The demo could not start: ${String(error)}`);
@@ -220,8 +262,8 @@ export async function stopDemo(jobId: JobId, reason: string): Promise<DemoOutcom
 }
 
 /**
- * Each tick, for the demos this machine holds: a job that merged or closed stops its demo, and a
- * demo whose process is gone (a runner restart takes its demos with it) is recorded as ended.
+ * Each tick, for the demos this machine holds: a demo whose process is gone (a runner restart takes
+ * its demos with it) is recorded as ended. A merge or close leaves a demo running; the owner stops it.
  */
 export async function reconcileDemos() {
   const me = (await thisMachine()).id;
@@ -233,10 +275,7 @@ export async function reconcileDemos() {
   for (const job of held) {
     const demo = parseDemo(job.demo);
     if (demo?.status !== "running") continue;
-    if (!demoAvailable(job)) {
-      await stopDemo(job.id, job.stage === "merged" ? "The job merged." : "The job closed.");
-      done.push(`${job.key}: stopped`);
-    } else if ((await demoPid(job.key)) === null) {
+    if ((await demoPid(job.key)) === null) {
       await fail(job, "The demo is no longer running; the runner may have restarted. Start it again.", demo.head);
       done.push(`${job.key}: gone`);
     }

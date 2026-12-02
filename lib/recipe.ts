@@ -59,7 +59,7 @@ export const recipeSchema = z
     env: z.array(envVarSchema).max(50).optional(),
     warmKey: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
     /**
-     * How Review demo runs the repo's in-review version on the job's runner machine, after setup.
+     * How Try demo runs a job's version of the repo (PR head or merge commit) on its runner machine, after setup.
      * The runner sets PORT to a free port; url, with $PORT in it, is what the panel links to.
      * Without url the demo is a desktop app that opens its own window.
      */

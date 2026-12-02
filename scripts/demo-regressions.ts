@@ -10,11 +10,11 @@ const OWNER = "owner@example.com";
 process.env.FACTORY_OWNER_EMAILS = OWNER;
 
 const { db } = await import("../db/client");
-const { intents, jobs } = await import("../db/schema");
+const { intents, jobs, repoSettings } = await import("../db/schema");
 const { linearJob } = await import("./fixtures");
 const { jobId } = await import("../lib/sources/shapes");
 const { TEST_MACHINE_ID } = await import("../lib/config");
-const { demoAvailable, demoRefusal, demoUrl, parseDemo } = await import("../lib/demo");
+const { demoAvailable, demoRefusal, demoSource, demoUrl, parseDemo } = await import("../lib/demo");
 const { requestDemo } = await import("../lib/demo-actions");
 const { parseRecipe } = await import("../lib/recipe");
 const { INTENT_KINDS } = await import("../lib/intent-kinds");
@@ -51,7 +51,7 @@ const checkout = join(tmp, "checkout");
 demoRuntime.root = join(tmp, "demos");
 demoRuntime.graceMs = 1_000;
 demoRuntime.checkouts = async () => new Map([[REPO, checkout]]);
-execFileSync("git", ["init", "--quiet", "--bare", origin]);
+execFileSync("git", ["init", "--quiet", "--bare", "-b", "main", origin]);
 execFileSync("git", ["init", "--quiet", "-b", "main", work]);
 sh(work, "config", "user.email", "t@example.com");
 sh(work, "config", "user.name", "t");
@@ -90,12 +90,25 @@ const demoOf = async (id: ReturnType<typeof jobId>) => parseDemo((await db.selec
 const others: number[] = [];
 try {
   // --- The rules the panel and runner share.
-  assert.equal(demoAvailable({ stage: "implementing", pr_url: null }), false, "no PR, no demo");
-  assert.equal(demoAvailable({ stage: "implementing", pr_url: "u" }), true, "a PR sent back for changes still has its demo");
-  assert.equal(demoAvailable({ stage: "pr", pr_url: "u" }), true);
-  assert.equal(demoAvailable({ stage: "merged", pr_url: "u" }), false, "merged ends the demo");
-  assert.equal(demoAvailable({ stage: "failed", pr_url: "u" }), false, "a closed PR fails the job and ends the demo");
-  assert.match(demoRefusal({ stage: "merged", pr_url: "u" })!, /merged/);
+  assert.equal(demoAvailable({ pr_url: null }), false, "no PR, no demo");
+  assert.equal(demoAvailable({ pr_url: "u" }), true, "a PR sent back for changes still has its demo");
+  assert.equal(demoAvailable({ pr_url: "u" }), true);
+  assert.equal(demoAvailable({ pr_url: "u" }), true, "merged or closed, a job with a PR keeps its demo");
+  assert.match(demoRefusal({ pr_url: null })!, /no pull request/);
+  assert.equal(demoRefusal({ pr_url: "u" }), null);
+  const decision = (sha?: string) => ({
+    outcome: "merge",
+    reasons: [],
+    autonomy: "auto",
+    evaluatedAt: new Date().toISOString(),
+    headSha: null,
+    headSeenAt: null,
+    stageEventId: null,
+    ...(sha && { merged: { sha, method: "squash", at: new Date().toISOString(), base: "main", title: "t", commits: 1 } }),
+  }) as NonNullable<typeof jobs.$inferInsert.merge_decision>;
+  assert.deepEqual(demoSource({ stage: "merged", merge_decision: decision("abc") }), { kind: "merged", sha: "abc" }, "a merged job demos its merge commit");
+  assert.deepEqual(demoSource({ stage: "merged", merge_decision: decision() }), { kind: "pr" }, "a merge made on GitHub falls back to the PR head");
+  assert.deepEqual(demoSource({ stage: "pr", merge_decision: decision("abc") }), { kind: "pr" });
   assert.equal(demoUrl("http://localhost:$PORT/x?p=${PORT}", 4321), "http://localhost:4321/x?p=4321");
   assert.equal(demoUrl(undefined, 1), undefined);
   assert.ok(parseRecipe(JSON.stringify(recipe("run", "http://localhost:$PORT"))).ok, "a recipe takes a demo");
@@ -108,9 +121,9 @@ try {
   const noPr = await insert("NOPR", null, { stage: "implementing" });
   const merged = await insert("MERGED", 1, { stage: "merged" });
   const req = await insert("REQ", 1);
-  assert.deepEqual(await requestDemo(deps(null), req.id, "start"), { ok: false, message: "Only the factory owner can run a review demo." });
+  assert.deepEqual(await requestDemo(deps(null), req.id, "start"), { ok: false, message: "Only the factory owner can run a demo." });
   assert.match((await requestDemo(deps(), noPr.id, "start") as { message: string }).message, /no pull request/);
-  assert.match((await requestDemo(deps(), merged.id, "start") as { message: string }).message, /merged/);
+  assert.deepEqual(await requestDemo(deps(), merged.id, "start"), { ok: true }, "a merged job still offers its demo");
   assert.match((await requestDemo(deps(), req.id, "stop") as { message: string }).message, /No demo is running/);
   assert.deepEqual(await requestDemo(deps(), req.id, "start"), { ok: true });
   assert.equal((await demoOf(req.id))?.status, "starting", "the button shows the request at once");
@@ -130,6 +143,7 @@ try {
   if (running?.status !== "running") throw new Error("unreachable");
   assert.equal(running.machine, TEST_MACHINE_ID);
   assert.equal(running.head, head1);
+  assert.equal(running.source, "pr");
   const worktree = join(demoRuntime.root, web.key, "worktree");
   await until("the demo to write its port", () => existsSync(join(worktree, "port.txt")));
   const port = /port=(\d+)/.exec(readFileSync(join(worktree, "port.txt"), "utf8"))?.[1];
@@ -172,14 +186,43 @@ try {
   assert.match((await demoOf(bare.id) as { message: string }).message, /has no "demo" command/);
   pushHead(9, null, "no recipe");
   await startDemo(bare.id);
-  assert.match((await demoOf(bare.id) as { message: string }).message, /has no \.factory\/setup\.json/);
+  assert.match((await demoOf(bare.id) as { message: string }).message, /Neither the PR head, the default branch nor onboarding has \.factory\/setup\.json/);
+
+  // Onboarding's recipe, its PR not merged yet, runs the demo of a head and a main without one.
+  await db.insert(repoSettings).values({ repo: REPO, onboarding_detail: { recipe: recipe("exec sleep 300"), recipeSource: "agent" }, updated_at: new Date(), updated_by: "test" });
+  assert.equal((await startDemo(bare.id)).demo, "running", "the stored onboarding recipe stands in");
+  await stopDemo(bare.id, "done");
+  await db.delete(repoSettings).where(eq(repoSettings.repo, REPO));
+
+  // A commit from before the repo had a recipe runs with the one on the default branch.
+  const old = await insert("OLD", 13);
+  const oldHead = pushHead(13, null, "before the recipe");
+  sh(work, "commit", "--quiet", "--allow-empty", "-m", "recipe lands");
+  mkdirSync(join(work, ".factory"), { recursive: true });
+  writeFileSync(join(work, ".factory/setup.json"), JSON.stringify(recipe("exec sleep 300")));
+  sh(work, "add", "-A");
+  sh(work, "commit", "--quiet", "-m", "recipe");
+  sh(work, "push", "--quiet", "--force", origin, "HEAD:refs/heads/main");
+  assert.deepEqual(await startDemo(old.id), { demo: "running", head: oldHead }, "the old head runs with main's recipe");
+  assert.ok(!existsSync(join(demoRuntime.root, old.key, "worktree", ".factory")), "the worktree stays the job's commit");
+  await stopDemo(old.id, "done");
 
   // A repo this machine doesn't check out.
   const elsewhere = await insert("ELSE", 7, { repo: "example/not-here" });
   await startDemo(elsewhere.id);
   assert.match((await demoOf(elsewhere.id) as { message: string }).message, /no checkout of example\/not-here/);
 
-  // --- The tick: a merged job stops its demo; a demo whose process is gone is recorded.
+  // --- A merged job runs its merge commit, not the PR head.
+  const mergeSha = pushHead(12, recipe("exec sleep 300"), "merge commit");
+  pushHead(12, recipe("exec sleep 300"), "later pr head");
+  const landed = await insert("LANDED", 12, { stage: "merged", merge_decision: decision(mergeSha) });
+  assert.deepEqual(await startDemo(landed.id), { demo: "running", head: mergeSha });
+  const landedDemo = await demoOf(landed.id);
+  assert.ok(landedDemo?.status === "running" && landedDemo.source === "merged");
+  assert.equal(sh(join(demoRuntime.root, landed.key, "worktree"), "rev-parse", "HEAD"), mergeSha, "the worktree is the merge commit");
+  await stopDemo(landed.id, "done");
+
+  // --- The tick: a merged job keeps its demo; a demo whose process is gone is recorded.
   const mergedLater = await insert("TICK", 10);
   pushHead(10, recipe("exec sleep 300"), "tick");
   await startDemo(mergedLater.id);
@@ -194,10 +237,10 @@ try {
   await until("the exit to be recorded", async () => (await demoOf(gone.id))?.status === "failed");
   await db.update(jobs).set({ demo: { status: "running", machine: TEST_MACHINE_ID, head: "x", pid: gonePid, startedAt: new Date().toISOString() } }).where(eq(jobs.id, gone.id));
   const ticked = await reconcileDemos();
-  assert.ok(ticked.includes(`${mergedLater.key}: stopped`), JSON.stringify(ticked));
+  assert.ok(!ticked.some((t) => t.startsWith(mergedLater.key)), JSON.stringify(ticked));
   assert.ok(ticked.includes(`${gone.key}: gone`), JSON.stringify(ticked));
-  await until("the merged job's demo to end", () => !alive(tickPid));
-  assert.equal((await demoOf(mergedLater.id) as { reason: string }).reason, "The job merged.");
+  assert.ok(alive(tickPid), "a merge leaves the demo running");
+  assert.equal((await demoOf(mergedLater.id))?.status, "running");
   assert.match((await demoOf(gone.id) as { message: string }).message, /no longer running/);
 
   // --- Never another process: a pid file naming something the runner didn't start is left alone.
@@ -224,6 +267,7 @@ try {
     }
   }
   for (const id of ids) await stopDemo(id, "cleanup").catch(() => undefined);
+  await db.delete(repoSettings).where(eq(repoSettings.repo, REPO));
   if (ids.length) {
     await db.delete(intents).where(inArray(intents.job_id, ids));
     await db.delete(jobs).where(inArray(jobs.id, ids));

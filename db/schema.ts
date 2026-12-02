@@ -210,7 +210,7 @@ export const jobs = pgTable(
     /** When the owner archived the finished job off the panel; a stage newer than this shows it again. See lib/archive.ts. */
     archived_at: ts("archived_at"),
     archived_by: text("archived_by"),
-    /** The job's Review demo: the PR head running on its runner's machine; see lib/demo.ts. Read it with parseDemo. */
+    /** The job's Try demo: its PR head or merge commit running on its runner's machine; see lib/demo.ts. Read it with parseDemo. */
     demo: jsonb("demo").$type<DemoRecord>(),
     claimed_at: ts("claimed_at").notNull(),
     updated_at: ts("updated_at").notNull(),

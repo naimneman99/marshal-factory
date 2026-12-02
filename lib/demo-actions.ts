@@ -8,7 +8,7 @@ import { DEMO_ACTIONS, demoRefusal, isDemoLive, parseDemo, type DemoAction } fro
 import { knownIntentKind } from "@/lib/intent-kinds";
 import type { JobId } from "@/lib/sources/shapes";
 
-// The panel's half of Review demo: it records the intent for the job's runner and marks the demo
+// The panel's half of Try demo: it records the intent for the job's runner and marks the demo
 // starting or stopping, so the button shows the request at once. The runner writes every other state.
 
 export type DemoDeps = {
@@ -21,7 +21,7 @@ export type DemoRequest = { ok: true } | { ok: false; message: string };
 
 /** Asks the job's runner to start (or restart at the PR's current head) or stop its demo. */
 export async function requestDemo(deps: DemoDeps, jobId: JobId, action: DemoAction): Promise<DemoRequest> {
-  if (!isOwner(await deps.user())) return { ok: false, message: "Only the factory owner can run a review demo." };
+  if (!isOwner(await deps.user())) return { ok: false, message: "Only the factory owner can run a demo." };
   const now = (deps.now ?? (() => new Date()))();
   return deps.db.transaction(async (tx) => {
     const [job] = await tx.select().from(jobs).where(eq(jobs.id, jobId)).for("update");

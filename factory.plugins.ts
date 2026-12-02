@@ -14,7 +14,7 @@ export const plugins = [
   jobIntents,
   inboxIntents,
   repoIntents,
-  // Review demo: runs a job's PR head on this machine until it is stopped, merged or closed.
+  // Try demo: runs a job's PR head or merge commit on this machine until the owner stops it.
   demoIntents,
   // The tick's steps, the onboarding pass and the startup label sync.
   timer,
