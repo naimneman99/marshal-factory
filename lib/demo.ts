@@ -58,3 +58,30 @@ export type DemoAction = keyof typeof DEMO_ACTIONS;
 
 /** How many log lines a failed demo keeps for the panel. */
 export const DEMO_LOG_LINES = 40;
+
+type RepoDemoJob = Pick<JobRow, "repo" | "pr_url" | "stage" | "stage_at" | "claimed_at" | "demo" | "merge_decision">;
+
+const lastMoved = (job: Pick<JobRow, "stage_at" | "claimed_at">) => (job.stage_at ?? job.claimed_at).getTime();
+
+/**
+ * What a repository's detail shows for Try demo, from its jobs. The demo runs one job's version:
+ * the job whose demo is up or on its way, so the repo shows it and can stop it; else the newest
+ * merged job, whose merge commit is the factory's latest version of the repo; else the newest job
+ * with a PR. Null before the repo's first PR. lastPr is the newest PR the factory opened there.
+ */
+export function repoDemo<J extends RepoDemoJob>(jobs: readonly J[], repo: string) {
+  const withPr = jobs.filter((j) => j.repo === repo && j.pr_url !== null);
+  if (withPr.length === 0) return null;
+  const byMove = [...withPr].sort((a, b) => lastMoved(b) - lastMoved(a));
+  const lastMerged = byMove.find((j) => j.stage === "merged") ?? null;
+  const live = byMove.find((j) => {
+    const status = parseDemo(j.demo)?.status;
+    return status === "starting" || status === "running" || status === "stopping";
+  });
+  const lastPr = [...withPr].sort((a, b) => b.claimed_at.getTime() - a.claimed_at.getTime())[0]!;
+  const mergedAt = lastMerged && (mergeDecisionSchema.safeParse(lastMerged.merge_decision).data?.merged?.at ?? lastMerged.stage_at?.toISOString());
+  return { job: live ?? lastMerged ?? byMove[0]!, lastPr, lastMerged, mergedAt: mergedAt ? new Date(mergedAt) : null };
+}
+
+/** The PR number in a GitHub pull request URL, or null. */
+export const prNumber = (url: string) => /\/pull\/(\d+)/.exec(url)?.[1] ?? null;
