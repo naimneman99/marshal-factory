@@ -14,7 +14,7 @@ const { intents, jobs, repoSettings } = await import("../db/schema");
 const { linearJob } = await import("./fixtures");
 const { jobId } = await import("../lib/sources/shapes");
 const { TEST_MACHINE_ID } = await import("../lib/config");
-const { demoAvailable, demoRefusal, demoSource, demoUrl, parseDemo } = await import("../lib/demo");
+const { demoAvailable, demoRefusal, demoSource, demoUrl, parseDemo, prNumber, repoDemo } = await import("../lib/demo");
 const { requestDemo } = await import("../lib/demo-actions");
 const { parseRecipe } = await import("../lib/recipe");
 const { INTENT_KINDS } = await import("../lib/intent-kinds");
@@ -109,6 +109,25 @@ try {
   assert.deepEqual(demoSource({ stage: "merged", merge_decision: decision("abc") }), { kind: "merged", sha: "abc" }, "a merged job demos its merge commit");
   assert.deepEqual(demoSource({ stage: "merged", merge_decision: decision() }), { kind: "pr" }, "a merge made on GitHub falls back to the PR head");
   assert.deepEqual(demoSource({ stage: "pr", merge_decision: decision("abc") }), { kind: "pr" });
+  // A repository's Try demo picks one of its jobs: a live demo first, else the newest merge, else the newest PR.
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
+  const repoJob = (name: string, over: Partial<typeof jobs.$inferSelect>) =>
+    ({ name, repo: REPO, pr_url: `https://github.com/${REPO}/pull/${name.length}`, stage: "pr", stage_at: null, claimed_at: at(0), demo: null, merge_decision: null, ...over }) as typeof jobs.$inferSelect & { name: string };
+  const oldMerge = repoJob("old-merge", { stage: "merged", stage_at: at(5), claimed_at: at(1), merge_decision: decision("aaa") });
+  const newMerge = repoJob("new-merge", { stage: "merged", stage_at: at(9), claimed_at: at(2), merge_decision: decision("bbb") });
+  const open = repoJob("open", { stage: "pr", stage_at: at(8), claimed_at: at(7) });
+  const repoNoPr = repoJob("no-pr", { pr_url: null, claimed_at: at(30) });
+  const repoElsewhere = repoJob("elsewhere", { repo: "example/other", claimed_at: at(40) });
+  const picked = repoDemo([oldMerge, open, newMerge, repoNoPr, repoElsewhere], REPO);
+  assert.equal(picked?.job.name, "new-merge", "the newest merge commit is the repo's version");
+  assert.equal(picked?.lastPr.name, "open", "the last PR is the newest the factory opened in the repo");
+  assert.equal(picked?.lastMerged?.name, "new-merge");
+  const live = { ...oldMerge, demo: { status: "running", machine: "m", head: "aaa", pid: 1, startedAt: at(0).toISOString() } } as typeof oldMerge;
+  assert.equal(repoDemo([live, open, newMerge], REPO)?.job.name, "old-merge", "a running demo is the one the repo shows and stops");
+  assert.equal(repoDemo([open], REPO)?.job.name, "open", "before any merge the newest PR is demoed");
+  assert.equal(repoDemo([repoNoPr, repoElsewhere], REPO), null, "no PR in the repo, no demo");
+  assert.equal(prNumber("https://github.com/o/r/pull/42"), "42");
+  assert.equal(prNumber("https://example.com/x"), null);
   assert.equal(demoUrl("http://localhost:$PORT/x?p=${PORT}", 4321), "http://localhost:4321/x?p=4321");
   assert.equal(demoUrl(undefined, 1), undefined);
   assert.ok(parseRecipe(JSON.stringify(recipe("run", "http://localhost:$PORT"))).ok, "a recipe takes a demo");

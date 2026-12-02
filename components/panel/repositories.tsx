@@ -15,7 +15,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/c
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import type { MachineRow, RepoSettingsRow } from "@/db/schema";
+import type { JobRow, MachineRow, RepoSettingsRow } from "@/db/schema";
 import { EXECUTIONS, type Execution } from "@/lib/execution";
 import type { Harness } from "@/lib/harness";
 import { parseInventory, rebuildText, reportedDrift, reportedHarnesses, reportedSandbox, sandboxLogin, UNKNOWN } from "@/lib/machine";
@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { useRowKeys } from "./row-keys";
 import { useFeed, type Feed } from "./sealed";
 import { PanelFooter, PanelHeader, type KeyHint } from "./panel-header";
+import { RepoDemoSection } from "./repo-demo";
 import { AddRepository, OnboardingBadge, OnboardingSection, onboardingLine, useOnboardingRefresh } from "./repo-onboarding";
 import { ShortTime, useNow } from "./time";
 
@@ -150,7 +151,19 @@ function Row({ entry, open, cursor, onFocus }: { entry: Entry; open: boolean; cu
   );
 }
 
-function Detail({ entry, harnesses, panelTakesSecrets }: { entry: Entry; harnesses: readonly Harness[]; panelTakesSecrets: boolean }) {
+function Detail({
+  entry,
+  harnesses,
+  panelTakesSecrets,
+  jobs,
+  machines,
+}: {
+  entry: Entry;
+  harnesses: readonly Harness[];
+  panelTakesSecrets: boolean;
+  jobs: readonly JobRow[];
+  machines: readonly MachineRow[];
+}) {
   const router = useRouter();
   const { row, stats, places } = entry;
   const [name, setName] = useState(displayName(row));
@@ -230,6 +243,8 @@ function Detail({ entry, harnesses, panelTakesSecrets }: { entry: Entry; harness
           </div>
           <p className={cn("text-sm", !places.modal && places.machines.length === 0 ? "text-warning" : "text-muted-foreground")}>{placesLine(places)}</p>
         </div>
+        <Separator />
+        <RepoDemoSection row={row} jobs={jobs} machines={machines} />
         <Separator />
         <OnboardingSection key={`${row.onboarding_state}-${row.onboarding_at?.toISOString()}`} row={row} panelTakesSecrets={panelTakesSecrets} />
         <Separator />
@@ -352,18 +367,22 @@ export function Repositories({
   registry,
   stats,
   machines,
+  jobs,
   selected,
   panelTakesSecrets,
 }: {
   registry: readonly RepoSettingsRow[];
   stats: readonly RepoStats[];
   machines: Feed<MachineRow>;
+  /** The jobs feed, for each repo's Try demo; see repoDemo. */
+  jobs: Feed<JobRow>;
   selected: string | undefined;
   /** The panel holds a Modal token, so it takes secret values itself. */
   panelTakesSecrets: boolean;
 }) {
   useOnboardingRefresh(registry);
   const { rows, status } = useFeed(machines, "/api/live/machines");
+  const { rows: jobRows } = useFeed(jobs, "/api/live/jobs");
   const now = useNow(CLOCK_TICK_MS) ?? 0;
   const harnesses = useMemo(() => (reportedHarnesses(rows, now) ?? []).filter((h) => h.enabled), [rows, now]);
   const entries = useMemo(
@@ -401,7 +420,7 @@ export function Repositories({
               ))}
             </ul>
           </div>
-          {open && <Detail key={open.row.repo} entry={open} harnesses={harnesses} panelTakesSecrets={panelTakesSecrets} />}
+          {open && <Detail key={open.row.repo} entry={open} harnesses={harnesses} panelTakesSecrets={panelTakesSecrets} jobs={jobRows} machines={rows} />}
         </div>
       )}
       <PanelFooter

@@ -14,9 +14,9 @@ import { Time } from "./time";
  * version (its PR head, or its merge commit once merged) on the job's runner machine, and the box
  * under the header that says where the demo is. Returned together so a failed request shows in the
  * box. Both follow jobs.demo, which the runner keeps current. Before the job's first PR the button
- * shows disabled, saying why.
+ * shows disabled, saying why. A caller that heads the box itself passes titled: false.
  */
-export function useTryDemo(job: JobRow | undefined, machineName: string | null) {
+export function useTryDemo(job: JobRow | undefined, machineName: string | null, { titled = true }: { titled?: boolean } = {}) {
   const [busy, setBusy] = useState<DemoAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const demo = job ? parseDemo(job.demo) : null;
@@ -64,7 +64,7 @@ export function useTryDemo(job: JobRow | undefined, machineName: string | null) 
           demo?.status === "failed" || error ? "border-destructive/40 bg-destructive/10" : "border-border bg-muted/40",
         )}
       >
-        <div className="font-semibold">Demo</div>
+        {titled && <div className="font-semibold">Demo</div>}
         {demo?.status === "starting" && <p className="text-muted-foreground">Waiting for the runner{on} to check out {what} and start it…</p>}
         {demo?.status === "stopping" && <p className="text-muted-foreground">Waiting for the runner{on} to stop it…</p>}
         {demo?.status === "running" && (
