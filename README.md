@@ -33,7 +33,7 @@ On the machine that runs the factory:
 - macOS or Linux. On macOS the runner installs as a launchd agent and identifies the Mac by its hardware UUID. On Linux it installs as a systemd user unit, logs to the journal, and identifies the machine by `/etc/machine-id`.
 - [Bun](https://bun.sh), git, and the [GitHub CLI](https://cli.github.com) signed in (`gh auth login`). Threads push branches and open PRs with your own git and `gh` credentials.
 - Claude Code with the PStack plugin installed.
-- T3 Code, running, with its `t3` command line tool. The installer looks for it at `~/.t3/bin/t3`, then on your `PATH`, or you can set `T3CODE_CLI_PATH`.
+- T3 Code, running, with its `t3` command line tool. The installer looks for it at `~/.t3/bin/t3`, then on your `PATH`; `--t3 <path>` names another. It ignores `T3CODE_CLI_PATH`, which a shell inside the T3 desktop app sets to the desktop's own instance.
 - The `neon` CLI, signed in, and the `vercel` CLI.
 - `jq` and `openssl`, used by a few commands below.
 
