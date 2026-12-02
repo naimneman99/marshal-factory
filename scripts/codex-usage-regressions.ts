@@ -17,7 +17,7 @@ const { ingest } = await import("../lib/ingest");
 const { hosts, localHost } = await import("../lib/host");
 const { modal, modalHost } = await import("../lib/modal-host");
 const { CODEX_HOME } = await import("../lib/sandbox");
-const { codexUsage, matchRollouts, parseRollout, readRollouts, ROLLOUT_SLACK_MS } = await import("../lib/codex-usage");
+const { codexUsage, matchRollouts, parseRollout, readRollouts, ROLLOUT_LEEWAY_MS } = await import("../lib/codex-usage");
 const { costKnown, costUsd, knownCostUsd, priceFor } = await import("../lib/pricing");
 const { branchCosts } = await import("../lib/spend");
 const ops = await import("../runner/ops");
@@ -71,7 +71,7 @@ assert.deepEqual(matchRollouts(all, { ...run, cwd: null }).map((r) => r.threadId
 assert.deepEqual(matchRollouts([...all, parseRollout(fixture(DONE))!], run).map((r) => r.threadId), [ROOT, SUB, DONE], "every subagent of the root");
 assert.deepEqual(matchRollouts(all, { ...run, cwd: "/root/.t3/worktrees/factory-demo/factory-FAC-6", branch: null }).map((r) => r.threadId), [], "a worktree whose path only starts the same is another one");
 assert.deepEqual(matchRollouts([{ ...root, cwd: `${WORKTREE}/packages/app` }], { ...run, branch: null }).length, 1, "a directory inside the worktree is");
-assert.deepEqual(matchRollouts(all, { ...run, startedAt: root.startedAt! + ROLLOUT_SLACK_MS + 1 }), [], "a root that started well before the run is an earlier one's");
+assert.deepEqual(matchRollouts(all, { ...run, startedAt: root.startedAt! + ROLLOUT_LEEWAY_MS + 1 }), [], "a root that started well before the run is an earlier one's");
 assert.deepEqual(matchRollouts([root, { ...root, usage: { ...root.usage, input: 10 } }], run).map((r) => r.usage.input), [8000], "a thread read twice counts once, at its largest");
 const relaunched = { ...root, threadId: "r2", sessionId: "r2", startedAt: root.startedAt! + 60_000, usage: { ...root.usage, model: "gpt-6-astra" } };
 const both = codexUsage([root, sub, relaunched], run)!;
@@ -100,7 +100,7 @@ assert.equal(costKnown([row(null, tokens(0, 0))]), false, "nothing recorded is u
 modal.api = fakeModal;
 const home = mkdtempSync(join(tmpdir(), "codex-usage-"));
 cpSync(FIXTURES, home, { recursive: true });
-const homeRead = await readRollouts(localHost, home, RUN_START - ROLLOUT_SLACK_MS);
+const homeRead = await readRollouts(localHost, home, RUN_START - ROLLOUT_LEEWAY_MS);
 assert.deepEqual(homeRead.map((r) => r.threadId).sort(), [ROOT, SUB, OTHER, BARE, DONE].sort(), "the host command reads every recent rollout");
 assert.equal(homeRead.find((r) => r.threadId === DONE)!.settled, true, "and keeps the line that settles a thread");
 assert.deepEqual(homeRead.find((r) => r.threadId === ROOT)!.usage, root.usage, "and the lines it keeps parse like the whole file");

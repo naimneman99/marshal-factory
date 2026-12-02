@@ -1,19 +1,18 @@
-# marshal-factory
+# Instelit
 
-A software factory that turns Linear issues into pull requests while you watch.
+Instelit turns Linear issues into pull requests while you watch.
 
-You label an issue in Linear, file one from the panel, or send one from Slack. A runner on your Mac picks it up within seconds and starts a [T3 Code](https://github.com/pingdotgg/t3code) thread for it on its own branch, `factory/<issue>`, either on the Mac itself or in its own [Modal](https://modal.com) sandbox in the cloud. The thread runs a harness (Claude Code, Codex, or another agent T3 offers, such as Cursor) with PStack, and works the issue on its own: triage, investigation, implementation, verification, and a pull request. Every stage, subagent, model and dollar spent streams live to a web panel, and Slack tells you when something needs you. When the agent needs a decision, it asks on the Linear issue and continues once you reply.
+You label an issue in Linear, or file one from the panel. A runner on your Mac picks it up within seconds and starts a [T3 Code](https://github.com/pingdotgg/t3code) thread for it on its own branch, `factory/<issue>`, either on the Mac itself or in its own [Modal](https://modal.com) sandbox in the cloud. The thread runs a harness (Claude Code, Codex, or another agent T3 offers, such as Cursor) with PStack, and works the issue on its own: triage, investigation, implementation, verification, and a pull request. Every stage, subagent, model and dollar spent streams live to a web panel, which notifies your phone and desktop when something needs you. When the agent needs a decision, it asks on the Linear issue and continues once you reply.
 
-When the PR is ready, the agent reports whether it is confident it built what the issue asked for. In repos you switch to **Merge when confident**, the factory merges every PR the agent is confident about and that clears the hard limits (green checks, no conflicts, no open Bugbot findings, checks verified at the PR head), and reverts a merge that turns main red. Everything else is handed to you to review and merge from the panel, Slack or GitHub ([Merge decisions](docs/operations.md#merge-decisions)).
+When the PR is ready, the agent reports whether it is confident it built what the issue asked for. In repos you switch to **Merge when confident**, the factory merges every PR the agent is confident about and that clears the hard limits (green checks, no conflicts, no open Bugbot findings, checks verified at the PR head), and reverts a merge that turns main red. Everything else is handed to you to review and merge from the panel or GitHub ([Merge decisions](docs/operations.md#merge-decisions)).
 
 ![The whole factory: sources, Neon, your Mac, Modal, Vercel and GitHub, with the numbered path one ticket takes](docs/images/factory-diagram.jpg)
 
 The pieces:
 
-- **Panel** (`app/`, `components/`): a Next.js app on Vercel. Its **Jobs** page shows every job as a board or a list (the header's Board/List switch; the panel remembers your pick), with each run's timeline and cost in a side panel you can expand to full view. **Inbox** lists what needs you: questions, PRs to review, failures. The panel files jobs and approves merges. Only the owner can sign in.
+- **Panel** (`app/`, `components/`): a Next.js app on Vercel. Its **Jobs** page shows every job as a board or a list (the header's Board/List switch; the panel remembers your pick), with each run's timeline and cost in a side panel you can expand to full view. **Inbox** lists what needs you: questions, PRs to review, failures. The panel files jobs and approves merges, and installs as an app that receives the factory's notifications. Only the owners can sign in.
 - **Ingest Function** (`functions/ingest/`): a Neon Function that receives the Linear and GitHub webhooks and the reporter's events, and writes them to Postgres.
-- **Runner** (`runner/`): a Bun daemon on your Mac, run by launchd. It is the only part that touches T3, git and the GitHub API, starts and hibernates the Modal sandboxes, makes every merge, and posts the Slack notifications.
-- **Slack app** (`app/api/slack/`, optional): notifications, buttons to answer, merge or request changes, and `/factory` to file jobs. The routes run on Vercel and act through the same inbox actions as the panel.
+- **Runner** (`runner/`): a Bun daemon on your Mac, run by launchd (or on Linux, by systemd). It is the only part that touches T3, git and the GitHub API, starts and hibernates the Modal sandboxes, makes every merge, and sends the Web Push notifications.
 - **Reporter** (`hooks/`, `mcp/`): Claude Code hooks and a small MCP server, installed into each target repo. They send the run's progress to the ingest Function.
 - **Playbook** (`playbooks/factory.md`): the instructions every factory thread follows. It extends PStack's bug-fix and feature playbooks.
 
@@ -25,11 +24,13 @@ Accounts:
 - **GitHub**, for the target repo and a GitHub App the setup creates for you.
 - **Neon**, for Postgres, Auth, Realtime and the ingest Function.
 - **Vercel**, for the panel.
-- Optional: **Modal**, to run jobs in cloud sandboxes ([Running jobs in Modal sandboxes](#running-jobs-in-modal-sandboxes)), and **Slack**, for notifications and acting from Slack ([Connecting Slack](#connecting-slack)).
+- Optional: **Modal**, to run jobs in cloud sandboxes ([Running jobs in Modal sandboxes](#running-jobs-in-modal-sandboxes)).
 
-On the Mac that runs the factory:
+Notifications need nothing more than the panel on HTTPS ([Notifications](#notifications)).
 
-- macOS. The runner installs as a launchd agent and identifies the Mac by its hardware UUID.
+On the machine that runs the factory:
+
+- macOS or Linux. On macOS the runner installs as a launchd agent and identifies the Mac by its hardware UUID. On Linux it installs as a systemd user unit, logs to the journal, and identifies the machine by `/etc/machine-id`.
 - [Bun](https://bun.sh), git, and the [GitHub CLI](https://cli.github.com) signed in (`gh auth login`). Threads push branches and open PRs with your own git and `gh` credentials.
 - Claude Code with the PStack plugin installed.
 - T3 Code, running, with its `t3` command line tool. The installer looks for it at `~/.t3/bin/t3`, then on your `PATH`, or you can set `T3CODE_CLI_PATH`.
@@ -52,7 +53,7 @@ Fork the repo first if you want Vercel to deploy your copy. This checkout is the
 
 ### 2. Change the two values tied to the original setup
 
-- `scripts/setup-github-app.ts`: change the manifest's `name` (`marshal-factory-ski043`) and `url`. GitHub App names are unique across GitHub, so you need your own, such as `marshal-factory-<you>`.
+- `scripts/setup-github-app.ts`: the manifest uses this fork's name (`Instelit Factory (naimneman99)`) and URL. GitHub App names are unique across GitHub, so change the name if GitHub reports it is taken.
 - `lib/migrate-guard.ts`: `PRODUCTION_ENDPOINTS` names the production database endpoint, so a preview build can never migrate production. You fill it in at step 4.
 
 ### 3. Prepare Linear
@@ -88,8 +89,11 @@ LINEAR_API_KEY=<your Linear API key>
 FACTORY_TEAM_KEY=FAC
 FACTORY_LABEL=factory
 EOF
+bun scripts/vapid-keys.ts mailto:you@example.com >> .env.local
 chmod 600 .env.local
 ```
+
+The last line adds the key pair for [notifications](#notifications): `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` for the runner, and `NEXT_PUBLIC_VAPID_PUBLIC_KEY` for the panel.
 
 Deploy `neon.ts` to `main`, which turns on Neon Auth and deploys the ingest Function. The GitHub App doesn't exist yet, so pass a placeholder for its webhook secret. Step 6 replaces it.
 
@@ -162,7 +166,7 @@ Import the repo into Vercel as a Next.js project. `vercel.json` already sets the
   - `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`, from `~/.config/marshal-factory/github-app.json`, so **Add repository** can list the repos the App reaches
   - `FACTORY_TEAM_KEY` and `FACTORY_LABEL`, if they differ from `FAC` and `factory`
   - Optional: `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, so you can paste a repo's secrets in the panel instead of running a command on the Mac
-  - Optional: `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET` and `SLACK_OWNER_USER_ID` ([Connecting Slack](#connecting-slack))
+  - `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, from `.env.local`, so browsers can subscribe to [notifications](#notifications)
 - Set the Ignored Build Step to `[ -z "$DATABASE_URL" ]`, so previews without a database are skipped. To get previews with their own Neon branch, connect Neon's Vercel integration. Each preview then migrates its own branch, and the migration guard stops any preview that points at production.
 
 Deploy, then add the panel's production URL to Neon Auth's trusted domains; the example uses `https://marshal-factory.vercel.app`, so put your own domain in its place. A new branch has none, and without this sign-up fails with "Create account failed: Invalid origin.":
@@ -182,6 +186,16 @@ tail -f ~/Library/Logs/marshal-factory/runner.log
 
 This installs the LaunchAgent `com.marshal-factory.runner`. It starts at login and restarts if it exits. Within a minute the log shows `realtime` `live` and a `heartbeat`, and your Mac appears under **Machines** in the panel. The runner still needs a repo to work in, which the next section adds.
 
+On Linux the same command installs the systemd user unit `marshal-factory-runner.service`, and the log is the journal:
+
+```sh
+bun scripts/install-runner.ts
+journalctl --user -u marshal-factory-runner -f -o cat
+loginctl enable-linger $USER
+```
+
+Without linger, the runner stops when you log out and waits for a login after a reboot; the installer reminds you while it is off.
+
 ## Add your repo
 
 A target repo is any git repo whose `origin` is on GitHub and whose default branch is `main`. The GitHub App must be installed on it.
@@ -190,13 +204,15 @@ A target repo is any git repo whose `origin` is on GitHub and whose default bran
 bun scripts/install-target.ts ~/code/my-app
 ```
 
-This writes three things into the repo, all pointing at your live checkout:
+This writes three things into the repo:
 
 - `.claude/settings.json`: the reporter hooks.
 - `.mcp.json`: the `factory-report` MCP server.
 - `.agents/playbooks/factory.md`: a copy of the factory playbook. Threads follow the factory's own `playbooks/factory.md`, which every launch message names; the copy may only add notes about the repo.
 
-It merges with any settings the repo already has, adds `.claude/**` to the ESLint ignores when it can, and adds the repo to `factory.repos` in your config. Running it again changes nothing.
+The hooks and the server name `${HOME}/.local/share/marshal-factory`, not your checkout's path, so the same committed files work on every machine. The installer links that path to your live checkout (`created`, `relinked` or `unchanged` in its output); every machine that runs jobs needs the link, so run the installer once there too, or `ln -sfn <checkout> ~/.local/share/marshal-factory`. It refuses to replace anything there that is not a link.
+
+It merges with any settings the repo already has, adds `.claude/**` to the ESLint ignores when it can, and adds the repo to `factory.repos` in your config. A repo wired before the stable path names one machine's checkout; running the installer again moves it over and keeps the repo's own hooks and servers. Running it again after that changes nothing.
 
 Commit those files and push them to `main`. Every thread starts from a fresh worktree of `origin/main`, so a thread can only see the hooks once they're on `main`.
 
@@ -226,7 +242,6 @@ The Jobs page and the Inbox have a repository filter in the header. It is kept i
 
 - In Linear, add the `factory` label to an issue in Todo.
 - In the panel, click **New job**, then write a title, a description, and optionally paste or drop images. The panel files the issue in Linear for you.
-- In Slack, type `/factory <what to build>`, or pick **Send to factory** from a message's ⋯ menu. Both open the same form ([Connecting Slack](#connecting-slack)).
 
 To run one issue on another harness or place than Settings, add a child of the **Harness** or **Runs on** label group, and to send it to another repo than the default, a child of **Repository**; `bun scripts/sync-linear-labels.ts` creates the groups ([Per-ticket overrides](docs/operations.md#per-ticket-overrides), [Repositories](#repositories)).
 
@@ -236,25 +251,35 @@ Within seconds the issue moves to In Progress, a comment says the factory took i
 
 ![The panel's board: runs grouped by stage, each card showing its ticket, model, spend, and machine](docs/images/panel-board.png)
 
-**What needs you.** The panel's **Inbox** collects everything waiting on you: questions, PRs handed over for review, failures, failed reverts and stops that couldn't be confirmed, each with its actions. With Slack connected, each one also arrives as a message with the same buttons, which is edited once the item is resolved.
+**What needs you.** The panel's **Inbox** collects everything waiting on you: questions, PRs handed over for review, failures, failed reverts and stops that couldn't be confirmed, each with its actions. With [notifications](#notifications) on, each one also notifies your devices, and the notification opens the item in the panel.
 
-**Answer questions.** When the issue is ambiguous or something blocks the run, the card moves to Waiting, and the question is posted as a comment on the Linear issue, usually with options to pick from. Reply on the issue, in the Inbox, or with **Answer** in Slack. The thread continues with your answer.
+**Answer questions.** When the issue is ambiguous or something blocks the run, the card moves to Waiting, and the question is posted as a comment on the Linear issue, usually with options to pick from. Reply on the issue or in the Inbox. The thread continues with your answer.
 
-**Review and merge.** At the PR stage, the issue moves to In Review with a link to the pull request, and the agent reports whether it is confident in what it built. In a repo set to **Merge when confident**, a confident PR that clears the hard limits is merged by the factory. Otherwise it lands in the Inbox: review it as you would any PR, then merge from the panel (**Merge**, or **Approve and merge** in the Inbox), with **Approve and merge** in Slack, or on GitHub, or send it back with **Request changes**. Every merge the factory makes, including your approvals, is done by the runner. Either way, the issue moves to Done and the worktree or sandbox is cleaned up. If main moves on and the PR conflicts, the factory tells the thread to merge main and fix it.
+**Review and merge.** At the PR stage, the issue moves to In Review with a link to the pull request, and the agent reports whether it is confident in what it built. In a repo set to **Merge when confident**, a confident PR that clears the hard limits is merged by the factory. Otherwise it lands in the Inbox: review it as you would any PR, then merge from the panel (**Merge**, or **Approve and merge** in the Inbox) or on GitHub, or send it back with **Request changes**. Every merge the factory makes, including your approvals, is done by the runner. Either way, the issue moves to Done and the worktree or sandbox is cleaned up. If main moves on and the PR conflicts, the factory tells the thread to merge main and fix it.
+
+**Try it, before and after the merge.** Once a job has opened a PR, **Try demo** sits next to **Pull request** on its detail and on its Inbox item (before that it shows disabled). The job's runner checks out the job's version in a throwaway worktree on its own machine: the PR's current head while it is in review, the factory's merge commit once it merged (the PR head when the merge happened on GitHub). It runs the `demo` command from that commit's `.factory/setup.json`, after its `setup` commands; a commit without a recipe uses the one on the default branch, or else the one onboarding wrote while its recipe PR is still open, so a newly onboarded repo has its demo from the first increment. A desktop app opens its window on that machine. A web app gets a free port in `PORT`, and the panel links to the recipe's `url` with that port. **Restart at the latest push** picks up new commits, and **Stop demo** ends it. A merge or close leaves a running demo alone; a runner restart ends it. A repo without a `demo` command shows what to add:
+
+```json
+"demo": { "command": "bun dev --port $PORT", "url": "http://localhost:$PORT" }
+```
+
+For a desktop app, leave out `url`, as in `{ "command": "flutter build linux && build/linux/x64/release/bundle/app" }`.
 
 **Stop a job.** Remove the `factory` label, or cancel the issue. The runner stops the thread.
 
-**When it fails.** A job fails when the agent gives up, or when it stays stuck after one nudge. The reason is posted on the issue, the issue goes back to Todo, and the label changes to `factory-failed`. To retry, press **Retry** on the job's item in the panel's Needs you inbox or in its Slack message, with an optional note for the next attempt, or add `factory` to the issue again. The retry runs on a new branch (`factory/FAC-7-a2`). A failed job's worktree is kept for three days, so you can look at what it did. Spend is measured per attempt and shown on the card; no amount stops a run.
+**When it fails.** A job fails when the agent gives up, or when it stays stuck after one nudge. The reason is posted on the issue, the issue goes back to Todo, and the label changes to `factory-failed`. To retry, press **Retry** on the job's item in the panel's Needs you inbox, with an optional note for the next attempt, or add `factory` to the issue again. The retry runs on a new branch (`factory/FAC-7-a2`). A failed job's worktree is kept for three days, so you can look at what it did. Spend is measured per attempt and shown on the card; no amount stops a run.
 
 ## Settings
 
-The panel's **Settings** page holds what you change day to day: the default harness and model for new jobs, where jobs run (**Run jobs on**: this Mac or Modal, with what's still missing for Modal), and Slack notifications. Per repo, **Repositories** sets merging (**Off**, **Trial** or **Merge when confident**) and **Require Bugbot review**. A ticket's **Harness**, **Runs on** and **Repository** labels beat the repo's defaults, which beat Settings.
+The panel's **Settings** page holds what you change day to day: the default harness and model for new jobs, where jobs run (**Run jobs on**: this Mac or Modal, with what's still missing for Modal), and your notifications. Per repo, **Repositories** sets merging (**Off**, **Trial** or **Merge when confident**) and **Require Bugbot review**. A ticket's **Harness**, **Runs on** and **Repository** labels beat the repo's defaults, which beat Settings.
 
 The optional `factory` object in `~/.config/marshal-factory/config.json` overrides these defaults (from `lib/config.ts`):
 
 - `teamKey` (`FAC`) and `label` (`factory`): the Linear team and label to work on.
 - `maxInFlight` (4): how many jobs this Mac runs at once.
-- `provider` (`claudeAgent`) and `model` (`claude-opus-5-5`): what new threads run on.
+- `person` (unset): the email of the person this runner works for, when several people share the factory. It runs their tickets (by Linear assignee) and unassigned ones, and leaves a ticket assigned to another person with a runner for that runner; unset, it runs only tickets that are no one's. A ticket assigned to someone who never ran a runner counts as no one's, so a single-person factory needs no `person`. See [People and responsibility](docs/operations.md#people-and-responsibility).
+- `provider` (`claudeAgent`) and `model` (`claude-opus-5-5`): what new threads run on when Settings holds no choice.
+- `harness` (none): `{ "provider": ..., "model": ... }` pins this machine's harness over Settings, for a machine whose subscriptions allow only some. A repo default and a ticket's **Harness** label still beat it.
 - `stuckAfterMinutes` (30) and `failAfterNudgeMinutes` (30): when a quiet job gets nudged, and when it fails after the nudge.
 - `cleanupGraceDays` (3): how long a failed job's worktree is kept.
 
@@ -276,16 +301,16 @@ For Claude Code jobs, run `claude setup-token`, add the token as `CLAUDE_CODE_OA
 
 Then set **Run jobs on** to Modal in the panel's Settings, which shows anything still missing. A job waiting for review or an answer hibernates to a snapshot after five minutes and wakes when it is needed, so it does not pay for a running sandbox while it waits. Claude Code and Codex jobs show stages and cost; other harnesses show neither. The runner rebuilds the image itself when a pin or a playbook changes; rebuild it by hand (`bun scripts/sandbox-image.ts`) when you change the hooks or the MCP server. [docs/operations.md](docs/operations.md#running-jobs-in-modal-sandboxes) has the details, including opening a sandboxed job in T3.
 
-## Connecting Slack
+## Notifications
 
-Optional. With Slack connected, the runner messages you when a job needs you or the factory merges or reverts on its own, and edits the message once it's resolved. The messages carry the Inbox's buttons (**Approve and merge**, **Request changes**, **Answer**, **Close**, **Dismiss**), and `/factory` or the **Send to factory** message shortcut files new jobs. Only your own Slack account can act.
+The panel notifies your phone and desktop when a job needs you, and when the factory merges or reverts on its own. It uses Web Push: you install the panel as an app on each device, and a runner sends the notifications. A notification only tells you; tapping it opens the job's item in the panel, where you act.
 
-1. Create the app at [api.slack.com/apps](https://api.slack.com/apps) → **Create New App** → **From a manifest**, with the manifest in [docs/operations.md](docs/operations.md#slack-notifications), then install it to your workspace. Change the panel URL in it if yours isn't `marshal-factory.vercel.app`.
-2. Add three values to `.env.local` in the live checkout: `SLACK_BOT_TOKEN` (**OAuth & Permissions** → Bot User OAuth Token), `SLACK_SIGNING_SECRET` (**Basic Information** → App Credentials) and `SLACK_OWNER_USER_ID` (your Slack profile → ⋯ → **Copy member ID**).
-3. Add the same three to the panel's Vercel environment for Production, redeploy, and restart the runner (`bun scripts/install-runner.ts --uninstall && bun scripts/install-runner.ts`).
-4. In the panel's **Settings** → **Notifications**, pick your DMs or a channel, the events you want and optional quiet hours, then **Send test message**.
+1. **Keys.** Step 4 put a VAPID key pair in `.env.local` (`bun scripts/vapid-keys.ts mailto:you@example.com` prints a new one). Every runner's `.env.local` needs the same `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`, so copy them to your partner's checkout, and the panel needs the public key as `NEXT_PUBLIC_VAPID_PUBLIC_KEY`. Restart each runner after adding them. Any runner with the keys sends, and two runners never send the same notification twice.
+2. **HTTPS.** Browsers only subscribe on a secure origin. Vercel's URL is one; to serve the panel from your own machine instead, run it with `bun run build && bun run start` and put `tailscale serve --bg 3000` in front, which serves it at `https://<machine>.<tailnet>.ts.net` to your tailnet. Add that origin to Neon Auth's trusted domains as in step 8.
+3. **Install.** On each device, open the panel and install it: on an iPhone or iPad, **Share** → **Add to Home Screen**, then open it from the Home Screen (iOS delivers web notifications only to Home Screen apps); on Android, **Install app** in Chrome's menu; on a desktop, the install button in Chrome's or Edge's address bar, or **File** → **Add to Dock** in Safari. Desktop browsers also notify without installing.
+4. **Enable.** In **Settings** → **Notifications**, turn on **This device** and allow notifications. Choose what it hears about: **My jobs and unassigned ones**, or **All jobs**, to back up your partner. Pick your events and optional quiet hours, **Save**, then **Send test**.
 
-[docs/operations.md](docs/operations.md#slack-notifications) has the details.
+A job goes to the devices of its responsible person (its Linear assignee, see [People and responsibility](docs/operations.md#people-and-responsibility)), to everyone's devices while it has none, and to every device set to **All jobs**. The events and quiet hours are each person's own. [docs/operations.md](docs/operations.md#notifications) has the details.
 
 ## Updating
 
@@ -297,16 +322,29 @@ bun scripts/rollout.ts
 
 It waits for Vercel's production deploy (which runs the migrations), stops the runner, pulls, migrates, redeploys the ingest Function and rebuilds the sandbox image when they changed, and starts the runner again. [docs/operations.md](docs/operations.md#rolling-out-a-merge) has the steps and the opt-in canary.
 
+With runners on several machines, roll out on each. A runner whose database has a migration its checkout lacks claims and launches nothing new until it is rolled out; it still watches and stops the jobs it holds, logs `version:behind`, and **Machines** shows it in red.
+
 ## Troubleshooting
 
-- **Start with the runner log**: `~/Library/Logs/marshal-factory/runner.log`. Each line is one JSON event. Errors name the step that failed.
+- **Start with the runner log**: `~/Library/Logs/marshal-factory/runner.log` on macOS, `journalctl --user -u marshal-factory-runner -o cat` on Linux. Each line is one JSON event. Errors name the step that failed.
 - **An issue isn't picked up.** Check that it is in your team (`teamKey`), has the label, and is in an unstarted state such as Todo. Also check that **Repositories** lists at least one repo or `factory.repos` isn't empty, and that the Linear webhook exists under Linear → Settings → API. The runner also polls every 90 seconds, so a missed webhook only delays the job.
-- **Machine shows offline.** The runner isn't sending heartbeats. Check `launchctl list | grep marshal-factory`, then the log. Run `bun runner/index.ts --once` in the live checkout to do one pass by hand and see its output.
+- **Machine shows offline.** The runner isn't sending heartbeats. Check `launchctl list | grep marshal-factory` (Linux: `systemctl --user status marshal-factory-runner`), then the log. Run `bun runner/index.ts --once` in the live checkout to do one pass by hand and see its output.
 - **Sign-up fails with "Invalid origin."** Neon Auth only accepts sign-ups from its trusted domains, and the panel's domain isn't one of them. Run `neon neon-auth domain add https://<your panel domain> --branch main`, then sign up again. See [the owner account steps](docs/operations.md#panel-access-and-deploys).
 - **The board has no live updates.** Check the three Realtime variables in Vercel. Previews never subscribe to live updates; only production does.
+- **No notifications arrive.** **Settings** → **Notifications** says when no runner has the VAPID keys, when one sends with another key than the panel's, and when a device is paused after repeated failures. On an iPhone, the panel must be opened from the Home Screen. A runner logs each pass as its `notify` step, with any push service's refusal.
 - **A run has no stages or costs.** The target repo's hooks aren't reaching ingest. Check that the files from `install-target` are on the repo's `main`, and that `secret` in your config equals `FACTORY_INGEST_SECRET` in the Function.
-- **You moved the live checkout.** The hooks and the LaunchAgent hold its old path. Run `install-target` for each repo and `install-runner` again.
+- **You moved the live checkout.** `~/.local/share/marshal-factory` and the LaunchAgent or systemd unit hold its old path. Run `install-runner` again, which relinks it.
 - **Repositories shows a repo as failed with "The image build was still running after 45 minutes, so the factory stopped it."** The runner never saw the warm-image build finish, for example because a rollout restarted it while the build ran. Until a new image lands, that repo's jobs run without a warm image (the runner logs `sandbox:warm-image-outdated`), so they clone and install from scratch. Press **Rebuild image** on the repo's Repositories entry; the image builds in a few minutes and the repo returns to Ready. See Freshness in [Onboarding a repository](docs/operations.md#onboarding-a-repository).
+
+## Extending the factory
+
+The runner's work comes from the plugins listed in `factory.plugins.ts`. To add your own, write one file and add one line to that list; nothing is loaded from disk.
+
+- **A tick step**: `defineStep({ name, after: ["pullRequests"], every: 3_600_000, run: async (ctx) => ... })` from `runner/plugin.ts`, in a plugin's `steps`. `after` names the steps it must follow; without it, the step runs at the end of the tick. `every` is optional.
+- **An intent kind**: add its route and attempts to `MOD_INTENT_KINDS` in `lib/intent-kinds.ts`, which the panel and the ingest Function read, then handle it with `defineIntent({ kind, detail: zodSchema, handle: async (intent, ctx) => ... })` from `runner/intents.ts`, in a plugin's `intents`. Write the intent with `knownIntentKind(kind)`.
+- **A pass**: `{ name, on: ["tick"], run }` in a plugin's `passes`, for work that should run as its own queue step after each tick rather than inside it.
+
+The runner refuses to start when a kind has no handler or two, or when a step names an unknown step or the steps form a cycle; `bun run test:regressions plugins` checks the same without starting it. [docs/operations.md](docs/operations.md#parts) has the details.
 
 ## Developing
 

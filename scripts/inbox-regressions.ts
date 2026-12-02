@@ -31,7 +31,7 @@ const inbox = await import("../lib/inbox-actions");
 const { approveMerge } = await import("../runner/merge-decision");
 const { closeJob, forwardReview, REVIEW_WAIT_MS, requestChanges } = await import("../runner/inbox");
 const { ingestClient, threads } = await import("../runner/ops");
-const { INTENT_ROUTES } = await import("../runner/intents");
+const { INTENT_KINDS } = await import("../lib/intent-kinds");
 const { serve } = await import("./serve");
 
 // --- the inbox's rules, pure
@@ -122,7 +122,7 @@ assert.equal(forwarded?.key, "review:77", "keyed by the review, not the delivery
 assert.deepEqual(feedbackDetailSchema.parse(JSON.parse(forwarded!.detail!)), { from: "github", id: "review:77", reviewId: 77, reviewer: "jan", state: "changes_requested", body: "Rename the helper." });
 assert.equal(githubIntent("pull_request_review", review({ state: "commented", body: null }))?.kind, "request_changes", "inline comments alone are forwarded");
 assert.equal(githubIntent("pull_request_review", review({}, { login: "cursor[bot]", type: "Bot" })), null, "Bugbot is not a reviewer");
-assert.equal(githubIntent("pull_request_review", review({}, { login: "marshal-factory-ski043[bot]", type: "Bot" })), null, "nor is the factory's App");
+assert.equal(githubIntent("pull_request_review", review({}, { login: "instelit-factory-naimneman99[bot]", type: "Bot" })), null, "nor is the factory's App");
 assert.equal(githubIntent("pull_request_review", review({ state: "approved" })), null, "an approval asks for nothing");
 assert.equal(githubIntent("pull_request_review", { ...review(), action: "edited" }), null, "an edit is not a new review");
 const onBranch = githubIntent("pull_request_review", { ...review(), pull_request: { html_url: "https://github.com/o/r/pull/1", head: { ref: "factory/FAC-5" } } });
@@ -284,8 +284,8 @@ const putsTo = (n: number) => writes.filter((w) => w.method === "PUT" && w.path 
 
 try {
   await writeRepoAutonomy(db, { repo: REPO, autonomy: "off" }, OWNER, new Date());
-  assert.equal(INTENT_ROUTES.approve_merge, "owner", "only the job's machine merges through its App");
-  assert.equal(INTENT_ROUTES.request_changes, "owner", "and reaches its thread");
+  assert.equal(INTENT_KINDS.approve_merge.route, "owner", "only the job's machine merges through its App");
+  assert.equal(INTENT_KINDS.request_changes.route, "owner", "and reaches its thread");
 
   // --- owner checks on every action
   const HAND = await job("HAND", {}, { number: 1, files: [{ filename: "drizzle/0099_x.sql", additions: 400, deletions: 10 }] });
@@ -410,6 +410,13 @@ try {
   const [changeIntent] = await intentRows(CHANGE);
   const feedback = feedbackDetailSchema.parse(JSON.parse(changeIntent!.detail!));
   assert.deepEqual(feedback, { from: "panel", id: `panel:${id2}`, actor: OWNER, body: "Use the existing hook." });
+  await inbox.requestChanges(deps(), changeId, id2, "Use the existing hook.");
+  const changeAudits = await db.select().from(auditLog).where(eq(auditLog.job_id, changeId));
+  assert.deepEqual(
+    changeAudits.map((a) => [a.id, a.action, a.actor, a.result, a.detail]),
+    [[`panel:request_changes:${id2}`, "changes_requested", OWNER, null, "Use the existing hook."]],
+    "the request is audited for the session's owner, once for a double submit",
+  );
 
   failSend = true;
   await assert.rejects(requestChanges(changeId, feedback), /t3 thread send failed/);

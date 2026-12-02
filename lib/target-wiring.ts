@@ -3,6 +3,8 @@ import { REPORT_SERVER, REPORT_STAGE_TOOL } from "./factory";
 
 // How a target repo reaches a factory checkout: Claude Code hooks, the factory-report MCP server.
 // Pure, so the installer and the sandbox launch wire the same way from different factory roots.
+// The installer commits COMMITTED_ROOT (lib/factory-root.ts); repos wired before it name one
+// machine's checkout by absolute path, which re-running the installer replaces.
 
 export type Json = Record<string, unknown>;
 type HookEntry = {
@@ -49,11 +51,14 @@ export function withServer(mcp: Json, root: string): Json {
   return { ...mcp, mcpServers: { ...((mcp.mcpServers as Json) ?? {}), [REPORT_SERVER]: { ...reportServer(root), env: { FACTORY_REPORTER: "hook" } } } };
 }
 
-/** The factory checkouts a repo's committed wiring points at, read from its settings and .mcp.json text. */
+/**
+ * The factory roots a repo's committed wiring points at, read from its settings and .mcp.json text:
+ * a checkout's absolute path, or a path under $HOME or ${HOME} as written, such as COMMITTED_ROOT.
+ */
 export function wiredRoots(...files: (string | null)[]) {
   const roots = new Set<string>();
   for (const text of files) {
-    for (const match of (text ?? "").matchAll(/(\/[^"\s]*?)\/(?:hooks\/(?:report|budget)|mcp\/factory-report)\.ts/g)) roots.add(match[1]!);
+    for (const match of (text ?? "").matchAll(/((?:\$HOME|\$\{HOME\})?\/[^"\s]*?)\/(?:hooks\/(?:report|budget)|mcp\/factory-report)\.ts/g)) roots.add(match[1]!);
   }
   return [...roots];
 }

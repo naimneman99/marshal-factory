@@ -16,13 +16,14 @@ import {
 } from "drizzle-orm/pg-core";
 import { STAGES } from "../lib/events";
 import type { AssessmentInput } from "../lib/assessment";
+import type { DemoRecord } from "../lib/demo";
 import type { CheckSource, EvidenceCheck, EvidenceSummary, Producer } from "../lib/evidence";
 import { DEFAULT_EXECUTION, type Execution } from "../lib/execution";
 import type { Autonomy, MergeDecision } from "../lib/merge-decision";
-import type { NotificationConfig } from "../lib/notifications";
+import type { NotificationConfig, PushScope } from "../lib/notifications";
 import type { ScreenshotType } from "../lib/screenshots";
 import { ONBOARDING_STATES, type OnboardingDetail } from "../lib/onboarding";
-import type { NotifyKind, SlackMessageState } from "../lib/slack";
+import type { IntentKind } from "../lib/intent-kinds";
 import type { JobId, JobSource } from "../lib/sources/shapes";
 import type { StopRecord } from "../lib/stop";
 import type { TicketRecord } from "../lib/ticket-overrides";
@@ -112,6 +113,23 @@ export const agents = pgTable(
   (t) => [index("agents_session_idx").on(t.session_id)],
 );
 
+/**
+ * The people who share the factory, one runner each (factory.person names a runner's person; see
+ * runner/person.ts). A ticket's assignee is matched to a row (lib/people.ts) and decides whose
+ * runner works it: jobs.responsible_id. A row is created by its person's runner and never deleted.
+ */
+export const people = pgTable("people", {
+  id: text("id").primaryKey(),
+  /** Lower case, so an assignee's email matches without lower() on this side. */
+  email: text("email").notNull().unique(),
+  display_name: text("display_name").notNull(),
+  /** The person's Linear user id, from the viewer of their runner's own API key; null until one is seen. */
+  linear_user_id: text("linear_user_id").unique(),
+  github_login: text("github_login"),
+  created_at: ts("created_at").notNull(),
+  updated_at: ts("updated_at").notNull(),
+});
+
 export const jobs = pgTable(
   "jobs",
   {
@@ -161,6 +179,8 @@ export const jobs = pgTable(
     conflict_head: text("conflict_head"),
     t3_thread_id: text("t3_thread_id"),
     machine_id: text("machine_id"),
+    /** Whose runner may launch the job: its assignee's people row. Null for an unassigned ticket or an assignee who is nobody's, which any runner takes. */
+    responsible_id: text("responsible_id").references(() => people.id, { onDelete: "set null" }),
     /** The T3 provider instance and model this attempt's thread was launched with; null before a launch. */
     provider: text("provider"),
     model: text("model"),
@@ -190,6 +210,8 @@ export const jobs = pgTable(
     /** When the owner archived the finished job off the panel; a stage newer than this shows it again. See lib/archive.ts. */
     archived_at: ts("archived_at"),
     archived_by: text("archived_by"),
+    /** The job's Try demo: its PR head or merge commit running on its runner's machine; see lib/demo.ts. Read it with parseDemo. */
+    demo: jsonb("demo").$type<DemoRecord>(),
     claimed_at: ts("claimed_at").notNull(),
     updated_at: ts("updated_at").notNull(),
   },
@@ -270,24 +292,6 @@ export const webhookDeliveries = pgTable("webhook_deliveries", {
   payload: jsonb("payload").notNull(),
 });
 
-export const intentKind = pgEnum("intent_kind", [
-  "claim",
-  "stop",
-  "answer",
-  "merged",
-  "recheck_conflicts",
-  "open_t3",
-  "approve_merge",
-  "request_changes",
-  "close_job",
-  "onboard_repo",
-  "rebuild_repo_image",
-  "repo_push",
-  "retry_stop",
-  "retry_job",
-  "slack_test",
-]);
-
 /**
  * What a webhook asks the runner to do. Webhooks only record these; the runner acts on each one
  * through the same idempotent code its timer and startup reconcile use, then sets handled_at.
@@ -296,13 +300,15 @@ export const intentKind = pgEnum("intent_kind", [
  * human's GitHub review records request_changes too. Their detail is JSON; see lib/inbox.ts.
  * The Repositories page records onboard_repo and rebuild_repo_image with the repo as detail; a push
  * to a default branch records repo_push with the repo and the changed files (lib/webhooks.ts).
- * Settings records slack_test with the owner as detail; a runner with a Slack token posts the test message.
+ * Settings records push_test with the person as detail; a runner with the VAPID keys sends the test to their devices.
+ * kind is text, not an enum, so a mod adds a kind without a migration; every writer checks it
+ * against lib/intent-kinds.ts.
  */
 export const intents = pgTable(
   "intents",
   {
     id: text("id").primaryKey(),
-    kind: intentKind("kind").notNull(),
+    kind: text("kind").$type<IntentKind>().notNull(),
     job_id: text("job_id").$type<JobId>(),
     pr_url: text("pr_url"),
     detail: text("detail"),
@@ -339,6 +345,8 @@ export const machines = pgTable("machines", {
   heartbeat: jsonb("heartbeat").notNull(),
   inventory: jsonb("inventory"),
   inventory_at: ts("inventory_at"),
+  /** Who the machine's runner works for (factory.person), set at its startup; null for a runner that names nobody. */
+  person_id: text("person_id").references(() => people.id, { onDelete: "set null" }),
 });
 
 /** Factory-wide settings the panel edits; the one row has id "factory". */
@@ -354,43 +362,66 @@ export const settings = pgTable("settings", {
   updated_by: text("updated_by").notNull(),
 });
 
-/** Where Slack notifications go and which events send one; the one row has id "factory". See lib/notifications.ts. */
+/** Which events notify a person and their quiet hours, one row per person; see lib/notifications.ts. */
 export const notificationSettings = pgTable("notification_settings", {
-  id: text("id").primaryKey(),
+  person_id: text("person_id")
+    .primaryKey()
+    .references(() => people.id, { onDelete: "cascade" }),
   /** Read with parseNotificationConfig, so a row saved by an older panel still parses. */
   config: jsonb("config").$type<NotificationConfig>().notNull(),
   updated_at: ts("updated_at").notNull(),
-  /** The owner's email. */
-  updated_by: text("updated_by").notNull(),
 });
 
 /**
- * One Slack message per notification event (lib/slack.ts), keyed by the event's identity, so a
- * re-tick, a restart or a second runner never posts it twice. The runner inserts the row in
- * `posting` before it posts, then records where the message went; an `open` message is updated
- * while its event changes and once more, to `resolved`, when its event goes away.
+ * A browser that receives Web Push notifications for its person (lib/notify.ts routes events to
+ * them). The endpoint is the device; a push service answering 404 or 410 for it means the browser
+ * dropped the subscription, and the row goes with it.
  */
-export const slackMessages = pgTable(
-  "slack_messages",
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
   {
     id: text("id").primaryKey(),
-    job_id: text("job_id").$type<JobId>().notNull(),
-    kind: text("kind").$type<NotifyKind>().notNull(),
-    state: text("state").$type<SlackMessageState>().notNull(),
-    channel: text("channel"),
-    ts: text("ts"),
-    /** A hash of the message last sent, so an unchanged event is not updated again. */
-    fingerprint: text("fingerprint"),
-    /** What the resolved message says happened; null while open. */
-    resolution: text("resolution"),
+    person_id: text("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    /** The browser's public key and auth secret the payload is encrypted with. */
+    keys: jsonb("keys").$type<{ p256dh: string; auth: string }>().notNull(),
+    user_agent: text("user_agent"),
+    /** A short name from the user agent, such as "iPhone · Safari". */
+    device: text("device").notNull(),
+    /** The person's jobs and unassigned ones, or every job. */
+    scope: text("scope").$type<PushScope>().notNull().default("mine"),
     created_at: ts("created_at").notNull(),
-    updated_at: ts("updated_at").notNull(),
-    resolved_at: ts("resolved_at"),
+    last_success_at: ts("last_success_at"),
+    /** Sends that failed in a row; at MAX_FAILURES the device is skipped until it is enabled again or a test reaches it. */
+    failed_count: integer("failed_count").notNull().default(0),
+  },
+  (t) => [index("push_subscriptions_person_idx").on(t.person_id), check("push_subscriptions_scope_check", sql`${t.scope} in ('mine', 'all')`)],
+);
+
+/**
+ * One row per event and device, inserted as `sending` before the push goes out, so a re-tick, a
+ * restart or the other partner's runner never sends it twice: the insert is the lock. A row a dead
+ * runner left `sending` is sent again after a while; the event id is the notification's tag, so
+ * a device that already showed it replaces it rather than showing two.
+ */
+export const pushDeliveries = pgTable(
+  "push_deliveries",
+  {
+    event_id: text("event_id").notNull(),
+    subscription_id: text("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    job_id: text("job_id").$type<JobId>().notNull(),
+    state: text("state").$type<"sending" | "sent">().notNull(),
+    created_at: ts("created_at").notNull(),
+    sent_at: ts("sent_at"),
   },
   (t) => [
-    index("slack_messages_state_idx").on(t.state),
-    index("slack_messages_job_idx").on(t.job_id),
-    check("slack_messages_state_check", sql`${t.state} in ('posting', 'open', 'resolved')`),
+    primaryKey({ columns: [t.event_id, t.subscription_id] }),
+    index("push_deliveries_created_idx").on(t.created_at),
+    check("push_deliveries_state_check", sql`${t.state} in ('sending', 'sent')`),
   ],
 );
 
@@ -438,7 +469,24 @@ export const repoSettings = pgTable(
   ],
 );
 
-export const auditAction = pgEnum("audit_action", ["merge_requested", "merge_succeeded", "merge_failed", "sandbox_login_failed", "merge_decided", "override_fallback", "follow_up_filed", "review_dropped", "job_archived", "job_unarchived"]);
+export const auditAction = pgEnum("audit_action", [
+  "merge_requested",
+  "merge_succeeded",
+  "merge_failed",
+  "sandbox_login_failed",
+  "merge_decided",
+  "override_fallback",
+  "follow_up_filed",
+  "review_dropped",
+  "job_archived",
+  "job_unarchived",
+  "changes_requested",
+  "answer_sent",
+  "close_requested",
+  "stop_retry_requested",
+  "retry_requested",
+  "job_dismissed",
+]);
 export const auditResult = pgEnum("audit_result", ["ok", "head_moved", "not_mergeable", "refused", "error"]);
 
 /** Who asked the factory to change something outside it, and what happened. */
@@ -447,7 +495,7 @@ export const auditLog = pgTable(
   {
     id: text("id").primaryKey(),
     at: ts("at").notNull(),
-    /** The owner's email from the session. */
+    /** Who acted: the panel session's email, a GitHub reviewer, or the factory or a runner. */
     actor: text("actor").notNull(),
     action: auditAction("action").notNull(),
     job_id: text("job_id").notNull().$type<JobId>(),
@@ -467,11 +515,12 @@ export type RunRow = typeof runs.$inferSelect;
 export type AgentRow = typeof agents.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type IntentRow = typeof intents.$inferSelect;
-export type IntentKind = IntentRow["kind"];
+export type { IntentKind };
 export type MachineRow = typeof machines.$inferSelect;
+export type PersonRow = typeof people.$inferSelect;
 export type SettingsRow = typeof settings.$inferSelect;
 export type RepoSettingsRow = typeof repoSettings.$inferSelect;
 export type AuditRow = typeof auditLog.$inferSelect;
 export type JobEvidenceRow = typeof jobEvidence.$inferSelect;
 export type NotificationSettingsRow = typeof notificationSettings.$inferSelect;
-export type SlackMessageRow = typeof slackMessages.$inferSelect;
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;

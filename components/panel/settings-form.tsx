@@ -10,10 +10,11 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import type { MachineRow, NotificationSettingsRow, SettingsRow } from "@/db/schema";
+import type { MachineRow, SettingsRow } from "@/db/schema";
 import { DEFAULT_EXECUTION, EXECUTIONS, type Execution } from "@/lib/execution";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER, harnessLabel, trackingOf, type Harness, type Tracking } from "@/lib/harness";
-import { componentName, IMAGE_COMPONENTS, rebuildText, reportedDrift, reportedHarnesses, reportedSandbox, reportedSlack, sandboxLogin, type SandboxReadiness } from "@/lib/machine";
+import { componentName, IMAGE_COMPONENTS, rebuildText, reportedDrift, reportedHarnesses, reportedPush, reportedSandbox, sandboxLogin, type SandboxReadiness } from "@/lib/machine";
+import type { NotificationsView } from "@/lib/notifications";
 import { NotificationsCard } from "./notifications-card";
 import { useFeed, type Feed } from "./sealed";
 import { PanelFooter, PanelHeader } from "./panel-header";
@@ -235,14 +236,14 @@ function Current({ saved, harnesses }: { saved: SettingsRow | null; harnesses: r
   );
 }
 
-export function SettingsForm({ machines, saved, notifications }: { machines: Feed<MachineRow>; saved: SettingsRow | null; notifications: NotificationSettingsRow | null }) {
+export function SettingsForm({ machines, saved, notifications }: { machines: Feed<MachineRow>; saved: SettingsRow | null; notifications: NotificationsView }) {
   const router = useRouter();
   const { rows, status } = useFeed(machines, "/api/live/machines");
   const now = useNow(CLOCK_TICK_MS);
   const reported = reportedHarnesses(rows, now ?? 0);
   const harnesses = reported?.filter((h) => h.enabled) ?? [];
   const readiness = reportedSandbox(rows, now ?? 0);
-  const slack = now === null ? null : reportedSlack(rows, now);
+  const push = now === null ? null : reportedPush(rows, now);
 
   const [provider, setProvider] = useState(saved?.provider ?? DEFAULT_PROVIDER);
   const [model, setModel] = useState(saved?.model ?? DEFAULT_MODEL);
@@ -399,7 +400,7 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
               )}
             </Card>
           </SettingsSection>
-          <NotificationsCard saved={notifications} slack={slack} />
+          <NotificationsCard saved={notifications} push={push} />
         </div>
       </div>
       <PanelFooter status={status} />

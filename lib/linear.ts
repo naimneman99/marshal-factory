@@ -5,6 +5,8 @@ import { forbidInTest } from "./test-mode";
 const ENDPOINT = "https://api.linear.app/graphql";
 const TIMEOUT_MS = 15_000;
 
+const userSchema = z.object({ id: z.string(), name: z.string(), email: z.string().nullish() });
+
 const issueSchema = z.object({
   id: z.string(),
   identifier: z.string(),
@@ -14,6 +16,7 @@ const issueSchema = z.object({
   createdAt: z.string(),
   state: z.object({ name: z.string(), type: z.string() }),
   labels: z.object({ nodes: z.array(z.object({ name: z.string(), parent: z.object({ name: z.string() }).nullish() })) }),
+  assignee: userSchema.nullish(),
 });
 export type LinearIssue = z.infer<typeof issueSchema>;
 
@@ -118,13 +121,18 @@ export function linearClient(apiKey: string, { fetch: fetchImpl = realFetch, sle
             labels: { some: { name: { eqIgnoreCase: $label } } },
             state: { type: { eq: "unstarted" } }
           }) {
-            nodes { id identifier title url description createdAt state { name type } labels { nodes { name parent { name } } } }
+            nodes { id identifier title url description createdAt state { name type } labels { nodes { name parent { name } } } assignee { id name email } }
           }
         }`,
         { team: teamKey, label },
         z.object({ issues: z.object({ nodes: z.array(issueSchema) }) }),
       );
       return data.issues.nodes.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+
+    /** The user the API key belongs to. */
+    async viewer() {
+      return (await gql(`query { viewer { id name email } }`, {}, z.object({ viewer: userSchema }))).viewer;
     },
 
     async issueWithComments(issueId: string) {

@@ -2,10 +2,13 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_PATH } from "../lib/config";
+import { COMMITTED_ROOT, ensureStableRoot, stableRoot } from "../lib/factory-root";
 import { json, withHooks, withServer, type Json } from "../lib/target-wiring";
 
-// Wires a target repo to this checkout: hooks, the factory-report MCP server, the playbook.
-// Re-running converges on the same files and merges with what the repo already has.
+// Wires a target repo to the factory: hooks, the factory-report MCP server, the playbook.
+// Hooks and server name the stable root, which this machine links to this checkout, so the committed
+// files work on every machine. Re-running converges on the same files and merges with what the
+// repo already has, replacing wiring that names a checkout by absolute path.
 
 const root = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 
@@ -42,10 +45,13 @@ if (!existsSync(configPath)) {
   console.log(`added     ${repo} to factory.repos in ${configPath}`);
 }
 
+const linked = ensureStableRoot(root);
+console.log(`${linked.padEnd(9)} ${stableRoot()} -> ${root}`);
+
 const settingsPath = join(target, ".claude/settings.json");
-write(settingsPath, json(withHooks(readJson(settingsPath), root)));
+write(settingsPath, json(withHooks(readJson(settingsPath), COMMITTED_ROOT)));
 const mcpPath = join(target, ".mcp.json");
-write(mcpPath, json(withServer(readJson(mcpPath), root)));
+write(mcpPath, json(withServer(readJson(mcpPath), COMMITTED_ROOT)));
 write(
   join(target, ".agents/playbooks/factory.md"),
   readFileSync(join(root, "playbooks/factory.md"), "utf8"),

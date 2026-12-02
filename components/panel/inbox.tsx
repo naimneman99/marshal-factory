@@ -26,6 +26,7 @@ import { jobsHref } from "./job-view";
 import { Confidence } from "./merge-decision";
 import { useRowKeys } from "./row-keys";
 import { ShortTime } from "./time";
+import { useTryDemo } from "./try-demo";
 
 const KIND_DOT: Record<InboxKind, string> = {
   question: "bg-warning",
@@ -296,6 +297,7 @@ function Detail({ item, card, fullView }: { item: Item; card: BoardCard | undefi
   const wantsReview = kind !== "question" && job.pr_url !== null;
   const loaded = useReview(job, wantsReview);
   const review = loaded.kind === "ready" ? loaded.review : null;
+  const demo = useTryDemo(job, null);
   return (
     <aside aria-label={`${job.key} details`} className={cn("flex min-h-0 min-w-0 flex-col bg-card", !fullView.full && "border-l")}>
       <ScrollArea className="min-h-0 flex-1">
@@ -333,9 +335,11 @@ function Detail({ item, card, fullView }: { item: Item; card: BoardCard | undefi
                     <ExternalLinkIcon data-icon="inline-end" />
                   </Button>
                 )}
+                {demo.button}
               </span>
             </div>
           </div>
+          {demo.status}
           <Section title="Why it's here">
             <Why item={item} />
           </Section>

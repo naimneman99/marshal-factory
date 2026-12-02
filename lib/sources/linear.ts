@@ -15,7 +15,7 @@ import { forbidInTest } from "../test-mode";
 import { OVERRIDE_GROUPS, type SourceOverrides } from "../ticket-overrides";
 import { hmacHex, sameHex, type IntentDraft, type Verdict } from "../webhooks";
 import { jobId, type SourceStateDraftOf } from "./shapes";
-import type { Job as AnyJob, FileDraft, FiledJob, ImageFile, LabelGroupSpec, Reply, ResumePlan, SourceAdapter, SourceWebhook } from "./types";
+import type { Job as AnyJob, FileDraft, FiledJob, ImageFile, LabelGroupSpec, Reply, ResumePlan, SourceAdapter, SourcePerson, SourceWebhook } from "./types";
 import { SourceGoneError } from "./types";
 
 type Job = AnyJob<"linear">;
@@ -163,6 +163,8 @@ export function linearOverrides(state: SourceStateDraftOf<"linear">): SourceOver
   return { harness: inGroup(OVERRIDE_GROUPS.harness), runsOn: inGroup(OVERRIDE_GROUPS.runsOn), repository: inGroup(OVERRIDE_GROUPS.repository) };
 }
 
+const linearPerson = (user: { id: string; name: string; email?: string | null }): SourcePerson => ({ linearUserId: user.id, email: user.email ?? null, name: user.name });
+
 export type LinearDeps = {
   client: LinearClient;
   db: NodePgDatabase<typeof schema>;
@@ -196,7 +198,7 @@ const writeBackTable = (factoryLabel: string): Partial<Record<Stage, WriteBack>>
     state: "In Review",
     comment: (i) =>
       [
-        `marshal-factory has a pull request ready for review: ${i.pr_url}`,
+        `Instelit has a pull request ready for review: ${i.pr_url}`,
         i.stage_summary ?? "",
         i.merge_assessment?.assumptions.length ? `**Assumptions I made**\n\n${i.merge_assessment.assumptions.map((a) => `- ${a}`).join("\n")}` : "",
       ]
@@ -205,7 +207,7 @@ const writeBackTable = (factoryLabel: string): Partial<Record<Stage, WriteBack>>
   },
   waiting: {
     comment: (i) =>
-      `marshal-factory stopped and needs an answer before it can continue:\n\n${i.question ?? i.stage_summary}`,
+      `Instelit stopped and needs an answer before it can continue:\n\n${i.question ?? i.stage_summary}`,
   },
   // Back to Todo without the factory label, so the runner does not pick it up again in a loop.
   // Adding the label again retries it as a new attempt.
@@ -213,7 +215,7 @@ const writeBackTable = (factoryLabel: string): Partial<Record<Stage, WriteBack>>
     state: "Todo",
     labels: { add: [FAILED_LABEL], remove: [factoryLabel] },
     comment: (i) =>
-      `marshal-factory gave up on this issue (attempt ${i.attempt}): ${i.stage_summary}\n\nAdd the \`${factoryLabel}\` label again to retry.`,
+      `Instelit gave up on this issue (attempt ${i.attempt}): ${i.stage_summary}\n\nAdd the \`${factoryLabel}\` label again to retry.`,
   },
   merged: { state: "Done" },
 });
@@ -278,7 +280,12 @@ export function createLinearAdapter(load: () => LinearDeps | Promise<LinearDeps>
           labels: n.labels.nodes.map((l) => l.name),
           labelGroups: n.labels.nodes.flatMap((l) => (l.parent ? [{ name: l.name, group: l.parent.name }] : [])),
         },
+        assignee: n.assignee ? linearPerson(n.assignee) : null,
       }));
+    },
+
+    async viewer() {
+      return linearPerson(await (await deps()).client.viewer());
     },
 
     async announceClaim(job) {
@@ -293,8 +300,8 @@ export function createLinearAdapter(load: () => LinearDeps | Promise<LinearDeps>
         job,
         claimCommentId(job.writeback.issueId, job.attempt),
         job.attempt > 1
-          ? `Picked up by marshal-factory again (attempt ${job.attempt}, branch ${attemptBranch(job.key, job.attempt)}).`
-          : "Picked up by marshal-factory.",
+          ? `Picked up by Instelit again (attempt ${job.attempt}, branch ${attemptBranch(job.key, job.attempt)}).`
+          : "Picked up by Instelit.",
       );
       await recordState(d, job, ANNOUNCED, { updated_at: new Date() });
     },

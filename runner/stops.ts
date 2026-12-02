@@ -14,10 +14,11 @@ import { ACTIVE_RUN_STATUSES, threads, type InterruptOutcome, type SubagentThrea
 // compare-and-set on the stop record, so a replayed tick, a restart or a second pass changes
 // nothing twice. Only the job's own thread, its subagent threads and its sandbox are touched.
 //
-//   local thread    the stop message goes first (ops.deliverStops). Each tick then reads the
-//                   thread and its subagent threads; after interruptAfter, whatever still runs is
-//                   interrupted through T3; once nothing has run for settle, the stop is confirmed;
-//                   still running, or unreadable, after giveUpAfter, it is unconfirmed
+//   local thread    the stop message goes first (deliverStops in runner/jobs/stop-requests.ts).
+//                   Each tick then reads the thread and its subagent threads; after interruptAfter,
+//                   whatever still runs is interrupted through T3; once nothing has run for settle,
+//                   the stop is confirmed; still running, or unreadable, after giveUpAfter, it is
+//                   unconfirmed
 //   Modal sandbox   teardown ends the sandbox and checks Modal no longer answers for it, which
 //                   confirms the stop (runner/lifecycle.ts)
 //   no thread       nothing ran; confirmed at once

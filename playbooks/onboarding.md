@@ -40,6 +40,7 @@ Write `.factory/setup.json`:
 - `checks`: one command each for whichever of `test`, `lint`, `typecheck` and `build` the repo has. Leave a check out rather than inventing one. These are the checks every factory job must pass at its PR's exact head (`factory-verify`) before the factory merges it, so each must run from a clean checkout after `setup`, without a human. A repo with no checks never merges on its own.
 - `env`: names and purposes only.
 - `warmKey`: globs whose change makes installed dependencies stale, usually the lockfiles and manifests. Leave it out for the defaults (every common lockfile).
+- `demo`: optional. How the owner runs the app to try a PR, on their own machine after `setup`: `command`, and for a web app `url` with `$PORT` in it (the factory sets `PORT` to a free port). Use the repo's own dev or run command, such as `{ "command": "bun dev --port $PORT", "url": "http://localhost:$PORT" }`; a desktop app leaves out `url`. Leave `demo` out when the repo has nothing to run, such as a library.
 - Services (databases, queues) are not supported yet. If a check needs one, leave that check out and say so in the PR.
 
 ## Prove it

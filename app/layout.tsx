@@ -16,8 +16,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Marshal Factory",
+  title: "Instelit",
   description: "Supervision panel for the Claude Code software factory",
+  // iOS reads its Home Screen icon and standalone mode from these, not from the manifest.
+  appleWebApp: { capable: true, title: "Instelit" },
+  icons: { apple: "/icons/apple-touch-icon.png" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

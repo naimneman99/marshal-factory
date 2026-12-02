@@ -2,73 +2,109 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
+import { ensureStableRoot, stableRoot } from "../lib/factory-root";
+import { LAUNCHD_LABEL, LAUNCHD_LOG, launchdPlist, lingerOn, servicePath, SYSTEMD_UNIT, systemdUnit, type ServiceSpec } from "../lib/runner-service";
 
-// Installs the runner as a launchd LaunchAgent: started at login, restarted when it exits, logging
-// to ~/Library/Logs/marshal-factory/runner.log. Re-running with nothing changed leaves it alone.
+// Installs the runner as a service, started at login and restarted when it exits: a launchd
+// LaunchAgent on macOS, logging to ~/Library/Logs/marshal-factory/runner.log, and a systemd user
+// unit on Linux, logging to the journal. Re-running with nothing changed leaves it alone.
 //   bun scripts/install-runner.ts [--uninstall]
 
-export const LABEL = "com.marshal-factory.runner";
 const root = join(import.meta.dirname, "..");
-const plistPath = join(homedir(), "Library/LaunchAgents", `${LABEL}.plist`);
-const logPath = join(homedir(), "Library/Logs/marshal-factory/runner.log");
-const domain = `gui/${userInfo().uid}`;
-
 const which = (bin: string) => execFileSync("/usr/bin/which", [bin], { encoding: "utf8" }).trim();
-const launchctl = (...args: string[]) => execFileSync("/bin/launchctl", args, { encoding: "utf8", stdio: "pipe" });
-const loaded = () => {
+
+/** Looked up only to install, so uninstalling works without the tools on PATH. */
+function serviceSpec(): ServiceSpec {
+  const tools = ["bun", "git"].map(which);
+  // T3 exports its CLI path only to sessions it starts; the daemon gets it from here.
+  // T3 installs its launcher at ~/.t3/bin/t3 and puts it on the login shell's PATH; a service manager has neither.
+  const t3 = process.env.T3CODE_CLI_PATH ?? [join(homedir(), ".t3/bin/t3")].find(existsSync) ?? which("t3");
+  return { bun: tools[0]!, root, path: servicePath(tools.map(dirname)), home: homedir(), t3 };
+}
+
+/** Writes the service file when it differs; true when it changed. */
+function write(path: string, content: string) {
+  mkdirSync(dirname(path), { recursive: true });
+  const changed = !existsSync(path) || readFileSync(path, "utf8") !== content;
+  if (changed) writeFileSync(path, content);
+  return changed;
+}
+
+function launchd() {
+  const plistPath = join(homedir(), "Library/LaunchAgents", `${LAUNCHD_LABEL}.plist`);
+  const domain = `gui/${userInfo().uid}`;
+  const launchctl = (...args: string[]) => execFileSync("/bin/launchctl", args, { encoding: "utf8", stdio: "pipe" });
+  const loaded = () => {
+    try {
+      launchctl("print", `${domain}/${LAUNCHD_LABEL}`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    uninstall() {
+      if (loaded()) launchctl("bootout", `${domain}/${LAUNCHD_LABEL}`);
+      return `unloaded  ${LAUNCHD_LABEL}; ${plistPath} left in place`;
+    },
+    install() {
+      mkdirSync(dirname(LAUNCHD_LOG), { recursive: true });
+      const changed = write(plistPath, launchdPlist(serviceSpec()));
+      if (changed && loaded()) {
+        launchctl("bootout", `${domain}/${LAUNCHD_LABEL}`);
+        // bootout returns before the old process is gone; bootstrap fails until it is.
+        for (let i = 0; i < 50 && loaded(); i++) execFileSync("/bin/sleep", ["0.2"]);
+      }
+      const wasLoaded = loaded();
+      if (changed || !wasLoaded) launchctl("bootstrap", domain, plistPath);
+      return `${changed ? "installed" : wasLoaded ? "unchanged" : "loaded"} ${LAUNCHD_LABEL}; log ${LAUNCHD_LOG}`;
+    },
+  };
+}
+
+function lingering(user: string) {
   try {
-    launchctl("print", `${domain}/${LABEL}`);
-    return true;
+    return lingerOn(execFileSync("loginctl", ["show-user", user, "-p", "Linger"], { encoding: "utf8", stdio: "pipe" }));
   } catch {
     return false;
   }
-};
-
-if (process.argv.includes("--uninstall")) {
-  if (loaded()) launchctl("bootout", `${domain}/${LABEL}`);
-  console.log(`unloaded  ${LABEL}; ${plistPath} left in place`);
-  process.exit(0);
 }
 
-// launchd starts with a bare PATH, so carry the directories of every tool the runner calls.
-const tools = ["bun", "git"].map(which);
-// T3 exports its CLI path only to sessions it starts; the daemon gets it from here.
-// T3 installs its launcher at ~/.t3/bin/t3 and puts it on the login shell's PATH; launchd has neither.
-const t3 = process.env.T3CODE_CLI_PATH ?? [join(homedir(), ".t3/bin/t3")].find(existsSync) ?? which("t3");
-const path = [...new Set([...tools.map(dirname), "/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(":");
-const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const plist = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${LABEL}</string>
-  <key>ProgramArguments</key>
-  <array><string>${escape(tools[0]!)}</string><string>${escape(join(root, "runner/index.ts"))}</string></array>
-  <key>WorkingDirectory</key><string>${escape(root)}</string>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key><string>${escape(path)}</string>
-    <key>HOME</key><string>${escape(homedir())}</string>
-    <key>T3CODE_CLI_PATH</key><string>${escape(t3)}</string>
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>10</integer>
-  <key>StandardOutPath</key><string>${escape(logPath)}</string>
-  <key>StandardErrorPath</key><string>${escape(logPath)}</string>
-</dict>
-</plist>
-`;
-
-mkdirSync(dirname(plistPath), { recursive: true });
-mkdirSync(dirname(logPath), { recursive: true });
-const changed = !existsSync(plistPath) || readFileSync(plistPath, "utf8") !== plist;
-if (changed) writeFileSync(plistPath, plist);
-if (changed && loaded()) {
-  launchctl("bootout", `${domain}/${LABEL}`);
-  // bootout returns before the old process is gone; bootstrap fails until it is.
-  for (let i = 0; i < 50 && loaded(); i++) execFileSync("/bin/sleep", ["0.2"]);
+function systemd() {
+  const unitPath = join(homedir(), ".config/systemd/user", SYSTEMD_UNIT);
+  const systemctl = (...args: string[]) => execFileSync("systemctl", ["--user", ...args], { encoding: "utf8", stdio: "pipe" });
+  const is = (state: "active" | "enabled") => {
+    try {
+      systemctl(`is-${state}`, "--quiet", SYSTEMD_UNIT);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    uninstall() {
+      if (existsSync(unitPath)) systemctl("disable", "--now", SYSTEMD_UNIT);
+      return `stopped  ${SYSTEMD_UNIT}; ${unitPath} left in place`;
+    },
+    install() {
+      const changed = write(unitPath, systemdUnit(serviceSpec()));
+      if (changed) systemctl("daemon-reload");
+      const active = is("active");
+      const enabled = is("enabled");
+      if (changed && active) systemctl("restart", SYSTEMD_UNIT);
+      if (!active || !enabled) systemctl("enable", "--now", SYSTEMD_UNIT);
+      const user = userInfo().username;
+      const status = `${changed ? "installed" : active && enabled ? "unchanged" : "started"} ${SYSTEMD_UNIT}; log journalctl --user -u ${SYSTEMD_UNIT} -f`;
+      return lingering(user) ? status : `${status}\nLinger is off, so the runner stops at logout and waits for a login after boot. Run: loginctl enable-linger ${user}`;
+    },
+  };
 }
-const wasLoaded = loaded();
-if (changed || !wasLoaded) launchctl("bootstrap", domain, plistPath);
-console.log(`${changed ? "installed" : wasLoaded ? "unchanged" : "loaded"} ${LABEL}; log ${logPath}`);
+
+const service = process.platform === "linux" ? systemd() : launchd();
+if (process.argv.includes("--uninstall")) console.log(service.uninstall());
+else {
+  // Target repos' committed hooks reach the factory through the stable root, so it follows the checkout the runner runs from.
+  const linked = ensureStableRoot(root);
+  console.log(`${linked.padEnd(9)} ${stableRoot()} -> ${root}`);
+  console.log(service.install());
+}

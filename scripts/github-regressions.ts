@@ -69,9 +69,9 @@ const stub = await serve(0, async (request) => {
     seen.push({ method: request.method, path: url.pathname + url.search, auth, version: request.headers.get("x-github-api-version"), body });
     const jwtOk = () => auth?.startsWith("Bearer ") && verifiedClaims(auth.slice(7)).claims.iss === app.client_id;
     if (url.pathname === "/app-manifests/good-code/conversions" && request.method === "POST") {
-      return Response.json({ ...app, client_secret: "stub-client-secret", owner: { login: "ski043" } }, { status: 201 });
+      return Response.json({ ...app, client_secret: "stub-client-secret", owner: { login: "naimneman99" } }, { status: 201 });
     }
-    if (url.pathname === "/app/installations/7" && jwtOk()) return Response.json({ id: 7, app_id: app.id, account: { login: "ski043" } });
+    if (url.pathname === "/app/installations/7" && jwtOk()) return Response.json({ id: 7, app_id: app.id, account: { login: "naimneman99" } });
     if (url.pathname === "/repos/o/flaky/installation" && flakyInstallation) {
       flakyInstallation = false;
       return Response.json({ message: "Server Error" }, { status: 500 });
@@ -223,7 +223,7 @@ async function setupScriptEndToEnd(api: string) {
     ) as Record<string, unknown>;
     assert.deepEqual(
       [manifest.name, manifest.public, manifest.hook_attributes, manifest.redirect_url, manifest.setup_url, manifest.default_events],
-      ["marshal-factory-ski043", false, { url: "https://ingest.invalid/webhooks/github", active: true }, `${base}/callback`, `${base}/installed`, ["pull_request", "pull_request_review", "push", "issues"]],
+      ["Instelit Factory (naimneman99)", false, { url: "https://ingest.invalid/webhooks/github", active: true }, `${base}/callback`, `${base}/installed`, ["pull_request", "pull_request_review", "push", "issues"]],
     );
     assert.deepEqual(manifest.default_permissions, { metadata: "read", contents: "write", pull_requests: "write", checks: "write", issues: "write", statuses: "read" });
 

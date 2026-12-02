@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { eq, like, sql } from "drizzle-orm";
 
 const { db } = await import("../db/client");
-const { intentReceipts, intents, jobs, machines } = await import("../db/schema");
+const { intentReceipts, intents, jobs, machines, people } = await import("../db/schema");
 const { announceClaims, checkPullRequests, claim, claimLaunch, deliverStops, threads, writeBack } = await import("../runner/ops");
+const { registerPerson, thisPerson } = await import("../runner/person");
+const { matchPerson } = await import("../lib/people");
 const { TEST_MACHINE_ID } = await import("../lib/config");
 const { config } = await import("../runner/config");
 const { sourceFor } = await import("../lib/sources");
@@ -181,6 +183,93 @@ try {
     "with maxInFlight 2 and one free queued job in its repo, a machine claims one more; another machine's work does not count",
   );
 
+  // --- people: a ticket's assignee decides whose runner works it
+  const alice = `${prefix}-alice`;
+  const bob = `${prefix}-bob`;
+  const personRow = (id: string) => ({ id, email: `${id}@example.com`, display_name: id, linear_user_id: `lin-${id}`, created_at: new Date(), updated_at: new Date() });
+  await db.insert(people).values([personRow(alice), personRow(bob)]);
+  const everyone = await db.select().from(people).where(like(people.id, `${prefix}-%`));
+  assert.equal(matchPerson(everyone, { linearUserId: `lin-${bob}` }), bob, "an assignee matches by source id");
+  assert.equal(matchPerson(everyone, { linearUserId: "lin-unknown", email: ` ${alice.toUpperCase()}@Example.com` }), alice, "else by email, in any case");
+  assert.equal(matchPerson(everyone, { linearUserId: "lin-unknown", email: "stranger@example.com" }), null, "someone who runs no runner is nobody's");
+  assert.equal(matchPerson(everyone, null), null, "an unassigned ticket is nobody's");
+
+  await db.delete(jobs).where(eq(jobs.repo, REPO));
+  // Bob's backlog: queued, launched by no machine yet, all his.
+  await db.insert(jobs).values([1, 2, 3].map((n) => linearJob(`${prefix}-bob-${n}`, `${prefix}-bob-${n}`, { responsible_id: bob })));
+  const assigned = (d: string, assignee: { linearUserId?: string; email?: string } | null) => ({
+    externalId: `${prefix}-10${d}`,
+    key: `${prefix}-10${d}`,
+    title: d,
+    url: "u",
+    description: null,
+    writeback: { kind: "linear" as const, issueId: `${prefix}-10${d}` },
+    sourceState: { state: "Todo", labels: [] },
+    assignee,
+  });
+  let peopleDrafts = [
+    assigned("1", { linearUserId: `lin-${alice}` }),
+    assigned("2", null),
+    assigned("3", { linearUserId: `lin-${bob}` }),
+    assigned("4", { email: `${alice}@example.com` }),
+  ];
+  const peopleSource = { source: "linear", ready: async () => peopleDrafts, overrides: () => NO_OVERRIDES } as unknown as Adapter;
+  const claimAs = async (person: string | null) => {
+    config.factory.maxInFlight = 2;
+    return claim({ sources: [peopleSource], repos: async () => [REPO], registry: async () => [], person: async () => person }).finally(() => (config.factory.maxInFlight = maxInFlight));
+  };
+  const responsibleOf = async (key: string) => (await db.select().from(jobs).where(eq(jobs.key, key)))[0]?.responsible_id;
+  const first = await claimAs(alice);
+  assert.deepEqual(
+    [first.claimed, first.elsewhere],
+    [[`${prefix}-101`, `${prefix}-102`], [`${prefix}-103`]],
+    "bob's queued backlog does not count against alice's machine: it claims her ticket and an unassigned one, and leaves bob's for his runner",
+  );
+  assert.deepEqual([await responsibleOf(`${prefix}-101`), await responsibleOf(`${prefix}-102`)], [alice, null], "the claim records whose ticket it is");
+  assert.equal(await responsibleOf(`${prefix}-103`), undefined, "and claims nothing of bob's");
+
+  peopleDrafts = peopleDrafts.map((d) => (d.key === `${prefix}-102` ? { ...d, assignee: { linearUserId: `lin-${bob}` } } : d));
+  const second = await claimAs(alice);
+  assert.deepEqual(second.reassigned, [`${prefix}-102`], "a queued ticket assigned to bob before any launch moves to him on the next pass");
+  assert.equal(await responsibleOf(`${prefix}-102`), bob);
+  assert.deepEqual(second.claimed, [`${prefix}-104`], "so it frees alice's slot, and her ticket matched by email takes it");
+  assert.equal(await responsibleOf(`${prefix}-104`), alice);
+
+  const nobody = await claimAs(null);
+  assert.deepEqual([nobody.claimed, nobody.elsewhere], [[], [`${prefix}-101`, `${prefix}-102`, `${prefix}-103`, `${prefix}-104`]], "a runner that names nobody leaves every assigned ticket");
+
+  const route = (machine: string, person?: string | null) => ({ ...slot(`${prefix}-${machine}`, { maxInFlight: 10 }), person });
+  assert.equal(await claimLaunch(`${prefix}-bob-1`, "pending:a", route("alice-mac", alice)), false, "alice's machine does not launch bob's job");
+  assert.equal(await claimLaunch(`${prefix}-bob-1`, "pending:n", route("nobody-mac")), false, "nor does a machine that names nobody");
+  assert.equal(await ownerOf(`${prefix}-bob-1`), null, "so it waits for bob");
+  assert.equal(await claimLaunch(`${prefix}-bob-1`, "pending:b", route("bob-mac", bob)), true, "bob's machine launches it");
+  await db.insert(jobs).values(linearJob(`${prefix}-free`, `${prefix}-free`));
+  assert.equal(await claimLaunch(`${prefix}-free`, "pending:n", route("nobody-mac", null)), true, "any machine launches an unassigned job");
+
+  // --- the runner's person: recorded at startup, with the source id only when the key is theirs
+  const carolMachine = `${prefix}-carol-mac`;
+  await db.insert(machines).values({ id: carolMachine, name: carolMachine, last_seen_at: new Date(), heartbeat: {} });
+  const carol = `${prefix}-carol@example.com`;
+  const logged: string[] = [];
+  const log = (event: string) => void logged.push(event);
+  config.factory.person = carol.toUpperCase();
+  try {
+    const foreign = await registerPerson(carolMachine, log, async () => ({ linearUserId: "lin-someone-else", email: "someone@example.com", name: "Someone" }));
+    const [carolRow] = await db.select().from(people).where(eq(people.email, carol));
+    assert.deepEqual([carolRow?.id, carolRow?.linear_user_id, carolRow?.display_name], [foreign.id, null, `${prefix}-carol`], "a key that is someone else's records no source id for this person");
+    assert.deepEqual(logged, ["person:other-viewer"]);
+    const own = await registerPerson(carolMachine, log, async () => ({ linearUserId: `lin-${prefix}-carol`, email: carol.toUpperCase(), name: "Carol" }));
+    const [again] = await db.select().from(people).where(eq(people.email, carol));
+    assert.deepEqual([own.id, again?.linear_user_id, again?.display_name], [foreign.id, `lin-${prefix}-carol`, `${prefix}-carol`], "the same row gets her own source id; the name stays as first set");
+    assert.equal((await db.select().from(machines).where(eq(machines.id, carolMachine)))[0]!.person_id, own.id, "and the machine is marked hers");
+    assert.equal(await thisPerson(), own.id, "the runner routes as her");
+    config.factory.person = undefined;
+    assert.deepEqual(await registerPerson(carolMachine, log), { person: null, id: null, machine: "marked" }, "a runner that names nobody");
+    assert.equal((await db.select().from(machines).where(eq(machines.id, carolMachine)))[0]!.person_id, null, "marks its machine as no one's");
+  } finally {
+    config.factory.person = undefined;
+  }
+
   const lease = `${prefix}-lease`;
   await db.insert(intents).values({ id: lease, kind: "stop", created_at: new Date() });
   const leases = await Promise.all([leaseIntent(lease, `${prefix}-a`), leaseIntent(lease, `${prefix}-b`)]);
@@ -250,5 +339,6 @@ try {
   await db.delete(intents).where(like(intents.id, `${prefix}%`));
   await db.delete(jobs).where(like(jobs.key, `${prefix}%`));
   await db.delete(machines).where(like(machines.id, `${prefix}%`));
+  await db.delete(people).where(like(people.email, `${prefix}%`));
   process.exit(process.exitCode ?? 0);
 }

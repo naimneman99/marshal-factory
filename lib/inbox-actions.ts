@@ -2,8 +2,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import * as schema from "@/db/schema";
-import { auditLog, intents, jobs, type IntentKind, type JobRow } from "@/db/schema";
+import { auditLog, intents, jobs, type AuditRow, type IntentKind, type JobRow } from "@/db/schema";
 import { isOwner, type SessionUser } from "@/lib/auth/owner";
+import { knownIntentKind } from "@/lib/intent-kinds";
 import type { RepoName } from "@/lib/github/app";
 import type { Mergeable, PullsClient } from "@/lib/github/pulls";
 import {
@@ -65,12 +66,32 @@ async function ownerJob(deps: InboxDeps, jobId: JobId, action: InboxAction) {
   return { ok: true, actor: user!.email, job } as const;
 }
 
-async function record(deps: InboxDeps, job: JobRow, kind: IntentKind, requestId: string, detail: object): Promise<InboxOutcome> {
+/** Who asked for an action, and what they said; the audit row is keyed like its intent, so a double submit records one. */
+type Asked = { actor: string; action: AuditRow["action"]; detail?: string };
+
+/** One audit row for an owner's action on a job; `result` is null for a request the runner has yet to carry out. */
+const auditRow = (job: JobRow, id: string, at: Date, { actor, action, detail }: Asked, result: AuditRow["result"] = null) => ({
+  id,
+  at,
+  actor,
+  action,
+  job_id: job.id,
+  target: job.pr_url ?? job.url,
+  head_sha: "",
+  result,
+  detail: detail?.trim() ? detail.trim().slice(0, 2000) : null,
+});
+
+/**
+ * Records the intent and, unless the runner audits it itself (an approval, see runner/merge-decision.ts), who asked for it.
+ */
+async function record(deps: InboxDeps, job: JobRow, kind: IntentKind, requestId: string, detail: object, asked?: Asked): Promise<InboxOutcome> {
   const id = `panel:${kind}:${requestId}`;
-  await deps.db
-    .insert(intents)
-    .values({ id, kind, job_id: job.id, pr_url: job.pr_url, detail: JSON.stringify(detail), created_at: (deps.now ?? (() => new Date()))() })
-    .onConflictDoNothing();
+  const now = (deps.now ?? (() => new Date()))();
+  await deps.db.transaction(async (tx) => {
+    await tx.insert(intents).values({ id, kind: knownIntentKind(kind), job_id: job.id, pr_url: job.pr_url, detail: JSON.stringify(detail), created_at: now }).onConflictDoNothing();
+    if (asked) await tx.insert(auditLog).values(auditRow(job, id, now, asked)).onConflictDoNothing();
+  });
   return { ok: true, intentId: id };
 }
 
@@ -131,7 +152,7 @@ export async function requestChanges(deps: InboxDeps, jobId: JobId, requestId: s
   const found = await ownerJob(deps, jobId, "request_changes");
   if (!found.ok) return found;
   const detail: FeedbackDetail = { from: "panel", id: `panel:${requestId}`, actor: found.actor, body: text.data };
-  return record(deps, found.job, "request_changes", requestId, detail);
+  return record(deps, found.job, "request_changes", requestId, detail, { actor: found.actor, action: "changes_requested", detail: text.data });
 }
 
 /** Leaves room in the issue's 10,000 characters for the facts the follow-up adds. */
@@ -189,7 +210,7 @@ export async function answerQuestion(deps: InboxDeps, jobId: JobId, requestId: s
   } catch (error) {
     return { ok: false, message: `Could not post the answer: ${error instanceof Error ? error.message : String(error)}` };
   }
-  return record(deps, found.job, "answer", requestId, {});
+  return record(deps, found.job, "answer", requestId, {}, { actor: found.actor, action: "answer_sent", detail: text.data });
 }
 
 /** Closes the job's PR and fails the job with the owner's reason. */
@@ -198,7 +219,11 @@ export async function closeJob(deps: InboxDeps, jobId: JobId, requestId: string,
   if (reason.length > 2000) return { ok: false, message: "The reason is too long." };
   const found = await ownerJob(deps, jobId, "close");
   if (!found.ok) return found;
-  return record(deps, found.job, "close_job", requestId, { actor: found.actor, reason: reason.trim() } satisfies CloseDetail);
+  return record(deps, found.job, "close_job", requestId, { actor: found.actor, reason: reason.trim() } satisfies CloseDetail, {
+    actor: found.actor,
+    action: "close_requested",
+    detail: reason,
+  });
 }
 
 /** Asks the job's runner to interrupt the stopped job's threads again and wait for them to settle. */
@@ -206,7 +231,7 @@ export async function retryStop(deps: InboxDeps, jobId: JobId, requestId: string
   if (badRequest(requestId)) return { ok: false, message: "The request is not valid." };
   const found = await ownerJob(deps, jobId, "retry_stop");
   if (!found.ok) return found;
-  return record(deps, found.job, "retry_stop", requestId, { actor: found.actor });
+  return record(deps, found.job, "retry_stop", requestId, { actor: found.actor }, { actor: found.actor, action: "stop_retry_requested" });
 }
 
 const retryNoteSchema = z.string().trim().max(MAX_RETRY_NOTE_CHARS, "The note is too long.");
@@ -222,7 +247,11 @@ export async function retryFailed(deps: InboxDeps, jobId: JobId, requestId: stri
   if (!text.success) return { ok: false, message: text.error.issues[0]!.message };
   const found = await ownerJob(deps, jobId, "retry");
   if (!found.ok) return found;
-  return record(deps, found.job, "retry_job", requestId, { actor: found.actor, attempt: found.job.attempt, note: text.data } satisfies RetryDetail);
+  return record(deps, found.job, "retry_job", requestId, { actor: found.actor, attempt: found.job.attempt, note: text.data } satisfies RetryDetail, {
+    actor: found.actor,
+    action: "retry_requested",
+    detail: text.data,
+  });
 }
 
 /**
@@ -232,7 +261,15 @@ export async function retryFailed(deps: InboxDeps, jobId: JobId, requestId: stri
 export async function dismissJob(deps: InboxDeps, jobId: JobId): Promise<InboxOutcome> {
   const found = await ownerJob(deps, jobId, "dismiss");
   if (!found.ok) return found;
-  await deps.db.update(jobs).set({ dismissed_at: (deps.now ?? (() => new Date()))() }).where(eq(jobs.id, found.job.id));
+  const now = (deps.now ?? (() => new Date()))();
+  // Keyed by the dismissal's time, so dismissing a newer failure later is audited again.
+  await deps.db.transaction(async (tx) => {
+    await tx.update(jobs).set({ dismissed_at: now }).where(eq(jobs.id, found.job.id));
+    await tx
+      .insert(auditLog)
+      .values(auditRow(found.job, `dismiss:${found.job.id}:${now.toISOString()}`, now, { actor: found.actor, action: "job_dismissed", detail: found.job.stage_summary ?? undefined }, "ok"))
+      .onConflictDoNothing();
+  });
   return { ok: true, intentId: null };
 }
 

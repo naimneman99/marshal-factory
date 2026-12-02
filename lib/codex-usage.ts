@@ -124,12 +124,12 @@ export function parseRollout(text: string): Rollout | undefined {
 }
 
 /** A thread may start before its first report opens the run. */
-export const ROLLOUT_SLACK_MS = 60 * 60_000;
+export const ROLLOUT_LEEWAY_MS = 60 * 60_000;
 
 export type CodexRun = { cwd: string | null; branch: string | null; startedAt: number };
 
 /**
- * The rollouts that are the run's: a root thread started at most ROLLOUT_SLACK_MS before the run
+ * The rollouts that are the run's: a root thread started at most ROLLOUT_LEEWAY_MS before the run
  * opened, in the run's worktree (or a directory inside it) or on its attempt branch, and every
  * thread of such a root's session, which is how its subagents are found. Each thread counts once.
  */
@@ -137,7 +137,7 @@ export function matchRollouts(rollouts: readonly Rollout[], run: CodexRun): Roll
   const inWorktree = (cwd: string | null) => Boolean(run.cwd && cwd && (cwd === run.cwd || cwd.startsWith(`${run.cwd.replace(/\/$/, "")}/`)));
   const roots = new Set(
     rollouts
-      .filter((r) => r.threadId === r.sessionId && (r.startedAt ?? 0) >= run.startedAt - ROLLOUT_SLACK_MS)
+      .filter((r) => r.threadId === r.sessionId && (r.startedAt ?? 0) >= run.startedAt - ROLLOUT_LEEWAY_MS)
       .filter((r) => inWorktree(r.cwd) || (run.branch !== null && r.branch === run.branch))
       .map((r) => r.threadId),
   );

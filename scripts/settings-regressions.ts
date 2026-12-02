@@ -2,6 +2,7 @@ import "./test-guard";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
+import type { RepoSettingsRow } from "../db/schema";
 import type { Harness } from "../lib/harness";
 
 const OWNER = "owner@example.com";
@@ -13,7 +14,8 @@ const { DEFAULT_MODEL, DEFAULT_PROVIDER } = await import("../lib/harness");
 const { imageOutdated, rebuildText, reportedDrift, reportedHarnesses, reportedSandbox, sandboxLogin } = await import("../lib/machine");
 const { readSettings, saveSettings, SETTINGS_ID, writeSettings } = await import("../lib/settings");
 const { readHarnesses } = await import("../lib/t3-state");
-const { claimLaunch, effectiveHarness, releaseLaunch } = await import("../runner/ops");
+const { withRepoDefaults } = await import("../lib/repositories");
+const { claimLaunch, config, effectiveHarness, releaseLaunch } = await import("../runner/ops");
 const { linearJob } = await import("./fixtures");
 
 const fixtures = join(import.meta.dirname, "fixtures/harness");
@@ -206,6 +208,17 @@ try {
     { id: SETTINGS_ID, provider: "antigravity", model: "grav-1", execution: "local", updated_by: "second@example.com", updated_at: "2026-10-26T11:00:00.000Z" },
   );
   assert.deepEqual(await effectiveHarness(), { provider: "antigravity", model: "grav-1", from: "settings" }, "a saved choice wins over the config");
+  config.factory.harness = { provider: "codex", model: "codex-one" };
+  try {
+    assert.deepEqual(await effectiveHarness(), { provider: "codex", model: "codex-one", from: "machine" }, "this machine's pinned harness wins over Settings");
+    const pinned = { harness: await effectiveHarness(), execution: "local" as const };
+    const repo = (provider: string | null) => ({ repo: "ski043/factory-demo", provider }) as RepoSettingsRow;
+    const reported = [{ id: "claudeAgent", driver: "claudeAgent", name: "Claude Code", enabled: true, models: [{ slug: "model-a", name: "Model A" }] }];
+    assert.deepEqual(withRepoDefaults(pinned, repo("claudeAgent"), reported).defaults.harness, { provider: "claudeAgent", model: "model-a", from: "repo" }, "a repo default wins over the pin");
+    assert.equal(withRepoDefaults(pinned, repo(null), reported).defaults.harness.from, "machine", "a repo without a default keeps the pin");
+  } finally {
+    delete config.factory.harness;
+  }
 
   await db.insert(jobs).values(linearJob(externalId, key));
   const slot = { id: "test-machine", repos: ["ski043/factory-demo"], maxInFlight: 1000 };

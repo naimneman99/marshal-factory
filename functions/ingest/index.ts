@@ -6,6 +6,7 @@ import { Pool } from "pg";
 import * as schema from "../../db/schema";
 import { ingestBodySchema } from "../../lib/events";
 import { ingest } from "../../lib/ingest";
+import { knownIntentKind } from "../../lib/intent-kinds";
 import { isJobSource, sourceFor } from "../../lib/sources";
 import type { JobSource } from "../../lib/sources/types";
 import { githubIntent, githubPushIntent, verifyGithub, type IntentDraft } from "../../lib/webhooks";
@@ -40,7 +41,7 @@ async function record(source: string, deliveryId: string, event: string, payload
         : [];
       await tx.insert(schema.intents).values({
         id: `${source}:${intent.key ?? deliveryId}`,
-        kind: intent.kind,
+        kind: knownIntentKind(intent.kind),
         job_id: intent.jobId ?? byPr?.id,
         pr_url: intent.prUrl,
         detail: intent.detail,

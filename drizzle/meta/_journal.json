@@ -281,6 +281,34 @@
       "when": 1793310218530,
       "tag": "0039_failed_job_retry",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796090933180,
+      "tag": "0040_people_responsibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796092910580,
+      "tag": "0041_web_push_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796095507745,
+      "tag": "0042_intent_kind_text",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796108698024,
+      "tag": "0043_job_demo",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import "./test-guard";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
@@ -9,7 +9,7 @@ const { db } = await import("../db/client");
 const { jobs, machines } = await import("../db/schema");
 const { isOnline, heartbeatSchema, inventorySchema, parseHeartbeat } = await import("../lib/machine");
 const { parseConnectStatus, readProjects } = await import("../lib/t3-state");
-const { collectHeartbeat, createBeat, identify, inventoryReporter, parseDf, parseOrigin, parseVmStat, writeHeartbeat, writeInventory } = await import("../runner/heartbeat");
+const { collectHeartbeat, createBeat, identify, inventoryReporter, parseDf, parseMeminfo, parseOrigin, parseVmStat, writeHeartbeat, writeInventory } = await import("../runner/heartbeat");
 const { claimLaunch, releaseLaunch } = await import("../runner/ops");
 const { linearJob } = await import("./fixtures");
 
@@ -88,8 +88,8 @@ assert.deepEqual(await readProjects({ statePath: missing, repos: [], probe: asyn
 
 assert.deepEqual(
   parseHeartbeat({ cpu: { load1: 1, cores: 8 }, memory: { usedBytes: -1 }, disk: { freeBytes: 1, totalBytes: 2 }, capacity: "unknown" }),
-  { cpu: { load1: 1, cores: 8 }, memory: "unknown", disk: { freeBytes: 1, totalBytes: 2 }, capacity: "unknown" },
-  "a bad field is unknown on its own, the others still show",
+  { cpu: { load1: 1, cores: 8 }, memory: "unknown", disk: { freeBytes: 1, totalBytes: 2 }, capacity: "unknown", version: "unknown" },
+  "a bad field is unknown on its own, the others still show, and a runner that reports no version shows it as unknown",
 );
 assert.equal(parseHeartbeat(null), null, "no heartbeat at all");
 
@@ -99,13 +99,38 @@ const path = process.env.PATH;
 process.env.PATH = "/nonexistent";
 try {
   assert.deepEqual(
-    await identify(),
+    await identify(undefined, { platform: "darwin" }),
     { id: `hostname:${hostname()}`, name: hostname(), idFrom: "hostname" },
-    "without ioreg the runner falls back to the host name instead of crashing",
+    "without ioreg a Mac falls back to the host name instead of crashing",
   );
 } finally {
   process.env.PATH = path;
 }
+const idDir = mkdtempSync(join(tmpdir(), "machine-id-"));
+try {
+  writeFileSync(join(idDir, "machine-id"), "0123456789abcdef0123456789abcdef\n");
+  const linux = await identify(undefined, { platform: "linux", machineIdPath: join(idDir, "machine-id") });
+  assert.deepEqual([linux.id, linux.idFrom], ["0123456789abcdef0123456789abcdef", "machine-id"], "Linux uses /etc/machine-id, trimmed");
+  assert.deepEqual((await identify("lane-1", { platform: "linux", machineIdPath: join(idDir, "machine-id") })).idFrom, "config", "the config id wins on Linux too");
+  const missing = await identify(undefined, { platform: "linux", machineIdPath: join(idDir, "absent") });
+  assert.deepEqual([missing.id, missing.idFrom], [`hostname:${hostname()}`, "hostname"], "without a machine id Linux falls back to the host name");
+  writeFileSync(join(idDir, "empty"), "\n");
+  assert.equal((await identify(undefined, { platform: "linux", machineIdPath: join(idDir, "empty") })).idFrom, "hostname", "an empty machine id is no id");
+} finally {
+  rmSync(idDir, { recursive: true });
+}
+
+assert.deepEqual(
+  parseMeminfo("MemTotal:       32721132 kB\nMemFree:         7574544 kB\nMemAvailable:   23196332 kB\nBuffers:          2048 kB\n"),
+  { usedBytes: (32_721_132 - 23_196_332) * 1024, totalBytes: 32_721_132 * 1024 },
+  "on Linux memory in use is what MemAvailable leaves",
+);
+assert.throws(() => parseMeminfo("MemTotal:       32721132 kB\n"), /MemAvailable/, "meminfo without MemAvailable throws");
+assert.deepEqual(
+  parseDf("Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/nvme0n1p2   479985400 417283720  38246252      92% /\n"),
+  { freeBytes: 38_246_252 * 1024, totalBytes: 479_985_400 * 1024 },
+  "Linux's df -P prints the same table",
+);
 
 const at = new Date("2026-10-24T12:00:00Z");
 assert.equal(isOnline(new Date(at.getTime() - 269_000), at.getTime()), true, "269 s ago is online");
@@ -117,6 +142,7 @@ const ok = {
   memory: async () => ({ usedBytes: 1, totalBytes: 2 }),
   disk: async () => ({ freeBytes: 1, totalBytes: 2 }),
   capacity: async () => ({ max: 2, inFlight: 0 }),
+  version: async () => ({ commit: "a".repeat(40), migration: "0039_failed_job_retry", behind: 0 }),
 };
 const inventoryA = inventorySchema.parse({
   runnerSha: "a".repeat(40),
@@ -190,7 +216,7 @@ try {
       repos: async () => inventoryA.repos,
       harnesses: async () => inventoryA.harnesses,
       sandbox: async () => (sandboxEntered(), await sandboxGate, inventoryA.sandbox),
-      slack: async () => inventoryA.slack,
+      push: async () => inventoryA.push,
     },
     inventoryMs: 600_000,
     // Room for the beat's database writes, which a resent packet on a distant link stretches past 200 ms.

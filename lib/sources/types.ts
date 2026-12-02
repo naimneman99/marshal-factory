@@ -23,7 +23,15 @@ export type JobDraft<S extends JobSource = JobSource> = {
   writeback: WritebackOf<S>;
   /** Merged over the stored state on a reclaim, so state the adapter accumulated survives. */
   sourceState: SourceStateDraftOf<S>;
+  /** Who the source says should work the job; null or absent when nobody is. The claim matches it to a person (lib/people.ts). */
+  assignee?: SourcePerson | null;
 };
+
+/**
+ * Someone as a source knows them. Each id matches the people column of the same name, and the
+ * email matches people.email when no id does; a source fills in what it has.
+ */
+export type SourcePerson = { linearUserId?: string; githubLogin?: string; email?: string | null; name?: string | null };
 
 /** The source no longer has the job's item, or this key can't see it; retrying changes nothing. */
 export class SourceGoneError extends Error {}
@@ -92,6 +100,8 @@ export interface SourceAdapter<S extends JobSource> {
   panelSyncLabelGroups?(groups: readonly LabelGroupSpec[]): Promise<{ team: string; created: string[]; problems: string[] }>;
   /** Stores an image where the source keeps uploads, for a job about to be filed; returns its markdown. */
   uploadImage?(image: ImageFile): Promise<string>;
+  /** The person whose credentials this runner reaches the source with; the runner records their source id (runner/person.ts). */
+  viewer?(): Promise<SourcePerson>;
 }
 
 export type LabelGroupSpec = { group: string; children: readonly string[] };
