@@ -8,7 +8,7 @@ import { LAUNCHD_LABEL, LAUNCHD_LOG, launchdPlist, lingerOn, servicePath, SYSTEM
 // Installs the runner as a service, started at login and restarted when it exits: a launchd
 // LaunchAgent on macOS, logging to ~/Library/Logs/marshal-factory/runner.log, and a systemd user
 // unit on Linux, logging to the journal. Re-running with nothing changed leaves it alone.
-//   bun scripts/install-runner.ts [--uninstall]
+//   bun scripts/install-runner.ts [--uninstall] [--t3 <path to the t3 CLI>]
 
 const root = join(import.meta.dirname, "..");
 const which = (bin: string) => execFileSync("/usr/bin/which", [bin], { encoding: "utf8" }).trim();
@@ -16,9 +16,13 @@ const which = (bin: string) => execFileSync("/usr/bin/which", [bin], { encoding:
 /** Looked up only to install, so uninstalling works without the tools on PATH. */
 function serviceSpec(): ServiceSpec {
   const tools = ["bun", "git"].map(which);
-  // T3 exports its CLI path only to sessions it starts; the daemon gets it from here.
-  // T3 installs its launcher at ~/.t3/bin/t3 and puts it on the login shell's PATH; a service manager has neither.
-  const t3 = process.env.T3CODE_CLI_PATH ?? [join(homedir(), ".t3/bin/t3")].find(existsSync) ?? which("t3");
+  // The runner must talk to the T3 its threads live in: the service at ~/.t3, whose launcher is
+  // ~/.t3/bin/t3. T3CODE_CLI_PATH is not read: every session inside the T3 desktop app exports it
+  // pointing at the desktop's own instance, so a rollout run from one would bind the runner there
+  // and every factory thread would look gone. --t3 names another CLI on purpose.
+  const flag = process.argv.indexOf("--t3");
+  const t3 = (flag >= 0 ? process.argv[flag + 1] : undefined) ?? [join(homedir(), ".t3/bin/t3")].find(existsSync) ?? which("t3");
+  console.log(`t3        ${t3}`);
   return { bun: tools[0]!, root, path: servicePath(tools.map(dirname)), home: homedir(), t3 };
 }
 
