@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
@@ -9,6 +8,7 @@ import { jobs, repoSettings, type JobRow } from "../db/schema";
 import { DEMO_LOG_LINES, demoRefusal, demoSource, demoUrl, parseDemo, type DemoRecord } from "../lib/demo";
 import { exec } from "../lib/exec";
 import { parseDetail } from "../lib/onboarding";
+import { stateDir } from "../lib/outbox";
 import { parseRecipe, RECIPE_PATH, type Recipe } from "../lib/recipe";
 import type { JobId } from "../lib/sources/shapes";
 import { thisMachine } from "./heartbeat";
@@ -20,7 +20,8 @@ import { factoryCheckouts } from "./jobs/claims";
 // runs that job's script, so a recycled pid or a process the owner started is never touched.
 
 export const demoRuntime = {
-  root: join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "marshal-factory", "demos"),
+  /** Under the state dir, never ~/.local/share/marshal-factory: that is the link to the live checkout. */
+  root: join(stateDir(), "demos"),
   /** How long a stopped demo gets to exit before its group is killed. */
   graceMs: 5_000,
   /** This machine's checkouts by GitHub repo; regressions point it at a fixture. */
