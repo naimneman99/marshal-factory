@@ -5,7 +5,7 @@ import { CONFIG_PATH } from "../lib/config";
 import { COMMITTED_ROOT, ensureStableRoot, stableRoot } from "../lib/factory-root";
 import { json, withHooks, withServer, type Json } from "../lib/target-wiring";
 
-// Wires a target repo to the factory: hooks, the factory-report MCP server, the playbook.
+// Wires a target repo to the factory: hooks and the factory-report MCP server.
 // Hooks and server name the stable root, which this machine links to this checkout, so the committed
 // files work on every machine. Re-running converges on the same files and merges with what the
 // repo already has, replacing wiring that names a checkout by absolute path.
@@ -52,10 +52,8 @@ const settingsPath = join(target, ".claude/settings.json");
 write(settingsPath, json(withHooks(readJson(settingsPath), COMMITTED_ROOT)));
 const mcpPath = join(target, ".mcp.json");
 write(mcpPath, json(withServer(readJson(mcpPath), COMMITTED_ROOT)));
-write(
-  join(target, ".agents/playbooks/factory.md"),
-  readFileSync(join(root, "playbooks/factory.md"), "utf8"),
-);
+// The factory's own playbook reaches every launch; a repo's .agents/playbooks/factory.md only holds
+// notes about that repo, so wiring never writes or overwrites it.
 
 // Claude Code puts isolated subagents in .claude/worktrees/; linting them breaks the repo's lint.
 const eslintConfig = ["eslint.config.mjs", "eslint.config.js", "eslint.config.ts"]
