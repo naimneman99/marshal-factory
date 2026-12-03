@@ -31,6 +31,19 @@ export function ShortTime({ date }: { date: Date }) {
   return <time dateTime={date.toISOString()}>{text}</time>;
 }
 
+/** A run waiting out the harness's usage limit: when it resets in the viewer's time, with the day when it is not today. */
+export function UsageWait({ resetsAt }: { resetsAt: Date }) {
+  const text = useAfterHydration(() => {
+    const time = resetsAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+    return new Date().toDateString() === resetsAt.toDateString() ? time : `${resetsAt.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`;
+  }, "");
+  return (
+    <>
+      Waiting · resets <time dateTime={resetsAt.toISOString()}>{text}</time>
+    </>
+  );
+}
+
 export function useNow(intervalMs: number): number | null {
   const [store] = useState(() => createClock(intervalMs));
   return useSyncExternalStore(store.subscribe, store.read, () => null);

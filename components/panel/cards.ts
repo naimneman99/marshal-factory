@@ -10,6 +10,7 @@ import { costKnown } from "@/lib/pricing";
 import { mergeDecisionSchema, type MergeDecision } from "@/lib/merge-decision";
 import { sourceLink, type JobId } from "@/lib/sources/shapes";
 import { parseStop, stopView, type StopView } from "@/lib/stop";
+import { activeUsageLimit } from "@/lib/usage-limit";
 import { groupBy } from "./format";
 
 /** One board card: a claimed job, or a staged run whose job the factory never claimed. */
@@ -33,6 +34,8 @@ export type BoardCard = {
   attemptRuns: RunRow[];
   /** Set while the watchdog's nudge for the current stage is outstanding. */
   nudgedAt: Date | null;
+  /** When the harness's usage limit resets, while the run waits for it. */
+  usageResetsAt: Date | null;
   /** The run the card opens; null while a claimed job has no session yet. */
   latest: RunRow | null;
   runs: RunRow[];
@@ -113,6 +116,12 @@ export function jobEvidenceLine(job: Pick<JobRow, "evidence" | "attempt" | "stag
 
 const stagedAt = (run: RunRow) => run.stage_at?.getTime() ?? 0;
 
+/** When the job's usage-limit wait ends; null unless the job waits for one. */
+export function usageResetsAt(job: Pick<JobRow, "stage" | "stage_event_id" | "usage_limit">) {
+  const limit = activeUsageLimit(job);
+  return limit && new Date(limit.resetsAt);
+}
+
 function cardStop(job: JobRow): BoardCard["stop"] {
   const view = stopView(job.stop, runsOn(job)?.kind === "modal");
   return view && { view, thread: parseStop(job.stop)?.thread ?? job.t3_thread_id };
@@ -153,6 +162,7 @@ export function boardCards(jobs: readonly JobRow[], runs: readonly RunRow[], har
       attempt: job.attempt,
       attemptRuns,
       nudgedAt: job.nudged_stage === job.stage ? job.nudged_at : null,
+      usageResetsAt: usageResetsAt(job),
       latest: attemptRuns.find((r) => r.session_id === job.session_id) ?? attemptRuns[0] ?? null,
       runs: jobRuns,
       harness: job.provider ? harnessOf(job.provider, attemptRuns) : null,
@@ -189,6 +199,7 @@ export function boardCards(jobs: readonly JobRow[], runs: readonly RunRow[], har
         attempt: 1,
         attemptRuns: sorted,
         nudgedAt: null,
+        usageResetsAt: null,
         latest,
         runs: sorted,
         harness: null,

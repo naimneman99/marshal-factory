@@ -23,7 +23,7 @@ import { jobsHref } from "./job-view";
 import { decisionLine } from "./merge-decision";
 import { useRowKeys } from "./row-keys";
 import { STAGE_META } from "./stages";
-import { ShortTime } from "./time";
+import { ShortTime, UsageWait } from "./time";
 
 const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
 
@@ -70,7 +70,9 @@ function Row({
         {card.latest?.status === "active" && <Spinner className="size-3 shrink-0 text-muted-foreground" />}
       </span>
       {repoLabels && <span className="hidden w-28 shrink-0 truncate text-xs text-muted-foreground @2xl:block">{card.repo && repoLabels.get(card.repo)}</span>}
-      <span className={cn("hidden w-32 shrink-0 truncate text-xs @sm:block @xl:w-56", decision?.tone)}>{decision?.text}</span>
+      <span className={cn("hidden w-32 shrink-0 truncate text-xs @sm:block @xl:w-56", card.usageResetsAt ? "text-muted-foreground" : decision?.tone)}>
+        {card.usageResetsAt ? <UsageWait resetsAt={card.usageResetsAt} /> : decision?.text}
+      </span>
       <span className="hidden w-44 shrink-0 @3xl:block">{card.evidence && <EvidenceLine line={card.evidence} />}</span>
       <span className="hidden w-44 shrink-0 truncate text-xs text-muted-foreground @4xl:block">{where}</span>
       <span className="hidden w-28 shrink-0 truncate text-xs text-muted-foreground @5xl:block">{card.harness && harnessLine(card.harness)}</span>
