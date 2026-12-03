@@ -116,7 +116,7 @@ try {
   const failed = await jobRow();
   const runBefore = await runRow();
   const refused = await ingest(db, [
-    ev(18, { kind: "stage", at: t0 + 64_000, stage: "pr", summary: "late", jobKey, branch: `factory/${jobKey}` }),
+    ev(18, { kind: "stage", at: t0 + 64_000, stage: "verifying", summary: "late", jobKey, branch: `factory/${jobKey}` }),
     { ...ev(19, { kind: "stage", at: t0 + 65_000, stage: "queued", summary: "resumed", jobKey }), eventId: `resume:${run}:c-1` },
     { ...ev(23, { kind: "stage", at: t0 + 66_000, stage: "implementing", summary: "conflict", jobKey }), eventId: `conflict:${run}:h1` },
   ]);
@@ -125,13 +125,13 @@ try {
   assert.deepEqual(
     refused.refused,
     [
-      { eventId: `${run}-18`, reason: "failed -> pr (report) is not in STAGE_TRANSITIONS" },
+      { eventId: `${run}-18`, reason: "failed -> verifying (report) is not in STAGE_TRANSITIONS" },
       { eventId: `resume:${run}:c-1`, reason: "failed -> queued (resume) is not in STAGE_TRANSITIONS" },
       { eventId: `conflict:${run}:h1`, reason: "failed -> implementing (conflict) is not in STAGE_TRANSITIONS" },
     ],
     "the ingest response lists each refused event with its reason",
   );
-  assert.equal((await eventRow(18)).refusal, "failed -> pr (report) is not in STAGE_TRANSITIONS", "the stored event is marked refused");
+  assert.equal((await eventRow(18)).refusal, "failed -> verifying (report) is not in STAGE_TRANSITIONS", "the stored event is marked refused");
   assert.equal((await eventRow(`resume:${run}:c-1`)).refusal, "failed -> queued (resume) is not in STAGE_TRANSITIONS");
   await ingest(db, [
     { ...ev(24, { kind: "stage", at: t0 + 67_000, stage: "merged", summary: "Merged", prUrl: "https://github.com/x/y/pull/2", jobKey }), eventId: `merged:https://github.com/x/y/pull/2:${run}` },
