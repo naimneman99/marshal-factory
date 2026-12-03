@@ -20,6 +20,34 @@ const issueSchema = z.object({
 });
 export type LinearIssue = z.infer<typeof issueSchema>;
 
+const backlogIssueSchema = z.object({
+  id: z.string(),
+  identifier: z.string(),
+  title: z.string(),
+  url: z.string(),
+  state: z.object({ name: z.string(), type: z.string() }),
+  labels: z.object({ nodes: z.array(z.object({ name: z.string(), parent: z.object({ name: z.string() }).nullish() })) }),
+  assignee: userSchema.nullish(),
+  /** The relations that name this issue as the related one: in a `blocks` relation, `issue` blocks this one. */
+  inverseRelations: z.object({
+    nodes: z.array(
+      z.object({
+        type: z.string(),
+        issue: z.object({
+          id: z.string(),
+          identifier: z.string(),
+          title: z.string(),
+          url: z.string(),
+          state: z.object({ name: z.string(), type: z.string() }),
+          assignee: userSchema.nullish(),
+          labels: z.object({ nodes: z.array(z.object({ name: z.string() })) }),
+        }),
+      }),
+    ),
+  }),
+});
+export type LinearBacklogIssue = z.infer<typeof backlogIssueSchema>;
+
 const commentSchema = z.object({ id: z.string(), body: z.string(), createdAt: z.string() });
 export type LinearComment = z.infer<typeof commentSchema>;
 
@@ -128,6 +156,53 @@ export function linearClient(apiKey: string, { fetch: fetchImpl = realFetch, sle
         z.object({ issues: z.object({ nodes: z.array(issueSchema) }) }),
       );
       return data.issues.nodes.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+
+    /** The team's issues that have not started (backlog, triage, unstarted), with their blockers, every page of them. */
+    async backlogIssues(teamKey: string) {
+      const page = z.object({
+        issues: z.object({ pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }), nodes: z.array(backlogIssueSchema) }),
+      });
+      const issues: LinearBacklogIssue[] = [];
+      let after: string | null = null;
+      do {
+        const data: z.infer<typeof page> = await gql(
+          `query($team: String!, $after: String) {
+            issues(first: 100, after: $after, filter: {
+              team: { key: { eq: $team } },
+              state: { type: { in: ["backlog", "unstarted", "triage"] } }
+            }) {
+              pageInfo { hasNextPage endCursor }
+              nodes {
+                id identifier title url state { name type } labels { nodes { name parent { name } } } assignee { id name email }
+                inverseRelations(first: 50) {
+                  nodes { type issue { id identifier title url state { name type } assignee { id name email } labels { nodes { name } } } }
+                }
+              }
+            }
+          }`,
+          { team: teamKey, after },
+          page,
+        );
+        issues.push(...data.issues.nodes);
+        after = data.issues.pageInfo.hasNextPage ? data.issues.pageInfo.endCursor : null;
+      } while (after);
+      return issues;
+    },
+
+    /** The issue's state type and its own team's workflow states, which may not be the factory team's. */
+    async issueStates(issueId: string) {
+      const data = await gql(
+        `query($id: String!) { issue(id: $id) { state { type } team { states { nodes { id name type position } } } } }`,
+        { id: issueId },
+        z.object({
+          issue: z.object({
+            state: z.object({ type: z.string() }),
+            team: z.object({ states: z.object({ nodes: z.array(stateSchema.extend({ position: z.number() })) }) }),
+          }),
+        }),
+      );
+      return { type: data.issue.state.type, states: data.issue.team.states.nodes };
     },
 
     /** The user the API key belongs to. */
