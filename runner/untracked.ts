@@ -9,7 +9,7 @@ import { hosts, isHibernated } from "../lib/host";
 import { parseJobs } from "../lib/sources";
 import type { Job } from "../lib/sources/types";
 import { causeOf, runnerEventId } from "../lib/stages";
-import { parseUsageLimit } from "../lib/usage-limit";
+import { freshUsageLimit, resumedNotice } from "../lib/usage-limit";
 import { bindingOf } from "./binding";
 import { thisMachine } from "./heartbeat";
 import { config, harnessDrivers, IN_FLIGHT, jobTracked, postEvent, postMerged, threads, watchdogFail } from "./ops";
@@ -71,7 +71,7 @@ async function inferJob(job: Job, now: number): Promise<string | undefined> {
   if (!quiet) return undefined;
   const thread = await threads.read(job.t3_thread_id, hosts.forJob(job));
   // A gone thread is the watchdog's to fail, and a usage-limit notice the watchdog's to wait out, later this tick.
-  if (thread.state !== "stopped" || parseUsageLimit(thread.lastMessage, new Date(now))) return undefined;
+  if (thread.state !== "stopped" || freshUsageLimit(thread.lastMessage, new Date(now), resumedNotice(job))) return undefined;
   const settled = settledAs(thread.status);
   switch (settled) {
     case "failed":

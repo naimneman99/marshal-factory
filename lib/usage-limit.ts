@@ -117,3 +117,15 @@ export function usageWaitSummary(resetsAt: Date, now: Date, timeZone = Intl.Date
   const clock = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...(day(resetsAt) !== day(now) && { day: "numeric", month: "short" }) }).format(resetsAt);
   return `Hit the usage limit; resumes after ${clock} (${timeZone}).`;
 }
+
+/**
+ * The notice the job already waited out and resumed from. A resumed thread that stops again
+ * without a new message still ends on it, and it must not read as a new wait.
+ */
+export const resumedNotice = (job: { usage_limit: UsageLimitRecord | null }) => (job.usage_limit?.resumedAt ? job.usage_limit.notice : null);
+
+/** The thread's usage-limit notice, unless it is the one the job already resumed from. */
+export function freshUsageLimit(message: string | null, now: Date, resumed: string | null) {
+  const limit = parseUsageLimit(message, now);
+  return limit && limit.notice !== resumed ? limit : null;
+}

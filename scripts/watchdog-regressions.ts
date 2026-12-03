@@ -13,6 +13,7 @@ const base: WatchInput = {
   nudgedStage: null,
   thread: "running",
   lastMessage: null,
+  resumedNotice: null,
   tracked: true,
   now,
 };
@@ -61,6 +62,16 @@ assert.deepEqual(
   watch({ ...limited, lastEventAt: ago(3), lastMessage: "Done; no limit here." }, limits),
   { kind: "nudge", idleMinutes: 3 },
   "any other last message is the usual stuck check",
+);
+assert.deepEqual(
+  watch({ ...limited, lastEventAt: ago(3), resumedNotice: notice }, limits),
+  { kind: "nudge", idleMinutes: 3 },
+  "the notice the run already resumed from is not a new wait, so a thread that stopped again without a word is stuck as usual",
+);
+assert.deepEqual(
+  watch({ ...limited, resumedNotice: "You've hit your session limit · resets 8:30am (UTC)" }, limits),
+  waits,
+  "a new notice after an earlier resume waits again",
 );
 
 console.log("watchdog regressions passed");

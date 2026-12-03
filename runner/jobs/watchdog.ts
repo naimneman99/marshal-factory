@@ -7,7 +7,7 @@ import { hosts, isHibernated } from "../../lib/host";
 import { factoryPlaybook, jobExecution } from "../../lib/playbook";
 import { runnerEventId } from "../../lib/stages";
 import { readHarnesses } from "../../lib/t3-state";
-import { usageWaitSummary, type UsageLimitNotice, type UsageLimitRecord } from "../../lib/usage-limit";
+import { resumedNotice, usageWaitSummary, type UsageLimitNotice, type UsageLimitRecord } from "../../lib/usage-limit";
 import { nudgeMessage, watch } from "../../lib/watchdog";
 import { config } from "../config";
 import { postEvent } from "../ingest-client";
@@ -42,6 +42,7 @@ export async function watchdog() {
         nudgedStage: job.nudged_stage,
         thread: thread.state,
         lastMessage: thread.lastMessage,
+        resumedNotice: resumedNotice(job),
         tracked: jobTracked(job, drivers),
         now,
       },

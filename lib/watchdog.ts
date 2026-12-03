@@ -1,6 +1,6 @@
 import type { FactoryLimits } from "./config";
 import type { Stage } from "./events";
-import { parseUsageLimit } from "./usage-limit";
+import { freshUsageLimit } from "./usage-limit";
 
 export type ThreadState = "running" | "stopped" | "gone";
 
@@ -12,6 +12,8 @@ export type WatchInput = {
   thread: ThreadState;
   /** The thread's last assistant message; a usage-limit notice there means the run waits for the reset. */
   lastMessage: string | null;
+  /** The notice the job already resumed from (resumedNotice); seeing it again is not a new wait. */
+  resumedNotice: string | null;
   /** False for a harness that reports no stages, so quiet says nothing about whether it is stuck. */
   tracked: boolean;
   now: Date;
@@ -40,7 +42,7 @@ export function watch(input: WatchInput, limits: FactoryLimits): WatchAction {
   if (input.thread === "gone") {
     return { kind: "fail", reason: `its T3 thread is gone (stage ${input.stage})` };
   }
-  const limit = input.thread === "stopped" ? parseUsageLimit(input.lastMessage, input.now) : null;
+  const limit = input.thread === "stopped" ? freshUsageLimit(input.lastMessage, input.now, input.resumedNotice) : null;
   if (limit) return { kind: "usage_wait", ...limit };
   if (!input.tracked) return input.nudgedAt ? { kind: "reset" } : { kind: "ok" };
   const stuck =
