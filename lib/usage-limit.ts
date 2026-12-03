@@ -17,3 +17,9 @@ export type UsageLimitRecord = {
   /** When the runner sent the thread on after the reset; set before the send, so a re-tick never sends twice. */
   resumedAt?: string;
 };
+
+/** The job's usage-limit wait while it is the reason the job waits; null once a later stage replaced it. */
+export function activeUsageLimit(job: { stage: Stage; stage_event_id: string | null; usage_limit: UsageLimitRecord | null }): UsageLimitRecord | null {
+  const limit = job.usage_limit;
+  return job.stage === "waiting" && limit && limit.eventId === job.stage_event_id ? limit : null;
+}
