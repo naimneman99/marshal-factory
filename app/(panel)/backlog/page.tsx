@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { Backlog } from "@/components/panel/backlog";
 import { PageSkeleton, RowsSkeleton } from "@/components/panel/skeletons";
@@ -8,6 +9,7 @@ import { REPO_FILTER_COOKIE, repoFilter } from "@/lib/repo-filter";
 import { readRegistry } from "@/lib/repositories";
 
 async function Panel({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await connection();
   const [{ repo }, backlog, jar] = await Promise.all([searchParams, load(backlogQuery()), cookies()]);
   // After the load, which checks the owner.
   const registry = await readRegistry(db);
