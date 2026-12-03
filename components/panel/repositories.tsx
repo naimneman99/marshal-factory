@@ -172,6 +172,7 @@ function Detail({
   const [execution, setExecution] = useState<Execution | typeof SETTINGS_DEFAULT>(row.execution ?? SETTINGS_DEFAULT);
   const [autonomy, setAutonomy] = useState<Autonomy>(row.autonomy);
   const [requireBugbot, setRequireBugbot] = useState(row.require_bugbot);
+  const [queueWhenUnblocked, setQueueWhenUnblocked] = useState(row.queue_when_unblocked);
   const [failure, setFailure] = useState<string | null>(null);
   const [savedNow, setSavedNow] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -210,6 +211,7 @@ function Detail({
         execution: execution === SETTINGS_DEFAULT ? null : execution,
         autonomy,
         requireBugbot,
+        queueWhenUnblocked,
       }),
     );
   };
@@ -342,6 +344,15 @@ function Detail({
             </FieldLabel>
             <FieldDescription>
               A pull request waits for Bugbot&apos;s review and doesn&apos;t merge on its own with an unresolved medium or high finding. Turn it off for a repo without Bugbot, so the factory neither waits for its review nor reads its findings.
+            </FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel>
+              <Switch checked={queueWhenUnblocked} onCheckedChange={setQueueWhenUnblocked} />
+              Queue when unblocked
+            </FieldLabel>
+            <FieldDescription>
+              Once every issue blocking a backlog issue of this repo is done, the factory queues it by itself, as Queue in the inbox would. Off, it waits in the inbox as Ready to start.
             </FieldDescription>
           </Field>
           {failure && (

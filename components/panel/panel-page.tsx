@@ -6,6 +6,7 @@ import { PanelPageSkeleton } from "@/components/panel/skeletons";
 import { db } from "@/db/client";
 import {
   agentsOverviewQuery,
+  backlogQuery,
   jobAuditQuery,
   jobEvidenceQuery,
   jobsQuery,
@@ -40,13 +41,23 @@ async function loadDetail(sessionId: string): Promise<DetailProps> {
   return { sessionId, agents, events, stages, stagesPath, audit: auditFeed, evidence: evidenceFeed };
 }
 
+/** The inbox item open on the right: a job by `?job=<key>`, else a backlog issue by `?issue=<key>`. */
+function inboxItem(job: unknown, issue: unknown) {
+  const key = (value: unknown) => (typeof value === "string" ? parseJobKey(value) : undefined);
+  const jobKey = key(job);
+  if (jobKey) return `job:${jobKey}`;
+  const issueKey = key(issue);
+  return issueKey ? `issue:${issueKey}` : undefined;
+}
+
 async function Panel({ view, searchParams }: { view: PanelView; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { run, job, view: rawView, repo, archived } = await searchParams;
+  const { run, job, issue, view: rawView, repo, archived } = await searchParams;
   const sessionId = parseSessionId(typeof run === "string" ? run : undefined);
   // Not awaited: the page streams while the run's own feeds load, and the side panel waits for them on its own.
   const detail = sessionId ? { sessionId, data: loadDetail(sessionId) } : undefined;
-  const [jobs, runs, agents, machines, jar] = await Promise.all([
+  const [jobs, backlog, runs, agents, machines, jar] = await Promise.all([
     load(jobsQuery()),
+    load(backlogQuery()),
     load(runsQuery()),
     load(agentsOverviewQuery()),
     load(machinesQuery()),
@@ -63,11 +74,12 @@ async function Panel({ view, searchParams }: { view: PanelView; searchParams: Pr
       archived={view === "jobs" && archived === "1"}
       registry={registry.map((r) => ({ repo: r.repo, display_name: r.display_name, enabled: r.enabled, is_default: r.is_default }))}
       jobs={jobs}
+      backlog={backlog}
       runs={runs}
       agents={agents}
       machines={machines}
       detail={detail}
-      inboxKey={typeof job === "string" ? parseJobKey(job) : undefined}
+      inboxItem={inboxItem(job, issue)}
     />
   );
 }
