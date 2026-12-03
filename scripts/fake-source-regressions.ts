@@ -19,7 +19,7 @@ const { announceFallbacks, planLaunch } = await import("../runner/overrides");
 
 // A second source that exists only here. It goes through claim, launch, stage reports on its
 // branch, a pull request, the merge and every write-back without a line of runner code knowing
-// it, and the Linear adapter is never reached: the runner has no Linear assumptions left.
+// it, and the shipped adapters are never reached: the runner has no Linear or GitHub assumptions left.
 
 const SOURCE = "test-source";
 const REPO = "ski043/factory-demo";
@@ -65,17 +65,20 @@ registerSource(
   },
 );
 
-// Every Linear call but an empty ready list fails the script.
-const linearReached: string[] = [];
-SOURCES.linear = new Proxy({ source: "linear", ready: async () => [] } as unknown as typeof SOURCES.linear, {
-  get: (target, prop) =>
-    prop in target
-      ? Reflect.get(target, prop)
-      : () => {
-          linearReached.push(String(prop));
-          throw new Error(`the Linear adapter's ${String(prop)} was reached`);
-        },
-});
+// Every call to a shipped adapter but an empty ready list fails the script.
+const shippedReached: string[] = [];
+const unreachable = <S extends "linear" | "github">(source: S) =>
+  new Proxy({ source, ready: async () => [] } as unknown as (typeof SOURCES)[S], {
+    get: (target, prop) =>
+      prop in target
+        ? Reflect.get(target, prop)
+        : () => {
+            shippedReached.push(`${source}.${String(prop)}`);
+            throw new Error(`the ${source} adapter's ${String(prop)} was reached`);
+          },
+  });
+SOURCES.linear = unreachable("linear");
+SOURCES.github = unreachable("github");
 
 ops.ingestClient.post = async (event) => ingest(db, [eventSchema.parse(event)]);
 const realPullRequest = github.pullRequest;
@@ -87,7 +90,7 @@ const report = (n: number, stage: string, extra: Record<string, unknown> = {}) =
   eventSchema.parse({ eventId: `${sessionId}-${n}`, sessionId, at: at + n, kind: "stage", stage, summary: `${stage} it`, jobKey: parseBranch(branch)?.key, branch, ...extra });
 
 try {
-  assert.ok(isJobSource(SOURCE) && allSources().some((s) => s.source === SOURCE), "the fake source is registered beside Linear");
+  assert.ok(isJobSource(SOURCE) && allSources().some((s) => s.source === SOURCE), "the fake source is registered beside the shipped ones");
   assert.deepEqual(parseJobId(id), { id, source: SOURCE, externalId });
   assert.deepEqual(parseBranch(branch), { key, attempt: 1 }, "its key is a job key and its branch parses back");
 
@@ -149,7 +152,7 @@ try {
     ["stopWanted", [key]],
     ["writeBack", key, "merged"],
   ]);
-  assert.deepEqual(linearReached, [], "nothing reached the Linear adapter");
+  assert.deepEqual(shippedReached, [], "nothing reached the Linear or GitHub adapter");
   console.log("fake source regressions passed");
 } catch (error) {
   console.error(error);

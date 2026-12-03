@@ -102,6 +102,13 @@ export interface SourceAdapter<S extends JobSource> {
   uploadImage?(image: ImageFile): Promise<string>;
   /** The person whose credentials this runner reaches the source with; the runner records their source id (runner/person.ts). */
   viewer?(): Promise<SourcePerson>;
+  /** The line a pull request body carries so that merging it closes the item, such as `Closes #42`. */
+  closingReference?(job: Job<S>): string;
+  /**
+   * What a delivery to the GitHub App's webhook means for this source. The ingest Function serves
+   * /webhooks/github for the App and asks every source; `env` is the Function's, as for SourceWebhook.
+   */
+  appIntent?(event: string, body: unknown, env: Readonly<Record<string, string | undefined>>): IntentDraft | null;
 }
 
 export type LabelGroupSpec = { group: string; children: readonly string[] };
@@ -114,6 +121,8 @@ export type FileDraft = {
   labels?: { group: string; name: string }[];
   /** Plain labels by name, outside any group, such as `review`; created on the team when missing. */
   tags?: string[];
+  /** The repository the job is for, as the panel picked it or its default; a source whose items live in a repository files it there. */
+  repo?: string;
 };
 export type ImageFile = { filename: string; contentType: string; bytes: Uint8Array<ArrayBuffer> };
 export type FiledJob = { key: string; url: string };

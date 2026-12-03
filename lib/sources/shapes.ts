@@ -17,7 +17,20 @@ const linear = {
   }),
 };
 
-const SHIPPED = { linear } satisfies Record<string, SourceShape>;
+const github = {
+  label: "GitHub",
+  /** issueId is GitHub's global issue id, which webhook deliveries carry; number is the issue's number in repo. */
+  writeback: z.object({ kind: z.literal("github"), repo: z.string().min(1), number: z.number().int().positive(), issueId: z.number().int().positive() }),
+  sourceState: z.object({
+    repo: z.string(),
+    state: z.string().nullable(),
+    labels: z.array(z.string()),
+    /** The stage the factory's last stage:* label names; null until the claim is announced. */
+    stage: z.string().nullable().default(null),
+  }),
+};
+
+const SHIPPED = { linear, github } satisfies Record<string, SourceShape>;
 
 /** The sources the factory ships. Regressions register a fake one beside them (registerSource in ./index). */
 export type JobSource = keyof typeof SHIPPED;
