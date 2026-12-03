@@ -1,3 +1,4 @@
+import { refreshBacklog } from "./backlog";
 import { rebuildBaseImage } from "./base-image";
 import { expirePairings } from "./intents/jobs";
 import { launchQueued } from "./launch";
@@ -23,6 +24,8 @@ export const LAUNCH_STEPS = ["launched", "announced"];
 export const builtinSteps = [
   defineStep({ name: "outbox", run: () => flushLocalOutbox() }),
   defineStep({ name: "version", run: (ctx) => ctx.version.check() }),
+  // Every tick, so an issue whose last blocker closed is in the inbox as Ready within one tick.
+  defineStep({ name: "backlog", after: ["outbox"], run: () => refreshBacklog() }),
   defineStep({
     name: "claimed",
     // After the version check, so a migration applied since the last tick holds this tick's claims.

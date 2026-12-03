@@ -71,6 +71,7 @@ const runner = loadPlugins(plugins, (await createContext(() => {})) as RunnerCon
 assert.deepEqual(runner.tick.order, [
   "outbox",
   "version",
+  "backlog",
   "claimed",
   "resumed",
   "stopsReconciled",
