@@ -335,6 +335,24 @@ assert.equal(issueKey(`acme/${"x".repeat(70)}`, null, 1), `GH-${"x".repeat(70)}-
   await assert.rejects(at("pr", "e-6"), SourceGoneError, "a deleted issue gives up the write-back");
 }
 
+// A wait for the usage limit writes nothing back, and a late PR on a failed issue makes it the factory's again.
+{
+  const { gh, jobs, adapter } = harness();
+  const issue = gh.add({ repo: A, number: 43, labels: ["bug", "stage:implementing"] });
+  const limit = { resetsAt: new Date().toISOString(), stage: "implementing", eventId: "u-1", notice: "limit" };
+  const before = gh.requests.length;
+  const limited = jobOf(issue, { stage: "waiting", stage_event_id: "u-1", question: "limit", usage_limit: limit });
+  assert.equal(await adapter.writeBack(limited, { stage: "waiting", eventId: "u-1" }), false, "a wait for the usage limit asks nobody");
+  assert.equal(gh.requests.length, before, "and sends nothing to GitHub");
+
+  issue.labels.splice(0, issue.labels.length, "bug", "factory-failed");
+  const adopted = jobOf(issue, { stage: "pr", stage_event_id: "a-1", pr_url: `https://github.com/${A}/pull/12` });
+  assert.equal(await adapter.writeBack(adopted, { stage: "pr", eventId: "a-1" }), true);
+  assert.deepEqual([...issue.labels].sort(), ["bug", "factory", "stage:pr"], "an adopted PR restores the factory label and drops the failure mark");
+  jobs.rows.push({ externalId: adopted.external_id, key: adopted.key, writeback: adopted.writeback, stage: adopted.stage });
+  assert.deepEqual(await adapter.stopWanted([adopted]), [], "so the stop check leaves the adopted job alone");
+}
+
 // Replies: people's comments after the question, and the panel's answers posted as the App.
 {
   const comment = (id: number, body: string, bot = false) => ({ id: String(id), body, createdAt: `2026-12-01T00:00:${String(id).padStart(2, "0")}Z`, bot });

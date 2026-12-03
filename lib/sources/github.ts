@@ -387,6 +387,8 @@ export function createGithubAdapter(load: () => GithubDeps | Promise<GithubDeps>
     },
 
     async writeBack(job: Job, { stage, eventId }: { stage: Stage; eventId: string }) {
+      // A wait for the harness's usage limit asks nobody anything; the runner resumes it.
+      if (stage === "waiting" && job.usage_limit?.eventId === eventId) return false;
       const d = await deps();
       try {
         const issue = await issueOrGone(d, job.writeback);
@@ -395,7 +397,12 @@ export function createGithubAdapter(load: () => GithubDeps | Promise<GithubDeps>
           await editLabels(d, job.writeback, issue.labels, { add: [FAILED_LABEL], drop: (name) => isStageLabel(name) || same(name, d.label) });
         } else {
           const label = stageLabel(stage);
-          await editLabels(d, job.writeback, issue.labels, { add: [label], drop: (name) => isStageLabel(name) && !same(name, label) });
+          // A failed job that a late PR brought back is the factory's again, or the stop check would end it; a no-op for any other PR.
+          const back = stage === "pr";
+          await editLabels(d, job.writeback, issue.labels, {
+            add: back ? [label, d.label] : [label],
+            drop: (name) => (isStageLabel(name) && !same(name, label)) || (back && same(name, FAILED_LABEL)),
+          });
         }
         await postComment(d, job.writeback, stageKey(eventId), stageComment(job, stage, d.label));
         if (stage === "merged" && issue.state === "open") await setState(d, job.writeback, { state: "closed", state_reason: "completed" });
