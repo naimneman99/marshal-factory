@@ -4,16 +4,17 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import type * as schema from "../../db/schema";
 import { jobs } from "../../db/schema";
+import type { Blocker } from "../backlog";
 import { loadConfig, type FactoryLimits } from "../config";
 import type { Stage } from "../events";
 import { attemptBranch } from "../factory";
-import { commentId, LinearError, linearClient, type LinearClient, type LinearOptions } from "../linear";
+import { commentId, LinearError, linearClient, type LinearBacklogIssue, type LinearClient, type LinearOptions } from "../linear";
 import { forbidInTest } from "../test-mode";
 import { OVERRIDE_GROUPS, type SourceOverrides } from "../ticket-overrides";
 import { hmacHex, sameHex, type IntentDraft, type Verdict } from "../webhooks";
 import { ATTACHMENTS_DIR, localizeImages } from "./images";
 import { jobId, type SourceStateDraftOf } from "./shapes";
-import type { Job as AnyJob, FileDraft, FiledJob, ImageFile, LabelGroupSpec, Reply, ResumePlan, SourceAdapter, SourcePerson, SourceWebhook } from "./types";
+import type { Job as AnyJob, BacklogDraft, FileDraft, FiledJob, ImageFile, LabelGroupSpec, Reply, ResumePlan, SourceAdapter, SourcePerson, SourceWebhook } from "./types";
 import { SourceGoneError } from "./types";
 
 type Job = AnyJob<"linear">;
@@ -163,6 +164,42 @@ export function linearOverrides(state: SourceStateDraftOf<"linear">): SourceOver
 
 const linearPerson = (user: { id: string; name: string; email?: string | null }): SourcePerson => ({ linearUserId: user.id, email: user.email ?? null, name: user.name });
 
+const hasLabel = (labels: { nodes: readonly { name: string }[] }, label: string) => labels.nodes.some((l) => same(l.name, label));
+
+/**
+ * A backlog draft from Linear: blockers come from the issue's inverse `blocks` relations. An
+ * unstarted issue with the factory label is the intake's, queued already, so it is not backlog.
+ */
+export function linearBacklog(nodes: readonly LinearBacklogIssue[], label: string): BacklogDraft<"linear">[] {
+  return nodes
+    .filter((n) => !(n.state.type === "unstarted" && hasLabel(n.labels, label)))
+    .map((n) => ({
+      externalId: n.id,
+      key: n.identifier,
+      title: n.title,
+      url: n.url,
+      state: n.state.name,
+      sourceState: {
+        state: n.state.name,
+        labels: n.labels.nodes.map((l) => l.name),
+        labelGroups: n.labels.nodes.flatMap((l) => (l.parent ? [{ name: l.name, group: l.parent.name }] : [])),
+      },
+      assignee: n.assignee ? linearPerson(n.assignee) : null,
+      blockers: n.inverseRelations.nodes
+        .filter((r) => r.type === "blocks")
+        .map(({ issue }): Blocker => ({
+          externalId: issue.id,
+          key: issue.identifier,
+          title: issue.title,
+          url: issue.url,
+          state: issue.state.name,
+          done: CLOSED_STATE_TYPES.has(issue.state.type),
+          assignee: issue.assignee ? linearPerson(issue.assignee) : null,
+          factory: hasLabel(issue.labels, label),
+        })),
+    }));
+}
+
 export type LinearDeps = {
   client: LinearClient;
   db: NodePgDatabase<typeof schema>;
@@ -194,6 +231,8 @@ const FAILED_LABEL = "factory-failed";
 const writeBackTable = (factoryLabel: string): Partial<Record<Stage, WriteBack>> => ({
   pr: {
     state: "In Review",
+    // A failed job that a late PR brought back is labeled as the factory's again; a no-op for any other PR.
+    labels: { add: [factoryLabel], remove: [FAILED_LABEL] },
     comment: (i) =>
       [
         `Instelit has a pull request ready for review: ${i.pr_url}`,
@@ -245,6 +284,15 @@ export function createLinearAdapter(load: () => LinearDeps | Promise<LinearDeps>
   const deps = async () => (loaded ??= await load());
   let team: Team | undefined;
   const teamOf = async ({ client, limits }: LinearDeps) => (team ??= await client.team(limits.teamKey));
+
+  /** Todo with the factory label, which is what the intake claims. */
+  async function queue(issueId: string) {
+    const d = await deps();
+    await d.client.update(issueId, {
+      stateId: stateId(await teamOf(d), d.limits.teamKey, "Todo"),
+      ...(await labelChangesAgainstIssue(d, issueId, { add: [d.limits.label] })),
+    });
+  }
 
   async function labelChangesAgainstIssue(d: LinearDeps, issueId: string, labels: WriteBack["labels"]) {
     if (!labels) return {};
@@ -309,6 +357,8 @@ export function createLinearAdapter(load: () => LinearDeps | Promise<LinearDeps>
         const d = await deps();
         const action = writeBackTable(d.limits.label)[transition.stage];
         if (!action) return false;
+        // A wait for the harness's usage limit asks nobody anything; the runner resumes it.
+        if (transition.stage === "waiting" && job.usage_limit?.eventId === transition.eventId) return false;
         if (action.state || action.labels) {
           const team = await teamOf(d);
           await d.client.update(job.writeback.issueId, {
@@ -366,12 +416,23 @@ export function createLinearAdapter(load: () => LinearDeps | Promise<LinearDeps>
       await d.client.setState(job.writeback.issueId, stateId(await teamOf(d), d.limits.teamKey, "Todo"));
     },
 
-    async requeue(job) {
-      const d = await deps();
-      await d.client.update(job.writeback.issueId, {
-        stateId: stateId(await teamOf(d), d.limits.teamKey, "Todo"),
-        ...(await labelChangesAgainstIssue(d, job.writeback.issueId, { add: [d.limits.label] })),
-      });
+    requeue: (job) => queue(job.writeback.issueId),
+
+    queue,
+
+    async backlog() {
+      const { client, limits } = await deps();
+      return linearBacklog(await client.backlogIssues(limits.teamKey), limits.label);
+    },
+
+    async complete(issueId) {
+      const { client } = await deps();
+      const { type, states } = await client.issueStates(issueId);
+      if (CLOSED_STATE_TYPES.has(type)) return;
+      const completed = states.filter((s) => s.type === "completed").sort((a, b) => a.position - b.position);
+      const done = completed.find((s) => s.name === "Done") ?? completed[0];
+      if (!done) throw new Error(`the Linear team of issue ${issueId} has no completed state`);
+      await client.update(issueId, { stateId: done.id });
     },
 
     async acknowledgeReplies(job, replyIds) {

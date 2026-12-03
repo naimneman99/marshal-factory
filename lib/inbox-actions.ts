@@ -2,8 +2,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import * as schema from "@/db/schema";
-import { auditLog, intents, jobs, type AuditRow, type IntentKind, type JobRow } from "@/db/schema";
+import { auditLog, backlogIssues, intents, jobs, type AuditRow, type IntentKind, type JobRow } from "@/db/schema";
 import { isOwner, type SessionUser } from "@/lib/auth/owner";
+import { backlogKind, inInbox, ownerTasks, type CompleteDetail, type QueueDetail } from "@/lib/backlog";
 import { knownIntentKind } from "@/lib/intent-kinds";
 import type { RepoName } from "@/lib/github/app";
 import type { Mergeable, PullsClient } from "@/lib/github/pulls";
@@ -55,6 +56,8 @@ const NOT_OFFERED: Record<InboxAction, string> = {
   dismiss: "Only a failed job or a stop that couldn't be confirmed can be dismissed.",
   retry_stop: "The stop is no longer waiting on you.",
   retry: "Only a failed job can be retried.",
+  queue: "The issue is no longer ready to start.",
+  mark_done: "The issue no longer waits only on your tasks.",
 };
 
 async function ownerJob(deps: InboxDeps, jobId: JobId, action: InboxAction) {
@@ -96,6 +99,42 @@ async function record(deps: InboxDeps, job: JobRow, kind: IntentKind, requestId:
 }
 
 const badRequest = (requestId: string) => !requestIdSchema.safeParse(requestId).success;
+
+/** The backlog issue the owner acts on, while its kind still offers the action. */
+async function ownerIssue(deps: InboxDeps, issueId: string, action: "queue" | "mark_done") {
+  const user = await deps.user();
+  if (!isOwner(user)) return { ok: false, message: OWNER_ONLY } as const;
+  const [issue] = await deps.db.select().from(backlogIssues).where(eq(backlogIssues.id, issueId));
+  if (!issue) return { ok: false, message: "The issue is no longer in the backlog." } as const;
+  const kind = backlogKind(issue.blockers);
+  if (!inInbox(kind) || !allows(kind, action)) return { ok: false, message: NOT_OFFERED[action] } as const;
+  return { ok: true, actor: user!.email, issue } as const;
+}
+
+/** Records an intent about a backlog issue for any runner; the issue has no job, so no audit row. */
+async function recordIssueIntent(deps: InboxDeps, kind: "queue_issue" | "complete_blocker", requestId: string, detail: QueueDetail | CompleteDetail): Promise<InboxOutcome> {
+  const id = `panel:${kind}:${requestId}`;
+  const now = (deps.now ?? (() => new Date()))();
+  await deps.db.insert(intents).values({ id, kind: knownIntentKind(kind), detail: JSON.stringify(detail), created_at: now }).onConflictDoNothing();
+  return { ok: true, intentId: id };
+}
+
+/** Asks a runner to queue a backlog issue whose blockers are all done, as adding the factory label would. */
+export async function queueIssue(deps: InboxDeps, issueId: string, requestId: string): Promise<InboxOutcome> {
+  if (badRequest(requestId)) return { ok: false, message: "The request is not valid." };
+  const found = await ownerIssue(deps, issueId, "queue");
+  if (!found.ok) return found;
+  return recordIssueIntent(deps, "queue_issue", requestId, { actor: found.actor, issueId });
+}
+
+/** Asks a runner to close one of the owner tasks blocking a backlog issue as done. */
+export async function markBlockerDone(deps: InboxDeps, issueId: string, blockerId: string, requestId: string): Promise<InboxOutcome> {
+  if (badRequest(requestId)) return { ok: false, message: "The request is not valid." };
+  const found = await ownerIssue(deps, issueId, "mark_done");
+  if (!found.ok) return found;
+  if (!ownerTasks(found.issue.blockers).some((b) => b.externalId === blockerId)) return { ok: false, message: "That task no longer blocks the issue." };
+  return recordIssueIntent(deps, "complete_blocker", requestId, { actor: found.actor, issueId, blockerId });
+}
 
 /** Asks the runner to merge the PR at the head the owner reviewed; null merges whatever head it has. */
 export async function approveMerge(deps: InboxDeps, jobId: JobId, requestId: string, headSha: string | null): Promise<InboxOutcome> {
@@ -275,7 +314,7 @@ export async function dismissJob(deps: InboxDeps, jobId: JobId): Promise<InboxOu
 
 export type IntentOutcome = { status: "pending" } | { status: "done"; message: string } | { status: "failed"; message: string };
 
-const INBOX_INTENTS = ["approve_merge", "request_changes", "close_job", "answer", "retry_stop", "retry_job"] as const satisfies readonly IntentKind[];
+const INBOX_INTENTS = ["approve_merge", "request_changes", "close_job", "answer", "retry_stop", "retry_job", "queue_issue", "complete_blocker"] as const satisfies readonly IntentKind[];
 
 const resultSchema = z.object({
   error: z.string().optional(),
@@ -284,6 +323,8 @@ const resultSchema = z.object({
   close: z.union([z.object({ closed: z.string(), pr: z.string() }), z.object({ refused: z.string() })]).optional(),
   retry: z.union([z.object({ retried: z.string() }), z.object({ refused: z.string() })]).optional(),
   attempt: z.union([z.object({ started: z.number() }), z.object({ refused: z.string() })]).optional(),
+  queue: z.union([z.object({ queued: z.string(), claimed: z.boolean() }), z.object({ refused: z.string() })]).optional(),
+  complete: z.union([z.object({ completed: z.string(), issue: z.string(), ready: z.boolean() }), z.object({ refused: z.string() })]).optional(),
 });
 
 /** What the runner made of an intent: the result it stored, said for the owner. */
@@ -320,6 +361,18 @@ export function describeOutcome(kind: (typeof INBOX_INTENTS)[number], raw: strin
       const a = result.attempt;
       if (!a) break;
       return "started" in a ? { status: "done", message: `Attempt ${a.started} is queued.` } : { status: "failed", message: a.refused };
+    }
+    case "queue_issue": {
+      const q = result.queue;
+      if (!q) break;
+      if ("refused" in q) return { status: "failed", message: q.refused };
+      return { status: "done", message: q.claimed ? `Queued ${q.queued}. The factory picked it up.` : `Queued ${q.queued}. The factory picks it up when a runner has room.` };
+    }
+    case "complete_blocker": {
+      const c = result.complete;
+      if (!c) break;
+      if ("refused" in c) return { status: "failed", message: c.refused };
+      return { status: "done", message: `Marked ${c.completed} done.${c.ready ? ` ${c.issue} is ready to start.` : ""}` };
     }
     default: {
       const never: never = kind;

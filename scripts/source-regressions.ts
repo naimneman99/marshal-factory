@@ -69,10 +69,16 @@ const EXPECTED = {
         "FAC"
       ],
       [
+        "labelsOf",
+        "src-pr"
+      ],
+      [
         "update",
         "src-pr",
         {
-          "stateId": "S:In Review"
+          "stateId": "S:In Review",
+          "addedLabelIds": [],
+          "removedLabelIds": []
         }
       ],
       [

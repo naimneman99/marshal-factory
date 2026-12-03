@@ -1,13 +1,15 @@
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { db } from "../../db/client";
 import { jobs } from "../../db/schema";
 import { claimConflict, conflictMessage, unclaimedRunsWithPr } from "../../lib/conflicts";
+import { attemptBranch } from "../../lib/factory";
+import type { RepoName } from "../../lib/github/app";
 import { github } from "../../lib/github/pulls";
 import { ensureAwake, WakeDeferredError } from "../../lib/host";
 import { factoryPlaybook, jobExecution } from "../../lib/playbook";
 import { parseJobs } from "../../lib/sources";
 import type { Job } from "../../lib/sources/types";
-import { runnerEventId } from "../../lib/stages";
+import { attemptEnded, runnerEventId } from "../../lib/stages";
 import { postEvent } from "../ingest-client";
 import { threads } from "../threads";
 import { mine } from "./shared";
@@ -51,6 +53,57 @@ export async function checkPullRequests({ only }: { only?: readonly string[] } =
     });
   }
   return { conflicts, errors };
+}
+
+/** How long after a failure the runner still looks for a PR its thread opened late. */
+const ADOPT_WITHIN_MS = 7 * 86_400_000;
+
+/**
+ * Moves a failed job to pr when its attempt branch has an open PR the job did not have when it
+ * failed, such as one its thread opened after the watchdog gave up on it; the merge decision then
+ * takes it like any PR. A merged one marks the job merged. A PR the job already had when it failed
+ * was part of that failure, and an attempt the owner ended stays ended. Each job on its own.
+ */
+export async function adoptLatePullRequests({ now = Date.now(), only }: { now?: number; only?: readonly string[] } = {}) {
+  const failed = await db
+    .select()
+    .from(jobs)
+    .where(
+      and(
+        or(await mine(), isNull(jobs.machine_id)),
+        eq(jobs.stage, "failed"),
+        isNull(jobs.stop),
+        gte(jobs.stage_at, new Date(now - ADOPT_WITHIN_MS)),
+        only ? inArray(jobs.key, [...only]) : undefined,
+      ),
+    )
+    .orderBy(asc(jobs.key));
+  const done: string[] = [];
+  const errors: { key: string; error: string }[] = [];
+  for (const job of failed.filter((j) => !attemptEnded(j))) {
+    try {
+      const pr = await github.pullRequestForBranch(job.repo as RepoName, attemptBranch(job.key, job.attempt));
+      if (pr?.state === "merged") {
+        await postMerged(job.key, pr.url, job.session_id ?? runnerEventId("merged", job.external_id));
+        done.push(`${job.key}:merged`);
+      } else if (pr?.state === "open" && pr.url !== job.pr_url) {
+        await postEvent({
+          eventId: runnerEventId("adopt", job.external_id, job.attempt, job.stage_event_id ?? job.stage),
+          sessionId: job.session_id ?? runnerEventId("adopt", job.external_id, job.attempt),
+          at: now,
+          kind: "stage",
+          stage: "pr",
+          prUrl: pr.url,
+          summary: `Adopted ${pr.url}, which the thread opened after the run failed.`,
+          jobKey: job.key,
+        });
+        done.push(`${job.key}:pr`);
+      }
+    } catch (error) {
+      errors.push({ key: job.key, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return errors.length > 0 ? { done, errors } : done;
 }
 
 async function sendBackForConflict(job: Job, head: string) {

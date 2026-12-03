@@ -1,4 +1,5 @@
 import type { JobRow } from "../../db/schema";
+import type { Blocker } from "../backlog";
 import type { Stage } from "../events";
 import type { SourceOverrides } from "../ticket-overrides";
 import type { IntentDraft, Verdict } from "../webhooks";
@@ -25,6 +26,21 @@ export type JobDraft<S extends JobSource = JobSource> = {
   sourceState: SourceStateDraftOf<S>;
   /** Who the source says should work the job; null or absent when nobody is. The claim matches it to a person (lib/people.ts). */
   assignee?: SourcePerson | null;
+};
+
+/** An open issue nobody has queued yet, with every issue that blocks it; see lib/backlog.ts. */
+export type BacklogDraft<S extends JobSource = JobSource> = {
+  externalId: string;
+  key: string;
+  title: string;
+  url: string;
+  /** The source's name for the issue's state, such as "Backlog". */
+  state: string;
+  /** What `overrides` reads, so the issue routes to a repo as its claim would. */
+  sourceState: SourceStateDraftOf<S>;
+  assignee: SourcePerson | null;
+  /** Closed ones included. */
+  blockers: Blocker[];
 };
 
 /**
@@ -83,6 +99,12 @@ export interface SourceAdapter<S extends JobSource> {
   reopen(job: Job<S>): Promise<void>;
   /** Puts a failed job where the source's intake offers it again, as a person adding the factory label does; the next claim starts a new attempt. */
   requeue(job: Job<S>): Promise<void>;
+  /** The open issues nobody has queued, with their blockers; a source without it has no backlog. */
+  backlog?(): Promise<BacklogDraft<S>[]>;
+  /** Puts an issue where the source's intake offers it, as a person adding the factory label does. */
+  queue?(externalId: string): Promise<void>;
+  /** Closes an issue as done, as a person would; does nothing once it is closed. */
+  complete?(externalId: string): Promise<void>;
   /** The noun phrase naming the job in messages to the thread, such as "Linear issue FAC-7". */
   describe(job: Pick<Job<S>, "key">): string;
   /**

@@ -12,6 +12,8 @@ const base: WatchInput = {
   nudgedAt: null,
   nudgedStage: null,
   thread: "running",
+  lastMessage: null,
+  resumedNotice: null,
   tracked: true,
   now,
 };
@@ -46,5 +48,30 @@ assert.deepEqual(
   "a nudge left from before is cleared instead of failing the run",
 );
 assert.equal(watch({ ...untracked, thread: "gone" }, limits).kind, "fail", "an untracked run whose thread is gone still fails");
+
+// A thread stopped on the usage limit waits for the reset, before any nudge or fail, tracked or not.
+const notice = "You've hit your session limit · resets 1:30pm (UTC)";
+const limited = { ...base, thread: "stopped" as const, lastMessage: notice };
+const waits = { kind: "usage_wait", resetsAt: new Date("2026-10-23T13:30:00Z"), notice };
+assert.deepEqual(watch(limited, limits), waits, "a stopped thread whose last message is the notice waits for the reset");
+assert.deepEqual(watch({ ...limited, lastEventAt: ago(240), nudgedAt: ago(60), nudgedStage: "implementing" }, limits), waits, "even past every threshold, nudged");
+assert.deepEqual(watch({ ...limited, ...untracked, thread: "stopped", lastMessage: notice }, limits), waits, "an untracked run waits too");
+assert.deepEqual(watch({ ...limited, thread: "running" }, limits), { kind: "ok" }, "a running thread is not read for a notice");
+assert.equal(watch({ ...limited, thread: "gone" }, limits).kind, "fail", "a gone thread still fails");
+assert.deepEqual(
+  watch({ ...limited, lastEventAt: ago(3), lastMessage: "Done; no limit here." }, limits),
+  { kind: "nudge", idleMinutes: 3 },
+  "any other last message is the usual stuck check",
+);
+assert.deepEqual(
+  watch({ ...limited, lastEventAt: ago(3), resumedNotice: notice }, limits),
+  { kind: "nudge", idleMinutes: 3 },
+  "the notice the run already resumed from is not a new wait, so a thread that stopped again without a word is stuck as usual",
+);
+assert.deepEqual(
+  watch({ ...limited, resumedNotice: "You've hit your session limit · resets 8:30am (UTC)" }, limits),
+  waits,
+  "a new notice after an earlier resume waits again",
+);
 
 console.log("watchdog regressions passed");

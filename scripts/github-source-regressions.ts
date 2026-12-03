@@ -162,6 +162,7 @@ const repoRow = (repo: string, over: Partial<RepoSettingsRow> = {}): RepoSetting
   max_changed_lines: null,
   require_bugbot: true,
   key_prefix: null,
+  queue_when_unblocked: false,
   onboarding_state: null,
   onboarding_detail: null,
   onboarding_started_at: null,

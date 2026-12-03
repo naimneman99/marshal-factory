@@ -1,18 +1,26 @@
 import { z } from "zod";
-import type { JobRow } from "../db/schema";
+import type { BacklogIssueRow, JobRow } from "../db/schema";
+import { BACKLOG_LABELS, backlogKind, inInbox, ownerTasks } from "./backlog";
 import { MERGE_VIAS, mergeDecisionSchema, type MergeDecision } from "./merge-decision";
 import { parseStop, stopLine, stopNeedsOwner, stopView } from "./stop";
+import { activeUsageLimit } from "./usage-limit";
 
-// The "Needs you" inbox: every job waiting on the owner, in one list. Pure, so the panel, its
-// nav badge, the runner and the regressions share the rules.
+// The "Needs you" inbox: every job and backlog issue waiting on the owner, in one list. Pure, so
+// the panel, its nav badge, the runner and the regressions share the rules.
 //   question       the job is waiting on an answer
 //   revert_failed  the factory merged it, main went red, and its revert failed
 //   handover       its PR is ready for review: the runner handed it over, autonomy is off, or trial would merge
 //   failed         the job failed and the owner has not dismissed it; while its stop is on its way the reason says so
 //   stop_unconfirmed  the job was stopped but the runner could not confirm its work ended (lib/stop.ts)
-// The panel's actions become intents the job's runner carries out; their detail shapes live here.
+//   ready          a backlog issue whose blockers are all done; the owner can queue it (lib/backlog.ts)
+//   needs_you      a backlog issue blocked only by owner tasks, which the owner can mark done
+// The panel's actions become intents a runner carries out; their detail shapes live here and in lib/backlog.ts.
 
-export const INBOX_KINDS = ["question", "revert_failed", "stop_unconfirmed", "handover", "failed"] as const;
+export const JOB_INBOX_KINDS = ["question", "revert_failed", "stop_unconfirmed", "handover", "failed"] as const;
+export type JobInboxKind = (typeof JOB_INBOX_KINDS)[number];
+export const ISSUE_INBOX_KINDS = ["ready", "needs_you"] as const;
+export type IssueInboxKind = (typeof ISSUE_INBOX_KINDS)[number];
+export const INBOX_KINDS = [...JOB_INBOX_KINDS, ...ISSUE_INBOX_KINDS] as const;
 export type InboxKind = (typeof INBOX_KINDS)[number];
 
 export const INBOX_LABELS: Record<InboxKind, string> = {
@@ -21,14 +29,22 @@ export const INBOX_LABELS: Record<InboxKind, string> = {
   handover: "Ready for your review",
   failed: "Failed",
   stop_unconfirmed: "Stop not confirmed",
+  ready: BACKLOG_LABELS.ready,
+  needs_you: BACKLOG_LABELS.needs_you,
 };
 
-/** Questions, failed reverts and agents that may still run block work or main, so they come first; failures last. */
-const RANK: Record<InboxKind, number> = { question: 0, revert_failed: 0, stop_unconfirmed: 0, handover: 1, failed: 2 };
+/** Questions, failed reverts and agents that may still run block work or main, so they come first; then what can move forward; failures last. */
+const RANK: Record<InboxKind, number> = { question: 0, revert_failed: 0, stop_unconfirmed: 0, handover: 1, ready: 1, needs_you: 1, failed: 2 };
 
-export type InboxJob = Pick<JobRow, "key" | "stage" | "stage_at" | "updated_at" | "pr_url" | "merge_decision" | "dismissed_at" | "stop" | "execution">;
+export type InboxJob = Pick<
+  JobRow,
+  "key" | "stage" | "stage_at" | "stage_event_id" | "updated_at" | "pr_url" | "merge_decision" | "dismissed_at" | "stop" | "execution" | "usage_limit"
+>;
+export type InboxIssue = Pick<BacklogIssueRow, "id" | "key" | "title" | "repo" | "blockers" | "kind_at" | "seen_at">;
 
-export type InboxItem<J extends InboxJob = InboxJob> = { kind: InboxKind; job: J; decision: MergeDecision | null; at: Date };
+export type JobItem<J extends InboxJob = InboxJob> = { kind: JobInboxKind; job: J; decision: MergeDecision | null; at: Date };
+export type IssueItem<I extends InboxIssue = InboxIssue> = { kind: IssueInboxKind; issue: I; at: Date };
+export type InboxItem<J extends InboxJob = InboxJob, I extends InboxIssue = InboxIssue> = JobItem<J> | IssueItem<I>;
 
 const parseDecision = (value: unknown) => mergeDecisionSchema.safeParse(value).data ?? null;
 
@@ -55,11 +71,12 @@ function handedOver(decision: MergeDecision | null) {
   }
 }
 
-export function inboxKind(job: InboxJob, decision = parseDecision(job.merge_decision)): InboxKind | null {
+export function inboxKind(job: InboxJob, decision = parseDecision(job.merge_decision)): JobInboxKind | null {
   if (stopNeedsOwner(job.stop, job.dismissed_at)) return "stop_unconfirmed";
   switch (job.stage) {
     case "waiting":
-      return "question";
+      // A wait for the harness's usage limit ends by itself once it resets.
+      return activeUsageLimit(job) ? null : "question";
     case "pr":
       return job.pr_url && handedOver(decision) ? "handover" : null;
     case "merged":
@@ -79,20 +96,47 @@ export function inboxKind(job: InboxJob, decision = parseDecision(job.merge_deci
   }
 }
 
-/** Everything waiting on the owner: questions and failed reverts, then handovers, then failures; newest first within each. */
-export function inboxItems<J extends InboxJob>(jobs: readonly J[]): InboxItem<J>[] {
-  const items: InboxItem<J>[] = [];
+/** What an item stands for, unique in the inbox: a backlog issue can share its key with its failed job. */
+export const itemId = (item: InboxItem) => ("job" in item ? `job:${item.job.key}` : `issue:${item.issue.key}`);
+
+/** Where the inbox opens the item with this id. */
+export function itemHref(id: string) {
+  const colon = id.indexOf(":");
+  return `/inbox?${new URLSearchParams({ [id.slice(0, colon)]: id.slice(colon + 1) })}`;
+}
+
+/**
+ * Everything waiting on the owner: questions, failed reverts and unconfirmed stops, then handovers
+ * and backlog issues that can move, then failures; newest first within each.
+ */
+export function inboxItems<J extends InboxJob>(jobs: readonly J[]): JobItem<J>[];
+export function inboxItems<J extends InboxJob, I extends InboxIssue>(jobs: readonly J[], issues: readonly I[]): InboxItem<J, I>[];
+export function inboxItems<J extends InboxJob, I extends InboxIssue>(jobs: readonly J[], issues: readonly I[] = []): InboxItem<J, I>[] {
+  const items: InboxItem<J, I>[] = [];
   for (const job of jobs) {
     const decision = parseDecision(job.merge_decision);
     const kind = inboxKind(job, decision);
     const settled = kind === "stop_unconfirmed" ? parseStop(job.stop)?.settledAt : null;
     if (kind) items.push({ kind, job, decision, at: settled ? new Date(settled) : (job.stage_at ?? job.updated_at) });
   }
-  return items.sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.at.getTime() - a.at.getTime() || a.job.key.localeCompare(b.job.key));
+  for (const issue of issues) {
+    const kind = backlogKind(issue.blockers);
+    if (inInbox(kind)) items.push({ kind, issue, at: issue.kind_at ?? issue.seen_at });
+  }
+  const keyOf = (item: InboxItem<J, I>) => ("job" in item ? item.job.key : item.issue.key);
+  return items.sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.at.getTime() - a.at.getTime() || keyOf(a).localeCompare(keyOf(b)));
 }
 
-/** The one line a row gives for why the job is in the inbox. */
+const list = (items: readonly string[]) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
+/** The one line a row gives for why the item is in the inbox. */
 export function inboxReason(item: InboxItem<InboxJob & Pick<JobRow, "question" | "stage_summary">>): string {
+  if ("issue" in item) {
+    const { blockers } = item.issue;
+    if (item.kind === "ready") return `${list(blockers.map((b) => b.key))} ${blockers.length === 1 ? "is" : "are"} done, so it can start.`;
+    const tasks = ownerTasks(blockers);
+    return `Waiting on ${list(tasks.map((t) => `${t.key}${t.assignee?.name ? ` (${t.assignee.name})` : ""}`))}.`;
+  }
   const { kind, job, decision } = item;
   switch (kind) {
     case "question":
@@ -125,8 +169,10 @@ export const INBOX_ACTIONS = {
   handover: ["approve", "request_changes", "close"],
   failed: ["retry", "close", "dismiss"],
   stop_unconfirmed: ["retry_stop", "dismiss"],
+  ready: ["queue"],
+  needs_you: ["mark_done"],
 } as const satisfies Record<InboxKind, readonly InboxAction[]>;
-export type InboxAction = "answer" | "approve" | "request_changes" | "follow_up" | "close" | "dismiss" | "retry_stop" | "retry";
+export type InboxAction = "answer" | "approve" | "request_changes" | "follow_up" | "close" | "dismiss" | "retry_stop" | "retry" | "queue" | "mark_done";
 
 export const allows = (kind: InboxKind | null, action: InboxAction) =>
   kind !== null && (INBOX_ACTIONS[kind] as readonly InboxAction[]).includes(action);

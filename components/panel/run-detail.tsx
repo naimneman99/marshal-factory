@@ -17,7 +17,7 @@ import { sourceLink } from "@/lib/sources/shapes";
 import { parseStop, stopLine, stopView } from "@/lib/stop";
 import { runFeedPath } from "@/lib/run-links";
 import { RUNS_ON_LABELS, ticketRecordSchema } from "@/lib/ticket-overrides";
-import { runsOn } from "./cards";
+import { runsOn, usageResetsAt } from "./cards";
 import { AgentTree } from "./agent-tree";
 import { useArchiveAction, type ArchiveAction } from "./archive-action";
 import { EventFeed } from "./event-feed";
@@ -33,7 +33,7 @@ import { useTryDemo } from "./try-demo";
 import { SandboxSection } from "./sandbox-section";
 import { useFeed, type Feed } from "./sealed";
 import { StageTimeline } from "./stage-timeline";
-import { Time } from "./time";
+import { Time, UsageWait } from "./time";
 import { STAGE_META } from "./stages";
 
 /** The job's audit feed, read once for both the sandbox's last login check and the audit log. */
@@ -215,6 +215,7 @@ export function RunDetail({
   const sandboxed = job ? sandboxState(job) !== null : false;
   const where = job && runsOn(job);
   const stopThread = job && (parseStop(job.stop)?.thread ?? job.t3_thread_id);
+  const resetsAt = job && usageResetsAt(job);
   const demo = useTryDemo(job, machineName);
 
   const place = machineName && (where?.kind === "modal" ? `Cloud sandbox via ${machineName}` : `Local · ${machineName}`);
@@ -251,7 +252,7 @@ export function RunDetail({
           {stage && (
             <Badge variant="outline" className="gap-1.5 rounded-md font-normal">
               <span className={`size-1.5 rounded-full ${STAGE_META[stage].dot}`} />
-              {STAGE_META[stage].label}
+              {resetsAt ? <UsageWait resetsAt={resetsAt} /> : STAGE_META[stage].label}
             </Badge>
           )}
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">

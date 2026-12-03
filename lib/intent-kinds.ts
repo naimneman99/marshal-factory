@@ -46,6 +46,9 @@ export const BUILTIN_INTENT_KINDS = {
   // Try demo runs on the job's machine; the owner sees a failure on the job and can try again.
   start_demo: { route: "owner", attempts: 1 },
   stop_demo: { route: "owner", attempts: 3 },
+  // A backlog issue has no machine yet; the owner sees the error on the inbox item and can press again.
+  queue_issue: { route: "any", attempts: 3 },
+  complete_blocker: { route: "any", attempts: 3 },
 } as const satisfies Record<string, IntentKindSpec>;
 
 /** The kinds a mod adds, one line each, such as `deploy_preview: { route: "owner", attempts: 3 }`. */

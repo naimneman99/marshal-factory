@@ -2,7 +2,7 @@ import "./test-guard";
 import assert from "node:assert/strict";
 import { commentId, linearClient, LinearError } from "../lib/linear";
 
-type Vars = { name?: string; input: { id: string; name: string; body: string } };
+type Vars = { name?: string; input: { id: string; name: string; body: string }; team?: string; after?: string | null; id?: string };
 type Handler = (query: string, variables: Vars) => unknown;
 
 function fakeLinear(handler: Handler, outages: ("reset-before" | "reset-after" | 500 | 429 | "ok")[]) {
@@ -87,6 +87,52 @@ for (const status of [500, 429] as const) {
   const id = await client.labelId("t1", "needs-human");
   assert.equal(labels.size, 1, "a retried label create makes one label");
   assert.equal(await client.labelId("t1", "needs-human"), id, "and later lookups find that label");
+}
+
+{
+  // The backlog: every page, blockers from the inverse relations, the shape the adapter maps.
+  const node = (id: string) => ({
+    id,
+    identifier: `FAC-${id}`,
+    title: "t",
+    url: "u",
+    state: { name: "Backlog", type: "backlog" },
+    labels: { nodes: [{ name: "shop", parent: { name: "Repository" } }] },
+    assignee: null,
+    inverseRelations: {
+      nodes: [{ type: "blocks", issue: { id: `b${id}`, identifier: `OPS-${id}`, title: "b", url: "u", state: { name: "Done", type: "completed" }, assignee: { id: "u1", name: "Ana" }, labels: { nodes: [] } } }],
+    },
+  });
+  const pages: Record<string, unknown> = {
+    first: { pageInfo: { hasNextPage: true, endCursor: "c1" }, nodes: [node("1"), node("2")] },
+    c1: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [node("3")] },
+  };
+  const { client, requests } = fakeLinear((_query, { after }) => ({ data: { issues: pages[after ?? "first"] } }), []);
+  const issues = await client.backlogIssues("FAC");
+  assert.deepEqual(
+    issues.map((i) => i.identifier),
+    ["FAC-1", "FAC-2", "FAC-3"],
+    "the backlog reads every page",
+  );
+  assert.deepEqual(
+    requests.map((r) => [r.variables.team, r.variables.after]),
+    [
+      ["FAC", null],
+      ["FAC", "c1"],
+    ],
+    "the next page from the last cursor, of the factory team",
+  );
+  assert.ok(/state: \{ type: \{ in: \["backlog", "unstarted", "triage"\] \} \}/.test(requests[0]!.query), "only issues that have not started");
+  assert.deepEqual(issues[0]!.inverseRelations.nodes[0]!.issue.assignee, { id: "u1", name: "Ana" }, "a blocker's assignee, with no email");
+}
+
+{
+  const { client, requests } = fakeLinear(
+    () => ({ data: { issue: { state: { type: "started" }, team: { states: { nodes: [{ id: "s1", name: "Done", type: "completed", position: 3 }] } } } } }),
+    [],
+  );
+  assert.deepEqual(await client.issueStates("b1"), { type: "started", states: [{ id: "s1", name: "Done", type: "completed", position: 3 }] }, "the issue's own team's states");
+  assert.equal(requests[0]!.variables.id, "b1");
 }
 
 await assert.rejects(linearClient("key").team("FAC"), /Linear API was called during a regression run/, "the real client refuses to run under the test harness");

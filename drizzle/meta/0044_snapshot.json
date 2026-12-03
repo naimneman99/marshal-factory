@@ -1,5 +1,5 @@
 {
-  "id": "5e1d7a1c-87a6-4d7c-a798-edae56eca973",
+  "id": "ce4708b7-4450-471e-a1f1-649a428c5db5",
   "prevId": "c2584383-225b-479c-ae8f-8236b7164b4d",
   "version": "7",
   "dialect": "postgresql",
@@ -216,6 +216,128 @@
         }
       },
       "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.backlog_issues": {
+      "name": "backlog_issues",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repo": {
+          "name": "repo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "assignee": {
+          "name": "assignee",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "blockers": {
+          "name": "blockers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "responsible_id": {
+          "name": "responsible_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind_at": {
+          "name": "kind_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "backlog_issues_repo_idx": {
+          "name": "backlog_issues_repo_idx",
+          "columns": [
+            {
+              "expression": "repo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "backlog_issues_responsible_id_people_id_fk": {
+          "name": "backlog_issues_responsible_id_people_id_fk",
+          "tableFrom": "backlog_issues",
+          "tableTo": "people",
+          "columnsFrom": [
+            "responsible_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -1024,6 +1146,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "usage_limit": {
+          "name": "usage_limit",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "claimed_at": {
           "name": "claimed_at",
           "type": "timestamp with time zone",
@@ -1566,11 +1694,12 @@
           "notNull": true,
           "default": true
         },
-        "key_prefix": {
-          "name": "key_prefix",
-          "type": "text",
+        "queue_when_unblocked": {
+          "name": "queue_when_unblocked",
+          "type": "boolean",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": false
         },
         "onboarding_state": {
           "name": "onboarding_state",
@@ -1623,22 +1752,6 @@
           ],
           "isUnique": true,
           "where": "\"repo_settings\".\"is_default\"",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "repo_settings_key_prefix_idx": {
-          "name": "repo_settings_key_prefix_idx",
-          "columns": [
-            {
-              "expression": "key_prefix",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"repo_settings\".\"key_prefix\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
