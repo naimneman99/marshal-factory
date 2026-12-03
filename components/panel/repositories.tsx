@@ -17,6 +17,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import type { JobRow, MachineRow, RepoSettingsRow } from "@/db/schema";
 import { EXECUTIONS, type Execution } from "@/lib/execution";
+import { forRepo, type MainHead, type PullRequest } from "@/lib/github-activity";
 import type { Harness } from "@/lib/harness";
 import { parseInventory, rebuildText, reportedDrift, reportedHarnesses, reportedSandbox, sandboxLogin, UNKNOWN } from "@/lib/machine";
 import { AUTONOMY_LABELS, AUTONOMY_LEVELS, type Autonomy } from "@/lib/merge-decision";
@@ -87,7 +88,8 @@ function placesLine({ modal, modalNote, machines, rebuild }: Places) {
   return parts.length > 0 ? parts.join(" · ") : "Neither a cloud sandbox image nor a local checkout";
 }
 
-type Entry = { row: RepoSettingsRow; stats: RepoStats | undefined; places: Places };
+/** head and lastPr come from GitHub's deliveries, so they include work done outside the factory. */
+type Entry = { row: RepoSettingsRow; stats: RepoStats | undefined; places: Places; head: MainHead | undefined; lastPr: PullRequest | undefined };
 
 function Row({ entry, open, cursor, onFocus }: { entry: Entry; open: boolean; cursor: boolean; onFocus: () => void }) {
   const { row, stats, places } = entry;
@@ -248,7 +250,7 @@ function Detail({
           <p className={cn("text-sm", !places.modal && places.machines.length === 0 ? "text-warning" : "text-muted-foreground")}>{placesLine(places)}</p>
         </div>
         <Separator />
-        <RepoDemoSection row={row} jobs={jobs} machines={machines} />
+        <RepoDemoSection row={row} jobs={jobs} machines={machines} head={entry.head} lastPr={entry.lastPr} />
         <Separator />
         <OnboardingSection key={`${row.onboarding_state}-${row.onboarding_at?.toISOString()}`} row={row} panelTakesSecrets={panelTakesSecrets} />
         <Separator />
@@ -386,6 +388,8 @@ function Detail({
 export function Repositories({
   registry,
   stats,
+  heads,
+  pullRequests,
   machines,
   jobs,
   selected,
@@ -393,6 +397,9 @@ export function Repositories({
 }: {
   registry: readonly RepoSettingsRow[];
   stats: readonly RepoStats[];
+  /** Each repo's default branch head and newest PRs, from GitHub's deliveries (lib/github-activity.ts). */
+  heads: readonly MainHead[];
+  pullRequests: readonly PullRequest[];
   machines: Feed<MachineRow>;
   /** The jobs feed, for each repo's Try demo; see repoDemo. */
   jobs: Feed<JobRow>;
@@ -406,8 +413,17 @@ export function Repositories({
   const now = useNow(CLOCK_TICK_MS) ?? 0;
   const harnesses = useMemo(() => (reportedHarnesses(rows, now) ?? []).filter((h) => h.enabled), [rows, now]);
   const entries = useMemo(
-    () => registry.map((row): Entry => ({ row, stats: stats.find((s) => s.repo === row.repo), places: placesOf(rows, now, row) })),
-    [registry, stats, rows, now],
+    () =>
+      registry.map(
+        (row): Entry => ({
+          row,
+          stats: stats.find((s) => s.repo === row.repo),
+          places: placesOf(rows, now, row),
+          head: forRepo(heads, row.repo)[0],
+          lastPr: forRepo(pullRequests, row.repo)[0],
+        }),
+      ),
+    [registry, stats, rows, now, heads, pullRequests],
   );
   const listRef = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState<string | null>(selected ?? null);

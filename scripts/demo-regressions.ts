@@ -14,7 +14,7 @@ const { intents, jobs, repoSettings } = await import("../db/schema");
 const { linearJob } = await import("./fixtures");
 const { jobId } = await import("../lib/sources/shapes");
 const { TEST_MACHINE_ID } = await import("../lib/config");
-const { demoAvailable, demoRefusal, demoSource, demoUrl, parseDemo, prNumber, repoDemo } = await import("../lib/demo");
+const { demoAvailable, demoRefusal, demoSource, demoUrl, parseDemo, parseDemoTarget, prNumber, repoDemo } = await import("../lib/demo");
 const { requestDemo } = await import("../lib/demo-actions");
 const { parseRecipe } = await import("../lib/recipe");
 const { INTENT_KINDS } = await import("../lib/intent-kinds");
@@ -135,6 +135,9 @@ try {
   assert.equal(INTENT_KINDS.start_demo.route, "owner", "only the job's machine runs its demo");
   assert.equal(INTENT_KINDS.stop_demo.route, "owner");
   assert.equal(parseDemo({ status: "bogus" }), null);
+  assert.equal(parseDemoTarget("main"), "main", "the repository's Try demo asks for main");
+  assert.equal(parseDemoTarget(null), "job");
+  assert.equal(parseDemoTarget("anything else"), "job");
 
   // --- The panel's request.
   const noPr = await insert("NOPR", null, { stage: "implementing" });
@@ -151,6 +154,11 @@ try {
   assert.match((await requestDemo(deps(), req.id, "start") as { message: string }).message, /already starting/, "a second click doesn't queue another");
   assert.deepEqual(await requestDemo(deps(), req.id, "stop"), { ok: true }, "a starting demo can be stopped");
   assert.equal((await demoOf(req.id))?.status, "stopping");
+  const onMain = await insert("REQMAIN", 1);
+  assert.deepEqual(await requestDemo(deps(), onMain.id, "start", "main"), { ok: true });
+  const [mainIntent] = await db.select().from(intents).where(and(eq(intents.job_id, onMain.id), eq(intents.kind, "start_demo")));
+  assert.equal(mainIntent?.detail, "main", "a repository's start carries its target to the runner");
+  assert.equal(recorded[0]?.detail, null, "a job's own start carries none");
 
   // --- The runner: start at the PR head, with setup first and PORT set.
   const web = await insert("WEB", 7);
@@ -239,6 +247,17 @@ try {
   const landedDemo = await demoOf(landed.id);
   assert.ok(landedDemo?.status === "running" && landedDemo.source === "merged");
   assert.equal(sh(join(demoRuntime.root, landed.key, "worktree"), "rev-parse", "HEAD"), mergeSha, "the worktree is the merge commit");
+  await stopDemo(landed.id, "done");
+
+  // --- The repository's Try demo runs main's head, wherever main moved since, factory merge or not.
+  sh(work, "commit", "--quiet", "--allow-empty", "-m", "merged by hand, outside the factory");
+  sh(work, "push", "--quiet", "--force", origin, "HEAD:refs/heads/main");
+  const mainHead = sh(work, "rev-parse", "HEAD");
+  assert.notEqual(mainHead, mergeSha);
+  assert.deepEqual(await startDemo(landed.id, "main"), { demo: "running", head: mainHead }, "main's head, not the job's merge commit");
+  const mainDemo = await demoOf(landed.id);
+  assert.ok(mainDemo?.status === "running" && mainDemo.source === "main", "the record says it runs main");
+  assert.equal(sh(join(demoRuntime.root, landed.key, "worktree"), "rev-parse", "HEAD"), mainHead);
   await stopDemo(landed.id, "done");
 
   // --- The tick: a merged job keeps its demo; a demo whose process is gone is recorded.
