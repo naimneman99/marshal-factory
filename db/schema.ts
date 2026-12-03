@@ -453,6 +453,8 @@ export const repoSettings = pgTable(
     max_changed_lines: integer("max_changed_lines"),
     /** Whether a PR waits for and is held to Bugbot's review; false for a repo without Bugbot. */
     require_bugbot: boolean("require_bugbot").notNull().default(true),
+    /** The key prefix of this repo's GitHub issues, as CMP in CMP-42; null keys them GH-<name>-<n>. Unique, as keys are across sources. */
+    key_prefix: text("key_prefix"),
     /** Where onboarding stands (lib/onboarding.ts); null for a repo registered before onboarding existed. */
     onboarding_state: onboardingState("onboarding_state"),
     /** The recipe, its PR, check results, secret names (never values), the warm image and any run in flight. */
@@ -465,6 +467,7 @@ export const repoSettings = pgTable(
   },
   (t) => [
     uniqueIndex("repo_settings_one_default_idx").on(t.is_default).where(sql`${t.is_default}`),
+    uniqueIndex("repo_settings_key_prefix_idx").on(t.key_prefix).where(sql`${t.key_prefix} is not null`),
     check("repo_settings_default_enabled_check", sql`not ${t.is_default} or ${t.enabled}`),
   ],
 );

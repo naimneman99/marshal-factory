@@ -21,7 +21,7 @@ import type { Harness } from "@/lib/harness";
 import { parseInventory, rebuildText, reportedDrift, reportedHarnesses, reportedSandbox, sandboxLogin, UNKNOWN } from "@/lib/machine";
 import { AUTONOMY_LABELS, AUTONOMY_LEVELS, type Autonomy } from "@/lib/merge-decision";
 import { repoImage } from "@/lib/onboarding";
-import { displayName } from "@/lib/repo-name";
+import { displayName, repoName } from "@/lib/repo-name";
 import type { RepoStats } from "@/lib/repositories";
 import { RUNS_ON_LABELS } from "@/lib/ticket-overrides";
 import { cn } from "@/lib/utils";
@@ -172,6 +172,7 @@ function Detail({
   const [execution, setExecution] = useState<Execution | typeof SETTINGS_DEFAULT>(row.execution ?? SETTINGS_DEFAULT);
   const [autonomy, setAutonomy] = useState<Autonomy>(row.autonomy);
   const [requireBugbot, setRequireBugbot] = useState(row.require_bugbot);
+  const [keyPrefix, setKeyPrefix] = useState(row.key_prefix ?? "");
   const [failure, setFailure] = useState<string | null>(null);
   const [savedNow, setSavedNow] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -210,6 +211,7 @@ function Detail({
         execution: execution === SETTINGS_DEFAULT ? null : execution,
         autonomy,
         requireBugbot,
+        keyPrefix,
       }),
     );
   };
@@ -253,6 +255,13 @@ function Detail({
             <FieldLabel htmlFor={id("name")}>Display name</FieldLabel>
             <Input id={id("name")} value={name} onChange={(e) => setName(e.target.value)} />
             <FieldDescription>Also the name of its child in the Repository label group in Linear. Run the label sync after a rename.</FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={id("key-prefix")}>Key prefix</FieldLabel>
+            <Input id={id("key-prefix")} value={keyPrefix} onChange={(e) => setKeyPrefix(e.target.value)} />
+            <FieldDescription>
+              Job keys for this repo&apos;s GitHub issues, as in {keyPrefix.trim().toUpperCase() || "CMP"}-42. Empty gives GH-{repoName(row.repo).toLowerCase()}-42.
+            </FieldDescription>
           </Field>
           <Field>
             <FieldLabel htmlFor={id("enabled")}>New jobs</FieldLabel>

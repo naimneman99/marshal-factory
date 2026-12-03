@@ -1,0 +1,2 @@
+ALTER TABLE "repo_settings" ADD COLUMN "key_prefix" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "repo_settings_key_prefix_idx" ON "repo_settings" USING btree ("key_prefix") WHERE "repo_settings"."key_prefix" is not null;

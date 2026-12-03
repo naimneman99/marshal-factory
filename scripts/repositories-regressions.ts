@@ -35,6 +35,7 @@ const row = (repo: string, over: Partial<RepoRow> = {}): RepoRow => ({
   protected_paths: null,
   max_changed_lines: null,
   require_bugbot: true,
+  key_prefix: null,
   onboarding_state: null,
   onboarding_detail: null,
   onboarding_started_at: null,
@@ -161,6 +162,17 @@ assert.equal(await refused({ protectedPaths: [" "], maxChangedLines: 0 }), "save
 assert.ok(!("protectedPaths" in (saved.at(-1) as object)) && !("maxChangedLines" in (saved.at(-1) as object)), "without them");
 assert.equal(await refused({ requireBugbot: false }), "saved");
 assert.equal((saved.at(-1) as { requireBugbot: boolean }).requireBugbot, false, "a repo without Bugbot saves as such");
+const prefixed = { ...deps(), registry: async () => registry.map((r) => (r.repo === A ? { ...r, key_prefix: "CMP" } : r)) };
+const keyPrefix = async (prefix: unknown) => {
+  const outcome = await repos.saveRepository(prefixed, { ...input, keyPrefix: prefix });
+  return outcome.ok ? (saved.at(-1) as { keyPrefix?: string | null }).keyPrefix : `${outcome.status} ${outcome.message}`;
+};
+assert.equal(await keyPrefix(" shop2 "), "SHOP2", "a key prefix saves in capitals");
+assert.equal(await keyPrefix(""), null, "an empty one clears it");
+assert.equal(await keyPrefix(undefined), undefined, "a form without the field leaves it as it is");
+assert.equal(await keyPrefix("cmp"), `400 ${A} already uses the key prefix CMP.`, "prefixes stay unique, as keys do");
+assert.match(String(await keyPrefix(process.env.FACTORY_TEAM_KEY ?? "FAC")), /^400 [A-Z0-9]+ is the Linear team's key/, "and differ from Linear's");
+assert.match(String(await keyPrefix("2X")), /^400 A key prefix is a letter/);
 assert.equal((await repos.makeDefaultRepo({ ...deps(), save: async () => {} }, { repo: OFF })).ok, false, "a disabled repo cannot become the default");
 assert.equal((await repos.makeDefaultRepo({ ...deps(), save: async () => {} }, { repo: B })).ok, true);
 
