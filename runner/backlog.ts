@@ -148,7 +148,10 @@ export type QueueResult = { queued: string; claimed: boolean } | { refused: stri
  * then the claim runs, so the job starts now when a runner has room. A replay after the issue left
  * the backlog finds its job and says so.
  */
-export async function queueIssue({ issueId }: QueueDetail, { claimReady = () => claim(), refresh = () => refreshBacklog() } = {}): Promise<QueueResult> {
+export async function queueIssue(
+  { issueId }: QueueDetail,
+  { claimReady = claim, refresh = () => refreshBacklog() }: { claimReady?: () => Promise<unknown>; refresh?: () => Promise<unknown> } = {},
+): Promise<QueueResult> {
   const issue = await readIssue(issueId);
   if (!issue) {
     const job = await holdingJob(parseJobId(issueId).id);
