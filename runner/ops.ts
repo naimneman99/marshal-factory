@@ -10,6 +10,7 @@
 //   writeback        shared
 //   pull-requests    shared, writeback
 //   watchdog         shared
+//   usage-limit      shared, watchdog
 //   resume           shared, messages, lifecycle
 //   claims           shared
 //   stop-requests    shared, runner/stops.ts
@@ -28,5 +29,6 @@ export * from "./jobs/pull-requests";
 export * from "./jobs/resume";
 export * from "./jobs/stop-requests";
 export * from "./jobs/usage";
+export * from "./jobs/usage-limit";
 export * from "./jobs/watchdog";
 export * from "./jobs/writeback";

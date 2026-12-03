@@ -165,6 +165,7 @@ Import the repo into Vercel as a Next.js project. `vercel.json` already sets the
   - `LINEAR_API_KEY`, used by the New job form
   - `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`, from `~/.config/marshal-factory/github-app.json`, so **Add repository** can list the repos the App reaches
   - `FACTORY_TEAM_KEY` and `FACTORY_LABEL`, if they differ from `FAC` and `factory`
+  - Optional: `FACTORY_PANEL_SOURCE=github`, so **New job** files GitHub issues through the App instead of Linear issues
   - Optional: `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, so you can paste a repo's secrets in the panel instead of running a command on the Mac
   - `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, from `.env.local`, so browsers can subscribe to [notifications](#notifications)
 - Set the Ignored Build Step to `[ -z "$DATABASE_URL" ]`, so previews without a database are skipped. To get previews with their own Neon branch, connect Neon's Vercel integration. Each preview then migrates its own branch, and the migration guard stops any preview that points at production.

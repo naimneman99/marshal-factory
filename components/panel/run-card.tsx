@@ -17,7 +17,7 @@ import { decisionLine } from "./merge-decision";
 import { ModelChip } from "./model-chip";
 import { STAGE_META } from "./stages";
 import { ATTENTION, StatusDot } from "./status-dot";
-import { Time } from "./time";
+import { Time, UsageWait } from "./time";
 
 const cardClass = (selected: boolean) =>
   cn(
@@ -158,6 +158,11 @@ export function StageCard({
       {card.nudgedAt && (
         <p className="text-xs text-warning">
           Stuck · nudged <Time date={card.nudgedAt} />
+        </p>
+      )}
+      {card.usageResetsAt && (
+        <p className="text-xs text-muted-foreground">
+          <UsageWait resetsAt={card.usageResetsAt} />
         </p>
       )}
       {card.stage === "waiting" && card.question && <p className="line-clamp-2 text-xs font-medium text-warning">{card.question}</p>}

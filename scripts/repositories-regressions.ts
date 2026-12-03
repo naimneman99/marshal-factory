@@ -35,6 +35,8 @@ const row = (repo: string, over: Partial<RepoRow> = {}): RepoRow => ({
   protected_paths: null,
   max_changed_lines: null,
   require_bugbot: true,
+  key_prefix: null,
+  queue_when_unblocked: false,
   onboarding_state: null,
   onboarding_detail: null,
   onboarding_started_at: null,
@@ -127,7 +129,7 @@ const deps = (user: typeof owner | null = owner) => ({
   harnesses: async () => harnesses,
   save: async (choice: unknown) => void saved.push(choice),
 });
-const input = { repo: B, displayName: "Shop app", enabled: true, provider: "codex", execution: "modal", autonomy: "trial", requireBugbot: true };
+const input = { repo: B, displayName: "Shop app", enabled: true, provider: "codex", execution: "modal", autonomy: "trial", requireBugbot: true, queueWhenUnblocked: false };
 for (const user of [null, { email: "x@example.com", emailVerified: true }, { email: OWNER, emailVerified: false }]) {
   assert.equal((await repos.saveRepository(deps(user), input)).ok, false, `${user?.email ?? "signed out"} cannot save`);
   assert.deepEqual(await repos.makeDefaultRepo({ ...deps(user), save: async () => void saved.push("default") }, { repo: B }), {
@@ -150,6 +152,7 @@ assert.equal(await refused({ provider: "off" }), "400 No machine reports an enab
 for (const bad of [{ execution: "cloud" }, { autonomy: "always" }, { enabled: "yes" }]) assert.match(await refused(bad), /^400 /, `${JSON.stringify(bad)} is refused`);
 assert.equal(await refused({ requireBugbot: "no" }), "400 Say whether pull requests wait for Bugbot.", "Require Bugbot review is a yes or no");
 assert.equal(await refused({ requireBugbot: undefined }), "400 Say whether pull requests wait for Bugbot.", "and must be sent");
+assert.equal(await refused({ queueWhenUnblocked: undefined }), "400 Say whether backlog issues queue themselves once unblocked.", "Queue when unblocked must be sent");
 assert.equal(saved.length, 0);
 const kept = { ...deps(), registry: async () => registry.map((r) => (r.repo === B ? { ...r, provider: "gone" } : r)) };
 assert.equal((await repos.saveRepository(kept, { ...input, provider: "gone", displayName: "Shop renamed" })).ok, true, "a stored harness no machine reports any more does not block other edits");
@@ -161,6 +164,17 @@ assert.equal(await refused({ protectedPaths: [" "], maxChangedLines: 0 }), "save
 assert.ok(!("protectedPaths" in (saved.at(-1) as object)) && !("maxChangedLines" in (saved.at(-1) as object)), "without them");
 assert.equal(await refused({ requireBugbot: false }), "saved");
 assert.equal((saved.at(-1) as { requireBugbot: boolean }).requireBugbot, false, "a repo without Bugbot saves as such");
+const prefixed = { ...deps(), registry: async () => registry.map((r) => (r.repo === A ? { ...r, key_prefix: "CMP" } : r)) };
+const keyPrefix = async (prefix: unknown) => {
+  const outcome = await repos.saveRepository(prefixed, { ...input, keyPrefix: prefix });
+  return outcome.ok ? (saved.at(-1) as { keyPrefix?: string | null }).keyPrefix : `${outcome.status} ${outcome.message}`;
+};
+assert.equal(await keyPrefix(" shop2 "), "SHOP2", "a key prefix saves in capitals");
+assert.equal(await keyPrefix(""), null, "an empty one clears it");
+assert.equal(await keyPrefix(undefined), undefined, "a form without the field leaves it as it is");
+assert.equal(await keyPrefix("cmp"), `400 ${A} already uses the key prefix CMP.`, "prefixes stay unique, as keys do");
+assert.match(String(await keyPrefix(process.env.FACTORY_TEAM_KEY ?? "FAC")), /^400 [A-Z0-9]+ is the Linear team's key/, "and differ from Linear's");
+assert.match(String(await keyPrefix("2X")), /^400 A key prefix is a letter/);
 assert.equal((await repos.makeDefaultRepo({ ...deps(), save: async () => {} }, { repo: OFF })).ok, false, "a disabled repo cannot become the default");
 assert.equal((await repos.makeDefaultRepo({ ...deps(), save: async () => {} }, { repo: B })).ok, true);
 
@@ -250,9 +264,13 @@ try {
   await createJob({ ...fileDeps, file: async (d: (typeof dupFiled)[number]) => (dupFiled.push(d), { key: "FAC-2", url: "u" }), registry: async () => legacy2 }, { title: "Title", description: "", requestId, repo: `${OWNER_NS}-other/web` });
   assert.deepEqual(dupFiled[0]!.labels, [{ group: "Repository", name: `${OWNER_NS}-other/web` }], "New Job files the label that names only that repo");
 
-  await repos.writeRepository(db, { repo: B, displayName: "shop", enabled: true, provider: null, execution: "modal", autonomy: "trial", requireBugbot: false }, OWNER, new Date());
+  await repos.writeRepository(db, { repo: B, displayName: "shop", enabled: true, provider: null, execution: "modal", autonomy: "trial", requireBugbot: false, queueWhenUnblocked: true }, OWNER, new Date());
   const [shopRow] = await db.select().from(repoSettings).where(eq(repoSettings.repo, B));
-  assert.deepEqual([shopRow!.display_name, shopRow!.execution, shopRow!.autonomy, shopRow!.require_bugbot], [null, "modal", "trial", false], "a display name equal to the repo name stores as the default");
+  assert.deepEqual(
+    [shopRow!.display_name, shopRow!.execution, shopRow!.autonomy, shopRow!.require_bugbot, shopRow!.queue_when_unblocked],
+    [null, "modal", "trial", false, true],
+    "a display name equal to the repo name stores as the default",
+  );
 
   // Claim: each job goes to its labeled repo, else the default; a retry routes again from the labels it has now.
   ops.config.factory.maxInFlight = 1000;

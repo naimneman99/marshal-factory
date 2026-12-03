@@ -19,6 +19,8 @@ const KIND_WORDS: Record<InboxKind, [string, string]> = {
   stop_unconfirmed: ["unconfirmed stop", "unconfirmed stops"],
   handover: ["review", "reviews"],
   failed: ["failure", "failures"],
+  ready: ["issue ready to start", "issues ready to start"],
+  needs_you: ["issue blocked on you", "issues blocked on you"],
 };
 
 /** A reading older than this says when it was taken, since the runner stopped sending fresher ones. */

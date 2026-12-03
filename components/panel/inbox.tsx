@@ -10,17 +10,18 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { JobRow } from "@/db/schema";
+import type { BacklogIssueRow, JobRow } from "@/db/schema";
 import { parseAssessment } from "@/lib/assessment";
-import { INBOX_LABELS, inboxItems, inboxReason, type InboxItem, type InboxKind } from "@/lib/inbox";
+import { INBOX_LABELS, inboxItems, inboxReason, itemHref, itemId, type InboxItem, type InboxKind, type IssueItem, type JobItem } from "@/lib/inbox";
 import { stopLine, stopView } from "@/lib/stop";
 import { AUTONOMY_LABELS, type ReviewSummary } from "@/lib/merge-decision";
 import { sourceLink } from "@/lib/sources/shapes";
 import { cn } from "@/lib/utils";
+import { BlockerList } from "./backlog";
 import type { BoardCard } from "./cards";
 import { Screenshots } from "./screenshots";
 import { EvidenceSummaryList } from "./evidence";
-import { InboxActions } from "./inbox-actions";
+import { InboxActions, IssueActions } from "./inbox-actions";
 import { FullViewToggle, useEscapeToSidePanel, type FullView } from "./full-view";
 import { jobsHref } from "./job-view";
 import { Confidence } from "./merge-decision";
@@ -34,11 +35,13 @@ const KIND_DOT: Record<InboxKind, string> = {
   handover: "bg-primary",
   failed: "bg-destructive",
   stop_unconfirmed: "bg-warning",
+  ready: "bg-success",
+  needs_you: "bg-info",
 };
 
-const itemHref = (key: string) => `/inbox?job=${encodeURIComponent(key)}`;
-
-type Item = InboxItem<JobRow>;
+type Item = InboxItem<JobRow, BacklogIssueRow>;
+type JobEntry = JobItem<JobRow>;
+type IssueEntry = IssueItem<BacklogIssueRow>;
 
 function Row({
   item,
@@ -53,12 +56,14 @@ function Row({
   onFocus: () => void;
   repoLabels: ReadonlyMap<string, string> | undefined;
 }) {
-  const { job, kind } = item;
+  const { kind } = item;
+  const subject = "job" in item ? item.job : item.issue;
+  const id = itemId(item);
   return (
     <Link
-      href={itemHref(job.key)}
+      href={itemHref(id)}
       scroll={false}
-      data-row={job.key}
+      data-row={id}
       onFocus={onFocus}
       aria-current={open ? "true" : undefined}
       className={cn(
@@ -68,9 +73,9 @@ function Row({
     >
       {cursor && <span aria-hidden className="absolute inset-y-0 left-0 w-0.5 bg-foreground" />}
       <span className={cn("size-2 shrink-0 rounded-full", KIND_DOT[kind])} />
-      <span className="hidden w-24 shrink-0 truncate font-mono text-xs text-muted-foreground @lg:block">{job.key}</span>
-      <span className="min-w-0 flex-1 truncate">{job.title}</span>
-      {repoLabels && <span className="hidden w-28 shrink-0 truncate text-xs text-muted-foreground @2xl:block">{repoLabels.get(job.repo)}</span>}
+      <span className="hidden w-24 shrink-0 truncate font-mono text-xs text-muted-foreground @lg:block">{subject.key}</span>
+      <span className="min-w-0 flex-1 truncate">{subject.title}</span>
+      {repoLabels && <span className="hidden w-28 shrink-0 truncate text-xs text-muted-foreground @2xl:block">{repoLabels.get(subject.repo)}</span>}
       <span className="hidden w-32 shrink-0 truncate text-xs text-muted-foreground @sm:block @xl:w-56 @3xl:w-72">{inboxReason(item)}</span>
       <span className="hidden w-36 shrink-0 truncate text-xs text-muted-foreground @2xl:block">{INBOX_LABELS[kind]}</span>
       <span className="hidden w-12 shrink-0 text-right text-xs text-muted-foreground tabular-nums @md:block">
@@ -92,7 +97,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Why({ item }: { item: Item }) {
+function Why({ item }: { item: JobEntry }) {
   const { kind, job, decision } = item;
   switch (kind) {
     case "question":
@@ -290,7 +295,7 @@ function Review({ loaded, prUrl }: { loaded: Loaded; prUrl: string }) {
   );
 }
 
-function Detail({ item, card, fullView }: { item: Item; card: BoardCard | undefined; fullView: FullView }) {
+function JobDetail({ item, card, fullView }: { item: JobEntry; card: BoardCard | undefined; fullView: FullView }) {
   const { job, kind } = item;
   useEscapeToSidePanel(fullView);
   const link = sourceLink(job);
@@ -361,26 +366,87 @@ function Detail({ item, card, fullView }: { item: Item; card: BoardCard | undefi
   );
 }
 
+const ISSUE_WHY: Record<IssueEntry["kind"], string> = {
+  ready: "Every issue that blocked it is done. Queue it and the factory starts it as soon as a runner has room.",
+  needs_you: "Only tasks assigned to people block it. Mark each one done here, or close it in Linear; once the last is done, the issue is ready to start.",
+};
+
+/** A backlog issue that can move forward, with what blocked it and Queue or Mark done. */
+function IssueDetail({ item, fullView }: { item: IssueEntry; fullView: FullView }) {
+  const { issue, kind } = item;
+  useEscapeToSidePanel(fullView);
+  const link = sourceLink(issue);
+  return (
+    <aside aria-label={`${issue.key} details`} className={cn("flex min-h-0 min-w-0 flex-col bg-card", !fullView.full && "border-l")}>
+      <ScrollArea className="min-h-0 flex-1">
+        <div className={cn("@container", fullView.full && "mx-auto w-full max-w-3xl")}>
+          <div className="flex flex-col gap-2 px-4.5 py-4">
+            <div className="flex items-center justify-between font-mono text-xs text-faint">
+              <span>{issue.key}</span>
+              <span className="flex items-center gap-0.5">
+                <FullViewToggle {...fullView} />
+                <Button render={<Link href="/inbox" scroll={false} />} variant="ghost" size="icon-sm" aria-label="Close">
+                  <XIcon />
+                </Button>
+              </span>
+            </div>
+            <h2 className="text-base font-semibold">{issue.title}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline" className="gap-1.5 rounded-md font-normal">
+                <span className={cn("size-1.5 rounded-full", KIND_DOT[kind])} />
+                {INBOX_LABELS[kind]}
+              </Badge>
+              <span className="text-muted-foreground">{issue.repo}</span>
+              <span className="text-muted-foreground">{issue.state}</span>
+              <span className="ml-auto flex flex-wrap gap-2">
+                <Button render={<a href={link.href} target="_blank" rel="noreferrer" />} variant="outline" size="sm">
+                  {link.label}
+                  <ExternalLinkIcon data-icon="inline-end" />
+                </Button>
+              </span>
+            </div>
+          </div>
+          <Section title="Why it's here">
+            <p>{ISSUE_WHY[kind]}</p>
+          </Section>
+          <Section title={`Blocked by · ${issue.blockers.length}`}>
+            <BlockerList blockers={issue.blockers} />
+          </Section>
+        </div>
+      </ScrollArea>
+      <div className="shrink-0 border-t">
+        <div className={cn("px-4.5 py-3.5", fullView.full && "mx-auto w-full max-w-3xl")}>
+          <IssueActions issue={issue} kind={kind} />
+        </div>
+      </div>
+    </aside>
+  );
+}
+
 /** Everything waiting on the owner as one dense list; Enter opens an item's detail and actions on the right. */
 export function Inbox({
   jobs,
+  issues,
   cards,
   selected,
   repoLabels,
   fullView,
 }: {
   jobs: readonly JobRow[];
+  /** Backlog issues; those ready to start or needing the owner first are items. */
+  issues: readonly BacklogIssueRow[];
   cards: readonly BoardCard[];
+  /** The open item, by itemId. */
   selected: string | undefined;
   /** Whether the open item fills the page instead of sitting beside the list. */
   fullView: FullView;
   /** Each repo's short name, while more than one repo has jobs; undefined shows no repo. */
   repoLabels?: ReadonlyMap<string, string>;
 }) {
-  const items = useMemo(() => inboxItems(jobs), [jobs]);
+  const items = useMemo(() => inboxItems(jobs, issues), [jobs, issues]);
   const listRef = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState<string | null>(selected ?? null);
-  const open = items.find((i) => i.job.key === selected);
+  const open = items.find((i) => itemId(i) === selected);
   const full = fullView.full && open !== undefined;
   // In full view the list is hidden and Esc goes back to the side panel, which the detail handles.
   useRowKeys(listRef, { cursor, setCursor, hrefOf: itemHref, closeHref: selected ? "/inbox" : null, enabled: !full });
@@ -391,7 +457,7 @@ export function Inbox({
         <Empty className="border">
           <EmptyHeader>
             <EmptyTitle>Nothing needs you right now.</EmptyTitle>
-            <EmptyDescription>Questions, pull requests ready for your review and failures land here.</EmptyDescription>
+            <EmptyDescription>Questions, pull requests ready for your review, failures and backlog issues ready to start land here.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       </div>
@@ -403,15 +469,23 @@ export function Inbox({
       {!full && (
         <div ref={listRef} className="@container min-h-0 min-w-0 overflow-y-auto">
           <ul aria-label="Needs you">
-            {items.map((item) => (
-              <li key={item.job.key} className="border-b">
-                <Row item={item} open={item === open} cursor={cursor === item.job.key} onFocus={() => setCursor(item.job.key)} repoLabels={repoLabels} />
-              </li>
-            ))}
+            {items.map((item) => {
+              const id = itemId(item);
+              return (
+                <li key={id} className="border-b">
+                  <Row item={item} open={item === open} cursor={cursor === id} onFocus={() => setCursor(id)} repoLabels={repoLabels} />
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
-      {open && <Detail key={open.job.key} item={open} card={cards.find((c) => c.id === open.job.key)} fullView={fullView} />}
+      {open &&
+        ("job" in open ? (
+          <JobDetail key={itemId(open)} item={open} card={cards.find((c) => c.id === open.job.key)} fullView={fullView} />
+        ) : (
+          <IssueDetail key={itemId(open)} item={open} fullView={fullView} />
+        ))}
     </div>
   );
 }

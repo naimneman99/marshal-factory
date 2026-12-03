@@ -1,13 +1,16 @@
 import type { InboxKind } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 
-/** Failures are red; everything else the owner has to act on is amber. */
+/** Failures are red, backlog issues take the inbox's green and blue, and everything else the owner has to act on is amber. */
 export const ATTENTION: Record<InboxKind, { dot: string; text: string; ring: string; edge: string }> = {
   question: { dot: "bg-warning", text: "text-warning", ring: "ring-warning/35", edge: "bg-warning" },
   handover: { dot: "bg-warning", text: "text-warning", ring: "ring-warning/35", edge: "bg-warning" },
   stop_unconfirmed: { dot: "bg-warning", text: "text-warning", ring: "ring-warning/35", edge: "bg-warning" },
   revert_failed: { dot: "bg-destructive", text: "text-destructive", ring: "ring-destructive/35", edge: "bg-destructive" },
   failed: { dot: "bg-destructive", text: "text-destructive", ring: "ring-destructive/35", edge: "bg-destructive" },
+  // Backlog issues the owner can move, in the inbox's colors for them.
+  ready: { dot: "bg-success", text: "text-success", ring: "ring-success/35", edge: "bg-success" },
+  needs_you: { dot: "bg-info", text: "text-info", ring: "ring-info/35", edge: "bg-info" },
 };
 
 /**

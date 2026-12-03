@@ -71,17 +71,20 @@ const runner = loadPlugins(plugins, (await createContext(() => {})) as RunnerCon
 assert.deepEqual(runner.tick.order, [
   "outbox",
   "version",
+  "backlog",
   "claimed",
   "resumed",
   "stopsReconciled",
   "stopsDelivered",
   "pullRequests",
   "demos",
+  "latePullRequests",
   "reconciled",
   "mergeDecisions",
   "mainWatched",
   "untracked",
   "watched",
+  "usageResumed",
   "sandboxes",
   "stopsConfirmed",
   "pairingsExpired",
@@ -103,6 +106,9 @@ for (const name of LAUNCH_STEPS) assert.ok(runner.tick.order.includes(name), `th
   before("version", "launched");
   before("stopsReconciled", "stopsDelivered");
   before("pullRequests", "mergeDecisions");
+  before("pullRequests", "latePullRequests");
+  before("latePullRequests", "mergeDecisions");
+  before("watched", "usageResumed");
   before("reconciled", "mergeDecisions");
   before("stopsDelivered", "sandboxes");
   before("pullRequests", "sandboxes");

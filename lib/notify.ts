@@ -1,5 +1,5 @@
-import type { JobRow, PushSubscriptionRow } from "../db/schema";
-import { INBOX_KINDS, INBOX_LABELS, inboxItems, inboxReason, type InboxJob, type InboxKind } from "./inbox";
+import type { BacklogIssueRow, JobRow, PushSubscriptionRow } from "../db/schema";
+import { INBOX_KINDS, INBOX_LABELS, inboxItems, inboxReason, itemHref, ISSUE_INBOX_KINDS, type InboxIssue, type InboxJob, type InboxKind, type IssueInboxKind, type JobInboxKind } from "./inbox";
 import { mergeDecisionSchema, type MergeDecision } from "./merge-decision";
 import { inQuietHours, type NotificationConfig } from "./notifications";
 import { parseStop } from "./stop";
@@ -8,14 +8,14 @@ import { parseStop } from "./stop";
 // the runner's pass (runner/notify.ts), the notifier behind it (lib/web-push.ts) and the
 // regressions share the rules.
 //
-// An event is an inbox item (lib/inbox.ts) or an update the owners only hear about: a merge the
-// factory did on its own, or a revert of one. Each event has a stable id, so each device hears
-// about it once, and a notification for it carries the id as its tag.
+// An event is an inbox item (lib/inbox.ts), of a job or a backlog issue, or an update the owners
+// only hear about: a merge the factory did on its own, or a revert of one. Each event has a stable
+// id, so each device hears about it once, and a notification for it carries the id as its tag.
 
-export const NOTIFY_KINDS = ["question", "revert_failed", "stop_unconfirmed", "handover", "failed", "merged", "reverted"] as const;
+export const NOTIFY_KINDS = ["question", "revert_failed", "stop_unconfirmed", "handover", "failed", "ready", "needs_you", "merged", "reverted"] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
-export const NOTIFY_TOGGLES = ["questions", "reviews", "failures", "reverts", "stops", "merges"] as const;
+export const NOTIFY_TOGGLES = ["questions", "reviews", "failures", "reverts", "stops", "merges", "backlog"] as const;
 export type NotifyToggle = (typeof NOTIFY_TOGGLES)[number];
 
 export const TOGGLE_LABELS: Record<NotifyToggle, string> = {
@@ -25,6 +25,7 @@ export const TOGGLE_LABELS: Record<NotifyToggle, string> = {
   reverts: "Reverts",
   stops: "Stops not confirmed",
   merges: "Merges by the factory",
+  backlog: "Issues ready to start or needing you first",
 };
 
 export const TOGGLE_OF: Record<NotifyKind, NotifyToggle> = {
@@ -35,6 +36,8 @@ export const TOGGLE_OF: Record<NotifyKind, NotifyToggle> = {
   reverted: "reverts",
   stop_unconfirmed: "stops",
   merged: "merges",
+  ready: "backlog",
+  needs_you: "backlog",
 };
 
 /** Sent during quiet hours too: main is red, or an agent may still be running and spending. */
@@ -44,6 +47,8 @@ export const URGENT: Record<NotifyKind, boolean> = {
   failed: false,
   revert_failed: true,
   stop_unconfirmed: true,
+  ready: false,
+  needs_you: false,
   merged: false,
   reverted: false,
 };
@@ -54,6 +59,8 @@ const EMOJI: Record<NotifyKind, string> = {
   failed: "❌",
   revert_failed: "🚨",
   stop_unconfirmed: "⚠️",
+  ready: "🚀",
+  needs_you: "🙋",
   merged: "✅",
   reverted: "↩️",
 };
@@ -64,14 +71,20 @@ const LABELS: Record<NotifyKind, string> = { ...INBOX_LABELS, merged: "Merged by
 export const NOTIFY_WINDOW_MS = 24 * 3_600_000;
 
 const isInboxKind = (kind: NotifyKind): kind is InboxKind => (INBOX_KINDS as readonly string[]).includes(kind);
+const isIssueKind = (kind: NotifyKind): kind is IssueInboxKind => (ISSUE_INBOX_KINDS as readonly string[]).includes(kind);
 
 export type NotifyJob = InboxJob &
   Pick<JobRow, "id" | "source" | "title" | "url" | "repo" | "attempt" | "provider" | "question" | "stage_summary" | "answered_at" | "responsible_id" | "session_id">;
 
-export type NotifyEvent<J extends NotifyJob = NotifyJob> = {
+export type NotifyIssue = InboxIssue & Pick<BacklogIssueRow, "responsible_id">;
+
+/** What an event is about: a job, or a backlog issue, whose id has a job id's shape. */
+export type NotifySubject = { id: string; key: string; title: string; responsible_id: string | null; session_id: string | null };
+
+export type NotifyEvent = {
   id: string;
   kind: NotifyKind;
-  job: J;
+  subject: NotifySubject;
   at: Date;
   reason: string;
 };
@@ -79,18 +92,35 @@ export type NotifyEvent<J extends NotifyJob = NotifyJob> = {
 const parseDecision = (value: unknown): MergeDecision | null => mergeDecisionSchema.safeParse(value).data ?? null;
 
 /** What tells one occurrence of a kind on a job from the next: a new question or failure is a new stage report. */
-function occurrence(kind: InboxKind, job: NotifyJob) {
+function occurrence(kind: JobInboxKind, job: NotifyJob) {
   if (kind === "stop_unconfirmed") return parseStop(job.stop)?.settledAt ?? "stop";
   return job.stage_at?.toISOString() ?? "stage";
 }
 
 export const eventId = (job: Pick<NotifyJob, "id" | "attempt">, kind: NotifyKind, occurs: string) => `${job.id}:${job.attempt}:${kind}:${occurs}`;
 
-export function notifyEvents<J extends NotifyJob>(jobs: readonly J[]): NotifyEvent<J>[] {
-  const events: NotifyEvent<J>[] = inboxItems(jobs).map((item) => ({
+/** A backlog issue's event: each time it enters ready or needs_you is a new occurrence (backlog_issues.kind_at). */
+export function issueEvents(issues: readonly NotifyIssue[]): NotifyEvent[] {
+  return inboxItems([], issues).flatMap((item) =>
+    "issue" in item && item.issue.kind_at
+      ? [
+          {
+            id: `${item.issue.id}:${item.kind}:${item.issue.kind_at.toISOString()}`,
+            kind: item.kind,
+            subject: { ...item.issue, session_id: null },
+            at: item.at,
+            reason: inboxReason(item),
+          },
+        ]
+      : [],
+  );
+}
+
+export function notifyEvents(jobs: readonly NotifyJob[]): NotifyEvent[] {
+  const events: NotifyEvent[] = inboxItems(jobs).map((item) => ({
     id: eventId(item.job, item.kind, occurrence(item.kind, item.job)),
     kind: item.kind,
-    job: item.job,
+    subject: item.job,
     at: item.at,
     reason: inboxReason(item),
   }));
@@ -100,14 +130,14 @@ export function notifyEvents<J extends NotifyJob>(jobs: readonly J[]): NotifyEve
     if (!merged) continue;
     // A merge an owner approved was theirs to begin with; only the factory's own merges are news.
     if ((merged.via ?? "auto") === "auto") {
-      events.push({ id: eventId(job, "merged", merged.sha), kind: "merged", job, at: new Date(merged.at), reason: `Merged into ${merged.base} as ${merged.sha.slice(0, 7)}.` });
+      events.push({ id: eventId(job, "merged", merged.sha), kind: "merged", subject: job, at: new Date(merged.at), reason: `Merged into ${merged.base} as ${merged.sha.slice(0, 7)}.` });
     }
     const watch = decision.watch;
     if (watch?.state === "reverted") {
       events.push({
         id: eventId(job, "reverted", merged.sha),
         kind: "reverted",
-        job,
+        subject: job,
         at: new Date(merged.at),
         reason: `${merged.base} went red after the merge${watch.failed.length > 0 ? ` (${watch.failed.join(", ")})` : ""}, so the factory reverted it.`,
       });
@@ -151,15 +181,15 @@ const BODY_MAX = 300;
 export type Notice = { title: string; body: string; url: string; tag: string; urgent: boolean };
 
 /** The panel page for an event: the inbox item while it needs someone, else the job's run on the jobs page. */
-export function eventUrl(event: Pick<NotifyEvent, "kind" | "job">) {
-  if (isInboxKind(event.kind)) return `/inbox?${new URLSearchParams({ job: event.job.key })}`;
-  return event.job.session_id ? `/?${new URLSearchParams({ run: event.job.session_id })}` : "/";
+export function eventUrl({ kind, subject }: Pick<NotifyEvent, "kind" | "subject">) {
+  if (isInboxKind(kind)) return itemHref(`${isIssueKind(kind) ? "issue" : "job"}:${subject.key}`);
+  return subject.session_id ? `/?${new URLSearchParams({ run: subject.session_id })}` : "/";
 }
 
-export function renderNotice(event: Pick<NotifyEvent, "id" | "kind" | "job" | "reason">, secrets: readonly string[]): Notice {
+export function renderNotice(event: Pick<NotifyEvent, "id" | "kind" | "subject" | "reason">, secrets: readonly string[]): Notice {
   const clean = (text: string) => redact(text, secrets).replace(/\s+/g, " ").trim();
   return {
-    title: clip(`${EMOJI[event.kind]} ${event.job.key} · ${clean(event.job.title)}`, TITLE_MAX),
+    title: clip(`${EMOJI[event.kind]} ${event.subject.key} · ${clean(event.subject.title)}`, TITLE_MAX),
     body: clip(`${LABELS[event.kind]}: ${clean(event.reason)}`, BODY_MAX),
     url: eventUrl(event),
     tag: event.id,
@@ -193,11 +223,11 @@ export const reaches = (device: Pick<Recipient, "person_id" | "scope">, responsi
  * settings. Quiet hours hold an event back without queueing it: one still open when they end is
  * sent then, and one resolved meanwhile never is.
  */
-export function routeEvent<R extends Recipient>(event: Pick<NotifyEvent, "kind" | "job">, devices: readonly R[], configOf: (personId: string) => NotificationConfig, now: Date) {
+export function routeEvent<R extends Recipient>(event: Pick<NotifyEvent, "kind" | "subject">, devices: readonly R[], configOf: (personId: string) => NotificationConfig, now: Date) {
   const send: R[] = [];
   let held = 0;
   for (const device of devices) {
-    if (!reaches(device, event.job.responsible_id) || device.failed_count >= MAX_FAILURES) continue;
+    if (!reaches(device, event.subject.responsible_id) || device.failed_count >= MAX_FAILURES) continue;
     const config = configOf(device.person_id);
     if (!config.events[TOGGLE_OF[event.kind]]) continue;
     if (!URGENT[event.kind] && inQuietHours(config.quietHours, now)) held++;

@@ -1,4 +1,5 @@
 import type { JobRow } from "../../db/schema";
+import type { Blocker } from "../backlog";
 import type { Stage } from "../events";
 import type { SourceOverrides } from "../ticket-overrides";
 import type { IntentDraft, Verdict } from "../webhooks";
@@ -25,6 +26,21 @@ export type JobDraft<S extends JobSource = JobSource> = {
   sourceState: SourceStateDraftOf<S>;
   /** Who the source says should work the job; null or absent when nobody is. The claim matches it to a person (lib/people.ts). */
   assignee?: SourcePerson | null;
+};
+
+/** An open issue nobody has queued yet, with every issue that blocks it; see lib/backlog.ts. */
+export type BacklogDraft<S extends JobSource = JobSource> = {
+  externalId: string;
+  key: string;
+  title: string;
+  url: string;
+  /** The source's name for the issue's state, such as "Backlog". */
+  state: string;
+  /** What `overrides` reads, so the issue routes to a repo as its claim would. */
+  sourceState: SourceStateDraftOf<S>;
+  assignee: SourcePerson | null;
+  /** Closed ones included. */
+  blockers: Blocker[];
 };
 
 /**
@@ -83,6 +99,12 @@ export interface SourceAdapter<S extends JobSource> {
   reopen(job: Job<S>): Promise<void>;
   /** Puts a failed job where the source's intake offers it again, as a person adding the factory label does; the next claim starts a new attempt. */
   requeue(job: Job<S>): Promise<void>;
+  /** The open issues nobody has queued, with their blockers; a source without it has no backlog. */
+  backlog?(): Promise<BacklogDraft<S>[]>;
+  /** Puts an issue where the source's intake offers it, as a person adding the factory label does. */
+  queue?(externalId: string): Promise<void>;
+  /** Closes an issue as done, as a person would; does nothing once it is closed. */
+  complete?(externalId: string): Promise<void>;
   /** The noun phrase naming the job in messages to the thread, such as "Linear issue FAC-7". */
   describe(job: Pick<Job<S>, "key">): string;
   /**
@@ -102,6 +124,13 @@ export interface SourceAdapter<S extends JobSource> {
   uploadImage?(image: ImageFile): Promise<string>;
   /** The person whose credentials this runner reaches the source with; the runner records their source id (runner/person.ts). */
   viewer?(): Promise<SourcePerson>;
+  /** The line a pull request body carries so that merging it closes the item, such as `Closes #42`. */
+  closingReference?(job: Job<S>): string;
+  /**
+   * What a delivery to the GitHub App's webhook means for this source. The ingest Function serves
+   * /webhooks/github for the App and asks every source; `env` is the Function's, as for SourceWebhook.
+   */
+  appIntent?(event: string, body: unknown, env: Readonly<Record<string, string | undefined>>): IntentDraft | null;
 }
 
 export type LabelGroupSpec = { group: string; children: readonly string[] };
@@ -114,6 +143,8 @@ export type FileDraft = {
   labels?: { group: string; name: string }[];
   /** Plain labels by name, outside any group, such as `review`; created on the team when missing. */
   tags?: string[];
+  /** The repository the job is for, as the panel picked it or its default; a source whose items live in a repository files it there. */
+  repo?: string;
 };
 export type ImageFile = { filename: string; contentType: string; bytes: Uint8Array<ArrayBuffer> };
 export type FiledJob = { key: string; url: string };

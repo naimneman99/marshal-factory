@@ -1,13 +1,20 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { MAX_SCREENSHOT_BYTES, SCREENSHOT_DIR, sniffType, type ScreenshotRef, type ScreenshotType } from "./screenshots";
 
 // The reporter's side of lib/screenshots.ts: reading the attached files on the agent's machine.
 
+/** Where the headless browser writes on a runner's own machine; see lib/local-browser.ts. */
+export const LOCAL_SCREENSHOT_DIR = join(homedir(), ".local/state/marshal-factory/browser");
+
+/** The browser's output dir where this process runs: the sandbox's when its /work exists, else the local one. */
+export const screenshotDir = () => (existsSync(dirname(SCREENSHOT_DIR)) ? SCREENSHOT_DIR : LOCAL_SCREENSHOT_DIR);
+
 export type ReadScreenshot = { ok: true; bytes: Buffer; contentType: ScreenshotType } | { ok: false; reason: string };
 
 /** Reads one attached file from `dir`, refusing anything outside it, too large, or not an image. */
-export function readScreenshot(file: string, dir = SCREENSHOT_DIR): ReadScreenshot {
+export function readScreenshot(file: string, dir = screenshotDir()): ReadScreenshot {
   let path: string;
   let root: string;
   try {
@@ -27,7 +34,7 @@ export function readScreenshot(file: string, dir = SCREENSHOT_DIR): ReadScreensh
 }
 
 /** Every attached file that can't be sent, as one reason each. */
-export const unreadable = (refs: readonly ScreenshotRef[], dir = SCREENSHOT_DIR) =>
+export const unreadable = (refs: readonly ScreenshotRef[], dir = screenshotDir()) =>
   refs.flatMap((ref) => {
     const read = readScreenshot(ref.file, dir);
     return read.ok ? [] : [read.reason];
@@ -42,7 +49,7 @@ type ScreenshotEventFields = { kind: "screenshot"; jobKey: string; stageEventId:
 export function screenshotEvents(
   refs: readonly ScreenshotRef[],
   { jobKey, stageEventId, sessionId, at }: { jobKey: string; stageEventId: string; sessionId: string; at: number },
-  dir = SCREENSHOT_DIR,
+  dir = screenshotDir(),
 ): (ScreenshotEventFields & { eventId: string; sessionId: string; at: number })[] {
   return [...new Set(refs.map((r) => r.file))].flatMap((file) => {
     const read = readScreenshot(file, dir);

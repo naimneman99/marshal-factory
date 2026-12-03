@@ -87,7 +87,8 @@ for (const job of claimed) {
     }
   }
 
-  const start: StageRow = { key: job.key, stage: "queued", stage_at: null, attempt: 1, stage_event_id: null };
+  // A stop is per attempt and only the row's current one is kept, so the replay runs without one.
+  const start: StageRow = { key: job.key, stage: "queued", stage_at: null, attempt: 1, stage_event_id: null, stop: null };
   let asIngested = start;
   let byTable = start;
   const reclaimTo = (attempt: number, why: string) => {

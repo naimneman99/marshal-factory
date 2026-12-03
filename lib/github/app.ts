@@ -70,12 +70,12 @@ export async function githubRequest(
   auth: string,
   method: string,
   path: string,
-  { body, allow = [] }: { body?: unknown; allow?: number[] } = {},
+  { body, allow = [], accept = "application/vnd.github+json" }: { body?: unknown; allow?: number[]; accept?: string } = {},
 ) {
   const res = await fetch(`${api}${path}`, {
     method,
     headers: {
-      accept: "application/vnd.github+json",
+      accept,
       authorization: `Bearer ${auth}`,
       "user-agent": "marshal-factory",
       "x-github-api-version": GITHUB_API_VERSION,
@@ -152,6 +152,25 @@ export function tokenSource({
 }
 
 export type TokenSource = ReturnType<typeof tokenSource>;
+
+/**
+ * Requests on a repo as the App's installation. A cached token GitHub stops accepting (revoked, or
+ * the installation changed) is dropped and minted again once; a second 401 is a real failure.
+ */
+export function installationRequest({ api, tokens }: { api: string; tokens: TokenSource }) {
+  return async (repo: RepoName, method: string, path: string, options?: Parameters<typeof githubRequest>[4]) => {
+    const token = await tokens.get(repo);
+    try {
+      return await githubRequest(api, token, method, path, options);
+    } catch (error) {
+      if (!(error instanceof GitHubError && error.status === 401)) throw error;
+      tokens.evict(repo, token);
+      return githubRequest(api, await tokens.get(repo), method, path, options);
+    }
+  };
+}
+
+export type RepoRequest = ReturnType<typeof installationRequest>;
 
 const onMint = (repo: RepoName) => console.log(JSON.stringify({ at: new Date().toISOString(), event: `github app token minted for ${repo}` }));
 const liveTokens = tokenSource({ api: GITHUB_API, app: () => appCredentials(), onMint });

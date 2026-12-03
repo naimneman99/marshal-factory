@@ -1,6 +1,6 @@
 "use client";
 
-import { ActivityIcon, FolderGit2Icon, InboxIcon, KanbanIcon, type LucideIcon, PanelLeftIcon, ServerIcon, SettingsIcon } from "lucide-react";
+import { ActivityIcon, FolderGit2Icon, InboxIcon, KanbanIcon, ListTodoIcon, type LucideIcon, PanelLeftIcon, ServerIcon, SettingsIcon } from "lucide-react";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -15,12 +15,13 @@ import { cn } from "@/lib/utils";
 /** The layout reads this cookie, so a reload keeps the rail collapsed. */
 export const COLLAPSED_COOKIE = "sidebar_state";
 
-type NavItem = { href: "/inbox" | "/" | "/activity" | "/machines" | "/repositories" | "/settings"; label: string; icon: LucideIcon };
+type NavItem = { href: "/inbox" | "/backlog" | "/" | "/activity" | "/machines" | "/repositories" | "/settings"; label: string; icon: LucideIcon };
 
-/** The jobs come first, led by the inbox of jobs that need the owner. */
+/** The work comes first, led by the inbox of what needs the owner, then what is not queued yet. */
 const NAV: readonly (readonly NavItem[])[] = [
   [
     { href: "/inbox", label: "Inbox", icon: InboxIcon },
+    { href: "/backlog", label: "Backlog", icon: ListTodoIcon },
     { href: "/", label: "Jobs", icon: KanbanIcon },
   ],
   [

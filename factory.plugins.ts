@@ -1,3 +1,4 @@
+import { backlogIntents } from "./runner/intents/backlog";
 import { demoIntents } from "./runner/intents/demos";
 import { inboxIntents } from "./runner/intents/inbox";
 import { jobIntents } from "./runner/intents/jobs";
@@ -13,6 +14,8 @@ import { timer } from "./runner/steps";
 export const plugins = [
   jobIntents,
   inboxIntents,
+  // Queue and Mark done on the inbox's backlog issues.
+  backlogIntents,
   repoIntents,
   // Try demo: runs a job's PR head or merge commit on this machine until the owner stops it.
   demoIntents,

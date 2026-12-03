@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { startTransition, Suspense, use, useMemo, useOptimistic, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
-import type { AgentRow, AuditRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RepoSettingsRow, RunRow } from "@/db/schema";
+import type { AgentRow, AuditRow, BacklogIssueRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RepoSettingsRow, RunRow } from "@/db/schema";
 import { Board } from "./board";
 import { matchesFilter, panelCards, type JobFilter } from "./cards";
 import { splitArchived } from "@/lib/archive";
 import { sandboxState } from "@/lib/execution";
 import { attemptBranch } from "@/lib/factory";
-import { inboxItems } from "@/lib/inbox";
+import { inboxItems, itemId } from "@/lib/inbox";
 import { reportedHarnesses } from "@/lib/machine";
 import { cn } from "@/lib/utils";
 import { groupBy, spendOf } from "./format";
@@ -153,11 +153,12 @@ export function LivePanel({
   archived,
   registry,
   jobs,
+  backlog,
   runs,
   agents,
   machines,
   detail,
-  inboxKey,
+  inboxItem,
 }: {
   view: PanelView;
   /** The jobs page's layout, from ?view or the remembered one. */
@@ -167,15 +168,17 @@ export function LivePanel({
   /** The jobs page shows the archive, from ?archived=1. */
   archived: boolean;
   registry: readonly PanelRepo[];
-  /** The inbox item open on the right, by job key. */
-  inboxKey: string | undefined;
+  /** The inbox item open on the right, by its itemId. */
+  inboxItem: string | undefined;
   jobs: Feed<JobRow>;
+  backlog: Feed<BacklogIssueRow>;
   runs: Feed<RunRow>;
   agents: Feed<AgentRow>;
   machines: Feed<MachineRow>;
   detail: OpenRun | undefined;
 }) {
   const { rows: jobRows } = useFeed(jobs, "/api/live/jobs");
+  const { rows: issueRows } = useFeed(backlog, "/api/live/backlog");
   const { rows: runRows, status } = useFeed(runs, "/api/live/runs");
   const { rows: agentRows } = useFeed(agents, "/api/live/agents");
   const { rows: machineRows } = useFeed(machines, "/api/live/machines");
@@ -209,7 +212,7 @@ export function LivePanel({
     ? jobRows.find((j) => j.key === selectedRun.job_key)
     : undefined;
 
-  const inboxCount = useMemo(() => inboxItems(liveJobs).length, [liveJobs]);
+  const inboxCount = useMemo(() => inboxItems(liveJobs, issueRows).length, [liveJobs, issueRows]);
   const fullView = useFullView();
   // Here rather than in RunDetail, so Esc leaves full view while the run is still loading too.
   useEscapeToSidePanel(selectedRun && detail ? fullView : { ...fullView, full: false });
@@ -228,10 +231,11 @@ export function LivePanel({
   const filter = filterable ? jobFilter : null;
   const listedCards = useMemo(() => (filter ? shownCards.filter((c) => matchesFilter(c, filter)) : shownCards), [shownCards, filter]);
   const stripJobs = useMemo(() => (repo ? jobRows.filter((j) => j.repo === repo) : jobRows), [jobRows, repo]);
-  const shownInbox = useMemo(() => (repo ? inboxItems(shownJobs).length : inboxCount), [repo, shownJobs, inboxCount]);
+  const shownIssues = useMemo(() => (repo ? issueRows.filter((i) => i.repo === repo) : issueRows), [issueRows, repo]);
+  const shownInbox = useMemo(() => (repo ? inboxItems(shownJobs, shownIssues).length : inboxCount), [repo, shownJobs, shownIssues, inboxCount]);
   const inboxOpen = useMemo(
-    () => view === "inbox" && inboxKey !== undefined && inboxItems(shownJobs).some((i) => i.job.key === inboxKey),
-    [view, inboxKey, shownJobs],
+    () => view === "inbox" && inboxItem !== undefined && inboxItems(shownJobs, shownIssues).some((i) => itemId(i) === inboxItem),
+    [view, inboxItem, shownJobs, shownIssues],
   );
   const runFull = fullView.full && selectedRun !== undefined;
   // Below lg an open run takes the whole width, so the list unmounts like in full view and its row keys stop.
@@ -244,7 +248,7 @@ export function LivePanel({
   const content = (() => {
     switch (view) {
       case "inbox":
-        return <Inbox jobs={shownJobs} cards={cards} selected={inboxKey} repoLabels={repoLabels} fullView={fullView} />;
+        return <Inbox jobs={shownJobs} issues={shownIssues} cards={cards} selected={inboxItem} repoLabels={repoLabels} fullView={fullView} />;
       case "jobs":
         return showArchive ? (
           <JobList cards={shownCards} agentsBySession={agentsBySession} selected={detail?.sessionId} machines={machineById} repoLabels={repoLabels} archived />

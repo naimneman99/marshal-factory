@@ -17,7 +17,7 @@ import { sourceLink } from "@/lib/sources/shapes";
 import { parseStop, stopLine, stopView } from "@/lib/stop";
 import { runFeedPath } from "@/lib/run-links";
 import { RUNS_ON_LABELS, ticketRecordSchema } from "@/lib/ticket-overrides";
-import { runsOn } from "./cards";
+import { runsOn, usageResetsAt } from "./cards";
 import { AgentTree } from "./agent-tree";
 import { useArchiveAction, type ArchiveAction } from "./archive-action";
 import { EventFeed } from "./event-feed";
@@ -33,7 +33,7 @@ import { useTryDemo } from "./try-demo";
 import { SandboxSection } from "./sandbox-section";
 import { useFeed, type Feed } from "./sealed";
 import { StageTimeline } from "./stage-timeline";
-import { Time } from "./time";
+import { Time, UsageWait } from "./time";
 import { STAGE_META } from "./stages";
 import { ATTENTION, StatusDot } from "./status-dot";
 
@@ -216,6 +216,7 @@ export function RunDetail({
   const sandboxed = job ? sandboxState(job) !== null : false;
   const where = job && runsOn(job);
   const stopThread = job && (parseStop(job.stop)?.thread ?? job.t3_thread_id);
+  const resetsAt = job && usageResetsAt(job);
   const demo = useTryDemo(job, machineName);
   const live = run.status === "active";
   const needsYou = job ? inboxKind(job) : run.stage === "waiting" ? "question" : null;
@@ -257,7 +258,7 @@ export function RunDetail({
               className={cn("gap-1.5 rounded-md", needsYou ? cn("font-semibold", ATTENTION[needsYou].text) : "font-normal")}
             >
               <StatusDot tone={STAGE_META[stage].dot} live={live} needsYou={needsYou} className="size-1.5" />
-              {STAGE_META[stage].label}
+              {resetsAt ? <UsageWait resetsAt={resetsAt} /> : STAGE_META[stage].label}
               {needsYou && stage !== "waiting" && " · needs you"}
             </Badge>
           )}

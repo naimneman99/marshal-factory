@@ -7,7 +7,7 @@ import { matchesAny } from "./globs";
 // sends it as a screenshot event ahead of the stage event. Ingest keeps the bytes in
 // job_screenshots, keyed by that stage event and the file, and the panel serves them to the owner.
 
-/** Where the sandbox's headless browser writes its screenshots; see browserServer in lib/sandbox.ts. */
+/** Where the sandbox's headless browser writes its screenshots; see browserServer in lib/sandbox.ts, and LOCAL_SCREENSHOT_DIR for a runner's own machine. */
 export const SCREENSHOT_DIR = "/work/browser";
 export const MAX_SCREENSHOTS = 6;
 /** Per image, before base64; a 1280×720 PNG is usually well under it. */
@@ -18,7 +18,7 @@ export const SCREENSHOT_TYPES = ["image/png", "image/jpeg", "image/webp"] as con
 export type ScreenshotType = (typeof SCREENSHOT_TYPES)[number];
 
 export const screenshotRefSchema = z.object({
-  file: z.string().min(1).max(200).describe(`The screenshot file the playwright server wrote, relative to ${SCREENSHOT_DIR} or absolute inside it.`),
+  file: z.string().min(1).max(200).describe(`The screenshot file the playwright server wrote, relative to its output dir (${SCREENSHOT_DIR} in a sandbox) or absolute inside it.`),
   caption: z.string().min(1).max(300).describe("What the screenshot shows: the page, the state, and what to look for."),
 });
 export type ScreenshotRef = z.infer<typeof screenshotRefSchema>;

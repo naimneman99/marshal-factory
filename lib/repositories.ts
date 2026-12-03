@@ -156,6 +156,12 @@ export async function writeDefaultRepo(database: Db, repo: string, by: string, a
 }
 
 
+/** A job key's prefix as a repo may set one for its GitHub issues (lib/factory.ts). */
+const KEY_PREFIX = /^[A-Z][A-Z0-9]{0,9}$/;
+
+/** The Linear team's key, which prefixes Linear's job keys; a repo's prefix must differ, as keys are unique across sources. */
+const linearTeamKey = () => process.env.FACTORY_TEAM_KEY ?? "FAC";
+
 export const repositoryInputSchema = z.object({
   repo: z.string().regex(REPO_NAME, "Name the repo as owner/name."),
   displayName: z
@@ -170,6 +176,15 @@ export const repositoryInputSchema = z.object({
   execution: executionSchema.nullable(),
   autonomy: autonomySchema,
   requireBugbot: z.boolean({ error: "Say whether pull requests wait for Bugbot." }),
+  /** The key prefix of the repo's GitHub issues; empty or null keys them GH-<name>-<n>, absent leaves it as it is. */
+  keyPrefix: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .transform((prefix) => prefix || null)
+    .pipe(z.string().regex(KEY_PREFIX, "A key prefix is a letter and up to 9 more letters or digits, such as CMP.").nullable())
+    .nullish(),
+  queueWhenUnblocked: z.boolean({ error: "Say whether backlog issues queue themselves once unblocked." }),
 });
 export type RepositoryInput = z.input<typeof repositoryInputSchema>;
 export type RepositoryChoice = z.output<typeof repositoryInputSchema>;
@@ -187,6 +202,8 @@ export async function writeRepository(database: Db, choice: RepositoryChoice, by
       execution: choice.execution,
       autonomy: choice.autonomy,
       require_bugbot: choice.requireBugbot,
+      ...(choice.keyPrefix !== undefined && { key_prefix: choice.keyPrefix }),
+      queue_when_unblocked: choice.queueWhenUnblocked,
       updated_at: at,
       updated_by: by,
     })
@@ -211,7 +228,7 @@ const failed = (error: unknown): SettingsOutcome => ({
   message: `Could not save the repository: ${error instanceof Error ? error.message : String(error)}`,
 });
 
-/** Edits one registered repo. The default stays enabled, and display names stay unique, since labels match by them. */
+/** Edits one registered repo. The default stays enabled, display names stay unique, since labels match by them, and so do key prefixes. */
 export async function saveRepository(deps: RepositoryDeps, input: unknown): Promise<SettingsOutcome> {
   const user = await deps.user();
   if (!user || !isOwner(user)) return FORBIDDEN;
@@ -224,6 +241,11 @@ export async function saveRepository(deps: RepositoryDeps, input: unknown): Prom
   if (row.is_default && !choice.enabled) return invalid("The default repository can't be disabled. Make another one the default first.");
   const taken = registry.find((r) => r.repo !== choice.repo && (same(displayName(r), choice.displayName) || same(r.repo, choice.displayName)));
   if (taken) return invalid(`${taken.repo} is already named ${choice.displayName}.`);
+  if (choice.keyPrefix) {
+    if (choice.keyPrefix === linearTeamKey()) return invalid(`${choice.keyPrefix} is the Linear team's key. Pick another prefix, so job keys stay unique.`);
+    const prefixed = registry.find((r) => r.repo !== choice.repo && r.key_prefix === choice.keyPrefix);
+    if (prefixed) return invalid(`${prefixed.repo} already uses the key prefix ${choice.keyPrefix}.`);
+  }
   // Only a changed harness is checked: one kept from before may no longer be reported, and other edits must still save.
   if (choice.provider && choice.provider !== row.provider) {
     const harnesses = await deps.harnesses();
