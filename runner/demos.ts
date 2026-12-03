@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { jobs, repoSettings, type JobRow } from "../db/schema";
-import { DEMO_LOG_LINES, demoRefusal, demoSource, demoUrl, parseDemo, type DemoRecord } from "../lib/demo";
+import { DEMO_LOG_LINES, demoRefusal, demoSource, demoUrl, parseDemo, type DemoRecord, type DemoTarget } from "../lib/demo";
 import { exec } from "../lib/exec";
 import { parseDetail } from "../lib/onboarding";
 import { stateDir } from "../lib/outbox";
@@ -170,12 +170,12 @@ async function fail(job: JobRow, message: string, head?: string): Promise<DemoOu
 }
 
 /**
- * Starts the job's demo at its merge commit once merged, else its PR's current head, replacing one
- * already running: fetches the commit,
+ * Starts the job's demo at its merge commit once merged, else its PR's current head, or with target
+ * main at origin's default branch head, replacing one already running: fetches the commit,
  * checks it out in the demo worktree, reads the recipe there and runs setup and the demo command in
  * a detached process group with PORT set. Every refusal is stored on the job for the panel.
  */
-export async function startDemo(jobId: JobId): Promise<DemoOutcome> {
+export async function startDemo(jobId: JobId, target: DemoTarget = "job"): Promise<DemoOutcome> {
   const job = await loadJob(jobId);
   if (!job) return { demo: "failed", message: `No job ${jobId}.` };
   try {
@@ -191,8 +191,10 @@ export async function startDemo(jobId: JobId): Promise<DemoOutcome> {
     await removeWorktree(checkout, job.key);
     mkdirSync(dir, { recursive: true });
     const ref = `refs/marshal-demo/${job.key}`;
-    const source = demoSource(job);
-    await git(checkout, ["fetch", "--quiet", "origin", `+${source.kind === "merged" ? source.sha : `refs/pull/${pr}/head`}:${ref}`], 180_000);
+    const jobSource = demoSource(job);
+    const source = target === "main" ? ({ kind: "main" } as const) : jobSource;
+    const wanted = source.kind === "main" ? "HEAD" : source.kind === "merged" ? source.sha : `refs/pull/${pr}/head`;
+    await git(checkout, ["fetch", "--quiet", "origin", `+${wanted}:${ref}`], 180_000);
     const head = await git(checkout, ["rev-parse", ref]);
     await git(checkout, ["worktree", "add", "--force", "--detach", worktree, head]);
 
@@ -205,7 +207,7 @@ export async function startDemo(jobId: JobId): Promise<DemoOutcome> {
     } else {
       const stored = await onboardingRecipe(job.repo);
       if (!stored) {
-        const what = source.kind === "merged" ? "the merge commit" : "the PR head";
+        const what = source.kind === "main" ? "the default branch's head" : source.kind === "merged" ? "the merge commit" : "the PR head";
         return await fail(
           job,
           `Neither ${what}, the default branch nor onboarding has ${RECIPE_PATH}, so there is no demo command to run. Onboard the repo from Repositories, or merge its recipe.`,

@@ -23,6 +23,7 @@ import {
 import { REPO_FILTER_COOKIE, repoFilter } from "@/lib/repo-filter";
 import { parseSessionId, runFeedPath } from "@/lib/run-links";
 import { readRegistry } from "@/lib/repositories";
+import { readPullRequests } from "@/lib/github-activity";
 
 async function loadDetail(sessionId: string): Promise<DetailProps> {
   const { jobKey, jobId } = await runJob(sessionId);
@@ -65,7 +66,10 @@ async function Panel({ view, searchParams }: { view: PanelView; searchParams: Pr
   ]);
   const jobView = parseJobView(rawView) ?? parseJobView(jar.get(JOB_VIEW_COOKIE)?.value) ?? "board";
   // After the loads, which check the owner.
-  const registry = await readRegistry(db);
+  const [registry, outsidePrs] = await Promise.all([
+    readRegistry(db),
+    view === "activity" ? readPullRequests(db, { outsideOnly: true, limit: OUTSIDE_PR_LIMIT }) : [],
+  ]);
   return (
     <LivePanel
       view={view}
@@ -78,11 +82,15 @@ async function Panel({ view, searchParams }: { view: PanelView; searchParams: Pr
       runs={runs}
       agents={agents}
       machines={machines}
+      outsidePrs={outsidePrs}
       detail={detail}
       inboxItem={inboxItem(job, issue)}
     />
   );
 }
+
+/** How many PRs opened outside the factory Other activity lists. */
+const OUTSIDE_PR_LIMIT = 30;
 
 /** The inbox, the jobs page (board or list) and the other-activity page share their data, their live feeds and run detail. */
 export function PanelPage({ view, searchParams }: { view: PanelView; searchParams: Promise<Record<string, string | string[] | undefined>> }) {

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { requestReviewDemo } from "@/app/actions/demo";
 import { Button } from "@/components/ui/button";
 import type { JobRow } from "@/db/schema";
-import { demoRefusal, demoSource, parseDemo, type DemoAction } from "@/lib/demo";
+import { demoRefusal, demoSource, parseDemo, type DemoAction, type DemoTarget } from "@/lib/demo";
 import { cn } from "@/lib/utils";
 import { Time } from "./time";
 
@@ -14,9 +14,14 @@ import { Time } from "./time";
  * version (its PR head, or its merge commit once merged) on the job's runner machine, and the box
  * under the header that says where the demo is. Returned together so a failed request shows in the
  * box. Both follow jobs.demo, which the runner keeps current. Before the job's first PR the button
- * shows disabled, saying why. A caller that heads the box itself passes titled: false.
+ * shows disabled, saying why. A caller that heads the box itself passes titled: false; the
+ * repository's section passes target: "main" to run the default branch's head on the job's runner.
  */
-export function useTryDemo(job: JobRow | undefined, machineName: string | null, { titled = true }: { titled?: boolean } = {}) {
+export function useTryDemo(
+  job: JobRow | undefined,
+  machineName: string | null,
+  { titled = true, target = "job" }: { titled?: boolean; target?: DemoTarget } = {},
+) {
   const [busy, setBusy] = useState<DemoAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const demo = job ? parseDemo(job.demo) : null;
@@ -26,13 +31,13 @@ export function useTryDemo(job: JobRow | undefined, machineName: string | null, 
     if (!job) return;
     setBusy(action);
     setError(null);
-    const result = await requestReviewDemo(job.id, action).catch((e: unknown) => ({ ok: false as const, message: String(e) }));
+    const result = await requestReviewDemo(job.id, action, target).catch((e: unknown) => ({ ok: false as const, message: String(e) }));
     if (!result.ok) setError(result.message);
     setBusy(null);
   };
 
   if (!job) return { button: null, status: null };
-  const what = demoSource(job).kind === "merged" ? "the merge commit" : "the PR head";
+  const what = target === "main" ? "the default branch's head" : demoSource(job).kind === "merged" ? "the merge commit" : "the PR head";
 
   const pending = demo?.status === "starting" || demo?.status === "stopping";
   const button =
@@ -70,7 +75,7 @@ export function useTryDemo(job: JobRow | undefined, machineName: string | null, 
         {demo?.status === "running" && (
           <>
             <p className="text-muted-foreground">
-              Running{on} at {demo.source === "merged" ? "the merge commit " : demo.source === "pr" ? "the PR head " : ""}
+              Running{on} at {demo.source === "main" ? "the default branch's head " : demo.source === "merged" ? "the merge commit " : demo.source === "pr" ? "the PR head " : ""}
               <span className="font-mono">{demo.head.slice(0, 7)}</span> since <Time date={new Date(demo.startedAt)} />.{" "}
               {demo.url ? "It answers on the machine's localhost." : "Its window is open on that machine."} Setup runs first, so the first launch can take a while.
             </p>
@@ -83,7 +88,13 @@ export function useTryDemo(job: JobRow | undefined, machineName: string | null, 
               )}
               <Button variant="ghost" size="sm" loading={busy === "start"} onClick={() => void act("start")}>
                 <RotateCwIcon data-icon="inline-start" />
-                {demoSource(job).kind === "merged" ? (demo.source === "merged" ? "Restart" : "Restart at the merge commit") : "Restart at the latest push"}
+                {target === "main"
+                  ? "Restart at main's latest push"
+                  : demoSource(job).kind === "merged"
+                    ? demo.source === "merged"
+                      ? "Restart"
+                      : "Restart at the merge commit"
+                    : "Restart at the latest push"}
               </Button>
             </div>
           </>

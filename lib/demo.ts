@@ -4,7 +4,8 @@ import { mergeDecisionSchema } from "./merge-decision";
 
 // Try demo: the owner runs a job's version of the project from its detail or its inbox item, from its
 // first PR on: the PR head while it is in review, the merge commit once it merged (the PR head when
-// the merge isn't recorded). The job's runner checks that commit out in a throwaway worktree on its
+// the merge isn't recorded). A repository's own Try demo runs its default branch's head instead, so
+// it shows the repo as it is now, merges made outside the factory included. The job's runner checks that commit out in a throwaway worktree on its
 // own machine and runs the recipe's demo command there (a desktop app opens a window on that machine;
 // a web app answers on a localhost URL). One demo per job, kept in jobs.demo, until the owner stops
 // it. Pure, so the panel, the actions, the runner and the regressions share the rules.
@@ -19,8 +20,8 @@ export const demoRecordSchema = z.discriminatedUnion("status", [
     pid: z.number().int().positive(),
     /** The recipe's demo url with $PORT filled in; absent for a demo that opens a window. */
     url: z.string().optional(),
-    /** What head is: the PR head, or the merge commit of a merged job. Absent on demos started before it was kept. */
-    source: z.enum(["pr", "merged"]).optional(),
+    /** What head is: the PR head, a merged job's merge commit, or the default branch's head. Absent on demos started before it was kept. */
+    source: z.enum(["pr", "merged", "main"]).optional(),
     startedAt: z.string(),
   }),
   z.object({ status: z.literal("stopping"), requestedAt: z.string(), machine: z.string().optional() }),
@@ -52,6 +53,13 @@ export function demoSource(job: Pick<JobRow, "stage" | "merge_decision">): { kin
 /** The recipe's demo url for the port the runner picked. */
 export const demoUrl = (template: string | undefined, port: number) => template?.replaceAll("$PORT", String(port)).replaceAll("${PORT}", String(port));
 
+/**
+ * What a start asks to run: the job's own version (demoSource), or the repo's default branch head,
+ * which the repository's Try demo asks for. It rides on the start_demo intent's detail.
+ */
+export type DemoTarget = "job" | "main";
+export const parseDemoTarget = (detail: string | null | undefined): DemoTarget => (detail === "main" ? "main" : "job");
+
 /** Kinds of the panel's two demo requests. */
 export const DEMO_ACTIONS = { start: "start_demo", stop: "stop_demo" } as const;
 export type DemoAction = keyof typeof DEMO_ACTIONS;
@@ -64,10 +72,10 @@ type RepoDemoJob = Pick<JobRow, "repo" | "pr_url" | "stage" | "stage_at" | "clai
 const lastMoved = (job: Pick<JobRow, "stage_at" | "claimed_at">) => (job.stage_at ?? job.claimed_at).getTime();
 
 /**
- * What a repository's detail shows for Try demo, from its jobs. The demo runs one job's version:
- * the job whose demo is up or on its way, so the repo shows it and can stop it; else the newest
- * merged job, whose merge commit is the factory's latest version of the repo; else the newest job
- * with a PR. Null before the repo's first PR. lastPr is the newest PR the factory opened there.
+ * What a repository's detail shows for Try demo, from its jobs. The demo runs the default branch's
+ * head on one job's runner and record: the job whose demo is up or on its way, so the repo shows it
+ * and can stop it; else the newest merged job; else the newest job with a PR. Null before the
+ * repo's first factory PR. lastPr is the newest PR the factory opened there.
  */
 export function repoDemo<J extends RepoDemoJob>(jobs: readonly J[], repo: string) {
   const withPr = jobs.filter((j) => j.repo === repo && j.pr_url !== null);

@@ -21,6 +21,7 @@ import { JobList } from "./job-list";
 import { JOB_VIEW_COOKIE, jobsHref, type JobView } from "./job-view";
 import { NewJobButton } from "./new-job-button";
 import { OtherActivity } from "./other-activity";
+import type { PullRequest } from "@/lib/github-activity";
 import { RunDetail } from "./run-detail";
 import { RunDetailSkeleton } from "./skeletons";
 import { useFeed, type Feed } from "./sealed";
@@ -157,6 +158,7 @@ export function LivePanel({
   runs,
   agents,
   machines,
+  outsidePrs,
   detail,
   inboxItem,
 }: {
@@ -175,6 +177,8 @@ export function LivePanel({
   runs: Feed<RunRow>;
   agents: Feed<AgentRow>;
   machines: Feed<MachineRow>;
+  /** PRs no factory job opened, newest first; loaded for the activity view only. */
+  outsidePrs: readonly PullRequest[];
   detail: OpenRun | undefined;
 }) {
   const { rows: jobRows } = useFeed(jobs, "/api/live/jobs");
@@ -265,7 +269,7 @@ export function LivePanel({
           />
         );
       case "activity":
-        return <OtherActivity runs={unstaged} agentsBySession={agentsBySession} selected={detail?.sessionId} />;
+        return <OtherActivity runs={unstaged} pullRequests={outsidePrs} agentsBySession={agentsBySession} selected={detail?.sessionId} />;
       default: {
         const never: never = view;
         throw new Error(`unknown view ${String(never)}`);
