@@ -373,7 +373,7 @@ try {
 
   // Bugbot: the recipe PR is watched until Bugbot shows up on it or the grace period passes.
   assert.equal(d.bugbotProbe?.pr, `https://github.com/${AGENT}/pull/7`, "the recipe PR is watched for Bugbot");
-  assert.equal(agentRow.require_bugbot, true, "until then Bugbot is required, as for any repo");
+  assert.equal(agentRow.require_bugbot, false, "until then Bugbot isn't required, as for any repo");
   await runner.advanceOnboarding({ only: await ours() });
   assert.ok((await detail(AGENT)).bugbotProbe, "inside the grace period nothing is decided");
   const realNow = runner.onboardingRuntime.now;

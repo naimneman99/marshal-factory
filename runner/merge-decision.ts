@@ -15,6 +15,7 @@ import {
   blockedReason,
   decideMerge,
   OFF_DECISION,
+  type BugbotReview,
   type Decision,
   type MergeDecision,
   type PrFacts,
@@ -46,6 +47,25 @@ import { runnerVerification, startVerification } from "./verify";
 
 export const RECHECK_MS = 15 * 60_000;
 
+/** Once Bugbot ran in a repo it stays trusted for hours; a repo without it is asked again soon, so a fresh install shows up. */
+const BUGBOT_SEEN_MS = 6 * 3_600_000;
+const BUGBOT_UNSEEN_MS = 10 * 60_000;
+const bugbotSeen = new Map<RepoName, { active: boolean; at: number }>();
+
+/** Whether Bugbot has never run in the repo, so a pending review won't come; asked only while the head has no Bugbot run. */
+async function bugbotAbsent(repo: RepoName, review: BugbotReview, now = Date.now()): Promise<boolean> {
+  if (review.state !== "pending") {
+    bugbotSeen.set(repo, { active: true, at: now });
+    return false;
+  }
+  const known = bugbotSeen.get(repo);
+  if (known && now - known.at < (known.active ? BUGBOT_SEEN_MS : BUGBOT_UNSEEN_MS)) return !known.active;
+  // GitHub failing to answer is no proof Bugbot is missing: keep waiting as before.
+  const active = await github.bugbotActive(repo).catch(() => true);
+  bugbotSeen.set(repo, { active, at: now });
+  return !active;
+}
+
 /** `seenAt` is when the factory first saw this head, so a repo without CI is told from CI that hasn't started. */
 async function prFacts(prUrl: string, repo: RepoName, headSha: string, baseRef: string, mergeable: PrFacts["mergeable"], seenAt?: number): Promise<PrFacts> {
   const [files, state, findings] = await Promise.all([
@@ -53,7 +73,8 @@ async function prFacts(prUrl: string, repo: RepoName, headSha: string, baseRef: 
     github.checkState(repo, headSha, { baseRef, seenAt, graceMs: config.factory.noCiGraceMinutes * 60_000 }),
     github.bugbotFindings(prUrl),
   ]);
-  return { headSha, mergeable, files, checks: state.checks, bugbot: { review: state.bugbot, findings } };
+  const absent = await bugbotAbsent(repo, state.bugbot);
+  return { headSha, mergeable, files, checks: state.checks, bugbot: { review: state.bugbot, findings, ...(absent && { absent: true as const }) } };
 }
 
 type Evaluated =

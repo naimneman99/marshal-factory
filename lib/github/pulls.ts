@@ -338,6 +338,17 @@ export function pullsClient({ api, tokens }: { api: string; tokens: TokenSource 
       return (await commitReport(repo, head)).runs.some(isBugbot);
     },
 
+    /** Whether Bugbot left a check run on the head of any of the repo's most recently updated PRs. */
+    async bugbotActive(repo: RepoName, recent = 10): Promise<boolean> {
+      const query = new URLSearchParams({ state: "all", sort: "updated", direction: "desc", per_page: String(recent) });
+      const { json } = await request(repo, "GET", `/repos/${repo}/pulls?${query}`);
+      for (const pull of z.array(pullSchema).parse(json)) {
+        const runs = await request(repo, "GET", `/repos/${repo}/commits/${pull.head.sha}/check-runs?per_page=100`);
+        if (checkRunsSchema.parse(runs.json).check_runs.some(isBugbot)) return true;
+      }
+      return false;
+    },
+
     async bugbotFindings(url: string): Promise<BugbotFinding[]> {
       const { repo, number } = parsePullUrl(url);
       const [owner, name] = repo.split("/");

@@ -18,7 +18,7 @@ const { ingest } = await import("../lib/ingest");
 const { hosts } = await import("../lib/host");
 const { github, bugbotFindingsOf, checkStateOf, pullsClient } = await import("../lib/github/pulls");
 const { parseAssessment } = await import("../lib/assessment");
-const { decideMerge, DEFAULT_POLICY, noCiReason } = await import("../lib/merge-decision");
+const { BUGBOT_ABSENT_GRACE_MS, decideMerge, DEFAULT_POLICY, noCiReason } = await import("../lib/merge-decision");
 const { globToRegExp } = await import("../lib/globs");
 const { readRepoSettings, resolvePolicy, writeRepoAutonomy } = await import("../lib/settings");
 const { decideMerges, RECHECK_MS } = await import("../runner/merge-decision");
@@ -95,7 +95,8 @@ const facts = (over: Partial<PrFacts> = {}): PrFacts => ({
   ...over,
 });
 const input = (over: Partial<DecisionInput> = {}): DecisionInput => ({
-  policy: { ...DEFAULT_POLICY, autonomy: "trial" },
+  // A repo with Bugbot, so its rules are exercised; Bugbot is off by default.
+  policy: { ...DEFAULT_POLICY, autonomy: "trial", requireBugbot: true },
   assessment: assessment(),
   labels: ["factory"],
   pr: facts(),
@@ -156,7 +157,7 @@ handsOver({ pr: facts({ checks: "pending" }), headSeenAt: NOW - 61 * 60_000 }, /
 handsOver({ pr: facts({ checks: "pending", mergeable: "conflicting" }) }, /conflicts/, "a hard failure does not wait for checks");
 
 // --- verified at head
-const auto = { policy: { ...DEFAULT_POLICY, autonomy: "auto" as const } };
+const auto = { policy: { ...DEFAULT_POLICY, autonomy: "auto" as const, requireBugbot: true } };
 handsOver({ evidence: { state: "no_checks" } }, /^No checks defined for this repo\.$/, "a repo with no checks never merges on its own");
 handsOver({ evidence: { state: "failed", sha: "h1", failed: ["test", "build"], passed: 2, total: 4 } }, /^Checks failed at h1: test, build\.$/, "a failed check at the head");
 handsOver({ evidence: { state: "missing" } }, /^Not verified at h1: no checks were reported for it; the run isn't in a cloud sandbox/, "no evidence and nobody to verify");
@@ -215,6 +216,21 @@ assert.equal(decideMerge(input({ ...noBugbot, pr: facts({ bugbot: { review: { st
 assert.equal(decideMerge(input({ ...noBugbot, pr: facts({ bugbot: { review: { state: "failed", conclusion: "timed_out" }, findings: [{ severity: "high", resolved: false }] } }) })).outcome, "merge", "nor its findings");
 assert.deepEqual(decideMerge(input({ ...auto, pr: facts({ checks: "none", bugbot: { review: { state: "pending" }, findings: [] } }) })), { outcome: "pending", reasons: ["Waiting for Bugbot."] }, "required, Bugbot is still waited for");
 handsOver({ ...auto, pr: facts({ checks: "none", bugbot: { review: { state: "pending" }, findings: [] } }), headSeenAt: NOW - 61 * 60_000 }, /^Bugbot didn't finish within 60 minutes\.$/, "until the timeout");
+
+// --- Required, but Bugbot never ran in the repo: a short grace, then a handover that says why
+const absentBugbot = { review: { state: "pending" as const }, findings: [], absent: true as const };
+assert.deepEqual(
+  decideMerge(input({ ...auto, pr: facts({ bugbot: absentBugbot }), headSeenAt: NOW - 5 * 60_000 })),
+  { outcome: "pending", reasons: ["Waiting for Bugbot."] },
+  "a fresh install gets the grace to post its first review",
+);
+handsOver({ ...auto, pr: facts({ bugbot: absentBugbot }), headSeenAt: NOW - BUGBOT_ABSENT_GRACE_MS }, /isn't installed or enabled here/, "after the grace, no hour-long wait");
+assert.equal(decideMerge(input({ ...noBugbot, pr: facts({ bugbot: absentBugbot }), headSeenAt: NOW - 61 * 60_000 })).outcome, "merge", "not required, its absence changes nothing");
+assert.equal(
+  decideMerge(input({ ...auto, pr: facts({ bugbot: { ...absentBugbot, review: { state: "reviewed" } } }), headSeenAt: NOW - 61 * 60_000 })).outcome,
+  "merge",
+  "a review that did arrive counts whatever the repo scan said",
+);
 
 // --- GitHub parsing
 const run = (name: string, status: string, conclusion: string | null) => ({ name, status, conclusion });
@@ -350,9 +366,9 @@ try {
   assert.deepEqual(resolvePolicy(await readRepoSettings(db), REPO), DEFAULT_POLICY, "an unset repo is off with the defaults");
   await writeRepoAutonomy(db, { repo: REPO, autonomy: "trial" }, OWNER, new Date());
   assert.deepEqual(resolvePolicy(await readRepoSettings(db), REPO), { ...DEFAULT_POLICY, autonomy: "trial" });
-  await db.update(repoSettings).set({ require_bugbot: false }).where(eq(repoSettings.repo, REPO));
-  assert.equal(resolvePolicy(await readRepoSettings(db), REPO).requireBugbot, false, "the repo's Require Bugbot review reaches its policy");
+  assert.equal(resolvePolicy(await readRepoSettings(db), REPO).requireBugbot, false, "a new repo doesn't wait for Bugbot: it's a paid Cursor plan");
   await db.update(repoSettings).set({ require_bugbot: true }).where(eq(repoSettings.repo, REPO));
+  assert.equal(resolvePolicy(await readRepoSettings(db), REPO).requireBugbot, true, "the repo's Require Bugbot review reaches its policy");
 
   // Ingest: the pr report's assessment lands on the job and stays in the event.
   const INGEST = await insert("INGEST", { stage: "verifying", stage_at: new Date(Date.now() - 60_000) });
