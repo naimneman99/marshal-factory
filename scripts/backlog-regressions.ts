@@ -15,7 +15,6 @@ const { db } = await import("../db/client");
 const { backlogIssues, intents, jobs, people } = await import("../db/schema");
 const { linearJob } = await import("./fixtures");
 const { factorySchema } = await import("../lib/config");
-const { linearClient } = await import("../lib/linear");
 const { createLinearAdapter, linearOverrides } = await import("../lib/sources/linear");
 const { parseJob, SOURCES } = await import("../lib/sources");
 const { backlogKind, kindSince, ownerTasks } = await import("../lib/backlog");
@@ -75,9 +74,9 @@ assert.equal(kindSince({ kind: "needs_you", at: t0 }, "ready", t1), t1, "switchi
 assert.equal(kindSince({ kind: "ready", at: t0 }, "blocked", t1), null, "outside the inbox kinds there is none");
 assert.equal(kindSince({ kind: "ready", at: t0 }, null, t1), null);
 
-// --- Linear: the backlog read, queue and complete, against a faked API
-type Gql = { query: string; variables: Record<string, unknown> };
-const requests: Gql[] = [];
+// --- Linear: the backlog read, queue and complete, through the adapter with its client faked
+// (scripts/linear-regressions.ts reads the pages and parses the answers)
+const calls: unknown[][] = [];
 const issueNode = (id: string, identifier: string, over: Record<string, unknown> = {}) => ({
   id,
   identifier,
@@ -93,53 +92,47 @@ const relation = (type: string, id: string, identifier: string, state: { name: s
   type,
   issue: { id, identifier, title: `Blocker ${identifier}`, url: `https://linear.app/x/issue/${identifier}`, state, assignee, labels: { nodes: labels.map((name) => ({ name })) } },
 });
-const pages = [
-  {
-    pageInfo: { hasNextPage: true, endCursor: "c1" },
-    nodes: [
-      issueNode("i1", "FAC-1", {
-        assignee: { id: "u-ana", name: "Ana", email: "ana@example.com" },
-        inverseRelations: {
-          nodes: [
-            relation("blocks", "b1", "FAC-10", { name: "Done", type: "completed" }, ["factory"]),
-            relation("blocks", "b2", "OPS-3", { name: "In Progress", type: "started" }, [], { id: "u-bo", name: "Bo", email: null }),
-            relation("related", "b3", "FAC-11", { name: "Todo", type: "unstarted" }, []),
-          ],
-        },
-      }),
-      // Queued already: the intake's, not the backlog's.
-      issueNode("i2", "FAC-2", { state: { name: "Todo", type: "unstarted" }, labels: { nodes: [{ name: "Factory", parent: null }] } }),
-    ],
-  },
-  { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [issueNode("i3", "FAC-3", { state: { name: "Todo", type: "unstarted" } })] },
+const backlogNodes = [
+  issueNode("i1", "FAC-1", {
+    assignee: { id: "u-ana", name: "Ana", email: "ana@example.com" },
+    inverseRelations: {
+      nodes: [
+        relation("blocks", "b1", "FAC-10", { name: "Done", type: "completed" }, ["factory"]),
+        relation("blocks", "b2", "OPS-3", { name: "In Progress", type: "started" }, [], { id: "u-bo", name: "Bo", email: null }),
+        relation("related", "b3", "FAC-11", { name: "Todo", type: "unstarted" }, []),
+      ],
+    },
+  }),
+  // Queued already: the intake's, not the backlog's.
+  issueNode("i2", "FAC-2", { state: { name: "Todo", type: "unstarted" }, labels: { nodes: [{ name: "Factory", parent: null }] } }),
+  issueNode("i3", "FAC-3", { state: { name: "Todo", type: "unstarted" } }),
 ];
-let blockerState = { type: "started" };
-const answer = ({ query, variables }: Gql) => {
-  if (query.includes("issues(first: 100")) return { issues: pages[variables.after === "c1" ? 1 : 0] };
-  if (query.includes("team { states")) {
-    const states = [
-      { id: "s-review", name: "Review", type: "started", position: 2 },
-      { id: "s-shipped", name: "Shipped", type: "completed", position: 4 },
-      { id: "s-done", name: "Done", type: "completed", position: 5 },
-    ];
-    return { issue: { state: blockerState, team: { states: { nodes: variables.id === "other-team" ? states.filter((s) => s.name !== "Done") : states } } } };
-  }
-  if (query.includes("teams(filter")) return { teams: { nodes: [{ id: "T1", key: "FAC", states: { nodes: [{ id: "s-todo", name: "Todo", type: "unstarted" }] } }] } };
-  if (query.includes("issueUpdate")) return { issueUpdate: { success: true } };
-  if (query.includes("labels { nodes { id name } }")) return { issue: { labels: { nodes: [{ id: "l-bug", name: "bug" }] } } };
-  if (query.includes("issueLabels(filter")) return { issueLabels: { nodes: [{ id: "l-factory", team: { id: "T1" } }] } };
-  if (query.includes("commentCreate")) return { commentCreate: { success: true } };
-  throw new Error(`unexpected query ${query}`);
+const workflow = [
+  { id: "s-review", name: "Review", type: "started", position: 2 },
+  { id: "s-shipped", name: "Shipped", type: "completed", position: 4 },
+  { id: "s-done", name: "Done", type: "completed", position: 5 },
+];
+let blockerState = "started";
+const recorded =
+  <A extends unknown[], T>(name: string, answer: (...args: A) => T) =>
+  async (...args: A) => {
+    calls.push([name, ...args]);
+    return answer(...args);
+  };
+const fakeClient = {
+  backlogIssues: recorded("backlogIssues", () => backlogNodes),
+  issueStates: recorded("issueStates", (id: string) => ({ type: blockerState, states: id === "other-team" ? workflow.filter((s) => s.name !== "Done") : workflow })),
+  team: recorded("team", () => ({ id: "T1", states: [{ id: "s-todo", name: "Todo", type: "unstarted" }] })),
+  labelsOf: recorded("labelsOf", () => [{ id: "l-bug", name: "bug" }]),
+  labelId: recorded("labelId", () => "l-factory"),
+  update: recorded("update", () => undefined),
+  comment: recorded("comment", () => true),
 };
-const fakeFetch = (async (_url: string, init: RequestInit) => {
-  const request = JSON.parse(String(init.body)) as Gql;
-  requests.push(request);
-  return Response.json({ data: answer(request) });
-}) as unknown as typeof fetch;
-const adapter = createLinearAdapter(() => ({ client: linearClient("key", { fetch: fakeFetch }), db, limits: factorySchema.parse({}) }));
+const adapter = createLinearAdapter(() => ({ client: fakeClient as never, db, limits: factorySchema.parse({}) }));
+const updates = () => calls.filter(([name]) => name === "update").map(([, ...args]) => args);
 
 const drafts = await adapter.backlog!();
-assert.equal(requests.filter((r) => r.query.includes("issues(first: 100")).length, 2, "every page is read");
+assert.deepEqual(calls, [["backlogIssues", "FAC"]], "the factory team's backlog");
 assert.deepEqual(
   drafts.map((d) => d.key),
   ["FAC-1", "FAC-3"],
@@ -161,29 +154,33 @@ assert.deepEqual(
 );
 assert.equal(backlogKind(fac1!.blockers), "needs_you");
 
-requests.length = 0;
 await adapter.complete!("b2");
-assert.deepEqual(requests.at(-1)!.variables, { id: "b2", input: { stateId: "s-done" } }, "complete moves the blocker to its own team's Done");
 await adapter.complete!("other-team");
-assert.deepEqual(requests.at(-1)!.variables, { id: "other-team", input: { stateId: "s-shipped" } }, "else to the first completed state");
-blockerState = { type: "canceled" };
-requests.length = 0;
+assert.deepEqual(
+  updates(),
+  [
+    ["b2", { stateId: "s-done" }],
+    ["other-team", { stateId: "s-shipped" }],
+  ],
+  "complete moves the blocker to its own team's Done, else to its first completed state",
+);
+blockerState = "canceled";
+calls.length = 0;
 await adapter.complete!("b2");
-assert.ok(!requests.some((r) => r.query.includes("issueUpdate")), "a closed blocker is left alone");
+assert.deepEqual(updates(), [], "a closed blocker is left alone");
 
-requests.length = 0;
 await adapter.queue!("i1");
-assert.deepEqual(requests.at(-1)!.variables, { id: "i1", input: { stateId: "s-todo", addedLabelIds: ["l-factory"], removedLabelIds: [] } }, "queue: Todo with the factory label");
+assert.deepEqual(updates(), [["i1", { stateId: "s-todo", addedLabelIds: ["l-factory"], removedLabelIds: [] }]], "queue: Todo with the factory label");
 
 // A usage-limit wait writes nothing back; any other wait posts its question.
 const waiting = parseJob(
   jobRow(`${ns}-wait`, { stage: "waiting", stage_event_id: "e-limit", question: "Which?", usage_limit: { resetsAt: t1.toISOString(), stage: "implementing", eventId: "e-limit", notice: "limit" } }),
 );
-requests.length = 0;
+calls.length = 0;
 assert.equal(await adapter.writeBack(waiting, { stage: "waiting", eventId: "e-limit" }), false, "a wait for the usage limit asks nobody");
-assert.equal(requests.length, 0, "and sends nothing to Linear");
+assert.equal(calls.length, 0, "and sends nothing to Linear");
 assert.equal(await adapter.writeBack(waiting, { stage: "waiting", eventId: "e-later" }), true, "a later wait is a question");
-assert.ok(requests.some((r) => r.query.includes("commentCreate")), "and posts it");
+assert.deepEqual(calls.map(([name]) => name), ["comment"], "and posts it");
 
 // --- the inbox: jobs and backlog issues in one list
 const at = (iso: string) => new Date(iso);
