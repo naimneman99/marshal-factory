@@ -1,0 +1,1 @@
+ALTER TABLE "repo_settings" ALTER COLUMN "require_bugbot" SET DEFAULT false;

@@ -323,6 +323,13 @@
       "when": 1796270005802,
       "tag": "0045_repo_key_prefix",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796274193059,
+      "tag": "0046_repo_bugbot_off_by_default",
+      "breakpoints": true
     }
   ]
 }
