@@ -9,6 +9,8 @@ import {
   dismissJob as dismiss,
   fileFollowUp as followUp,
   intentOutcome as outcome,
+  markBlockerDone as markDone,
+  queueIssue as queue,
   requestChanges as changes,
   retryFailed as retryJob,
   retryStop as retry,
@@ -52,6 +54,14 @@ export async function retryFailed(jobId: JobId, requestId: string, note: string)
 
 export async function dismissJob(jobId: JobId) {
   return dismiss(deps, jobId);
+}
+
+export async function queueIssue(issueId: string, requestId: string) {
+  return queue(deps, issueId, requestId);
+}
+
+export async function markBlockerDone(issueId: string, blockerId: string, requestId: string) {
+  return markDone(deps, issueId, blockerId, requestId);
 }
 
 export async function inboxIntentOutcome(intentId: string) {

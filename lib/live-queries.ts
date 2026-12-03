@@ -2,7 +2,7 @@ import { createRealtime } from "@neon/realtime/server";
 import { drizzleAdapter } from "@neon/realtime-drizzle";
 import { and, asc, desc, eq, getTableColumns, ne } from "drizzle-orm";
 import { db } from "@/db/client";
-import { agents, auditLog, events, jobEvidence, jobs, machines, runs } from "@/db/schema";
+import { agents, auditLog, backlogIssues, events, jobEvidence, jobs, machines, runs } from "@/db/schema";
 import { isJobKey } from "@/lib/factory";
 import type { JobId } from "@/lib/sources/shapes";
 import { assertOwner } from "@/lib/auth/server";
@@ -67,6 +67,16 @@ export const jobsQuery = () =>
     .from(jobs)
     .orderBy(desc(jobs.claimed_at))
     .limit(JOB_LIMIT);
+
+export const BACKLOG_LIMIT = 500;
+
+/** Every backlog issue; the Backlog page, the inbox and its count group and filter them in the browser. */
+export const backlogQuery = () =>
+  db
+    .select(getTableColumns(backlogIssues))
+    .from(backlogIssues)
+    .orderBy(asc(backlogIssues.id))
+    .limit(BACKLOG_LIMIT);
 
 export const machinesQuery = () =>
   db.select(getTableColumns(machines)).from(machines).orderBy(asc(machines.name), asc(machines.id));

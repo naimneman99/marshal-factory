@@ -1,8 +1,20 @@
 "use client";
 
-import { FilePlusIcon, GitMergeIcon, MessageSquareReplyIcon, OctagonXIcon, RotateCcwIcon, SendIcon, XIcon } from "lucide-react";
+import { CheckIcon, FilePlusIcon, GitMergeIcon, MessageSquareReplyIcon, OctagonXIcon, PlayIcon, RotateCcwIcon, SendIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { answerQuestion, approveMerge, closeJob, dismissJob, fileFollowUp, inboxIntentOutcome, requestChanges, retryFailed, retryStop } from "@/app/actions/inbox";
+import {
+  answerQuestion,
+  approveMerge,
+  closeJob,
+  dismissJob,
+  fileFollowUp,
+  inboxIntentOutcome,
+  markBlockerDone,
+  queueIssue,
+  requestChanges,
+  retryFailed,
+  retryStop,
+} from "@/app/actions/inbox";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -20,8 +32,18 @@ import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { toastManager } from "@/components/ui/toast";
-import type { JobRow } from "@/db/schema";
-import { followUpHint, INBOX_ACTIONS, MAX_FEEDBACK_CHARS, MAX_FOLLOW_UP_CHARS, MAX_RETRY_NOTE_CHARS, type InboxAction, type InboxKind } from "@/lib/inbox";
+import type { BacklogIssueRow, JobRow } from "@/db/schema";
+import { ownerTasks } from "@/lib/backlog";
+import {
+  followUpHint,
+  INBOX_ACTIONS,
+  MAX_FEEDBACK_CHARS,
+  MAX_FOLLOW_UP_CHARS,
+  MAX_RETRY_NOTE_CHARS,
+  type InboxAction,
+  type IssueInboxKind,
+  type JobInboxKind,
+} from "@/lib/inbox";
 import type { InboxOutcome, IntentOutcome } from "@/lib/inbox-actions";
 import type { MergeDecision } from "@/lib/merge-decision";
 
@@ -207,7 +229,7 @@ function ApproveButton({ job, headSha, disabled, loading, onApprove }: { job: Jo
   );
 }
 
-function CloseButton({ job, kind, disabled, loading, onClose }: { job: JobRow; kind: InboxKind; disabled: boolean; loading: boolean; onClose: (reason: string) => void }) {
+function CloseButton({ job, kind, disabled, loading, onClose }: { job: JobRow; kind: JobInboxKind; disabled: boolean; loading: boolean; onClose: (reason: string) => void }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const failing = kind !== "failed";
@@ -258,7 +280,7 @@ export function InboxActions({
   reviewReady,
 }: {
   job: JobRow;
-  kind: InboxKind;
+  kind: JobInboxKind;
   decision: MergeDecision | null;
   headSha: string | null;
   reviewReady: boolean;
@@ -353,6 +375,58 @@ export function InboxActions({
         />
       )}
       {buttons}
+      <Waiting busy={busy} />
+      {error && (
+        <Alert variant="error">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+    </div>
+  );
+}
+
+/** Queue on an issue ready to start, or Mark done on each owner task blocking it; any runner carries them out. */
+export function IssueActions({ issue, kind }: { issue: BacklogIssueRow; kind: IssueInboxKind }) {
+  const { busy, error, run } = useInboxAction();
+  const [marking, setMarking] = useState<string | null>(null);
+  const disabled = busy !== null;
+  const requestId = () => crypto.randomUUID();
+  return (
+    <div className="flex flex-col gap-3">
+      {kind === "ready" && (
+        <div className="flex items-center gap-3">
+          <p className="min-w-0 flex-1 text-xs text-muted-foreground">Moves it to Todo with the factory label, as adding the label in Linear would.</p>
+          <Button size="sm" disabled={disabled} loading={busy?.action === "queue"} onClick={() => void run("queue", () => queueIssue(issue.id, requestId()), "Queued.")}>
+            <PlayIcon data-icon="inline-start" />
+            Queue
+          </Button>
+        </div>
+      )}
+      {kind === "needs_you" && (
+        <ul aria-label="Your tasks" className="flex flex-col gap-2">
+          {ownerTasks(issue.blockers).map((task) => (
+            <li key={task.externalId} className="flex min-w-0 items-center gap-3">
+              <span className="min-w-0 flex-1 truncate">
+                <span className="font-mono text-xs text-muted-foreground">{task.key}</span> {task.title}
+                {task.assignee?.name && <span className="text-xs text-muted-foreground"> · {task.assignee.name}</span>}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                loading={busy?.action === "mark_done" && marking === task.externalId}
+                onClick={() => {
+                  setMarking(task.externalId);
+                  void run("mark_done", () => markBlockerDone(issue.id, task.externalId, requestId()), "Marked done.");
+                }}
+              >
+                <CheckIcon data-icon="inline-start" />
+                Mark done
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       <Waiting busy={busy} />
       {error && (
         <Alert variant="error">
