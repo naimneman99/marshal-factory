@@ -80,6 +80,9 @@ for (const event of ["installation", "installation_repositories", "issues", "che
   assert.equal(githubIntent(event, { action: "created" }), null, `a ${event} delivery carries no intent`);
 }
 
+// The ingest Function reads its scope from the env, and Bun loads .env.local into it: pin what the fixtures use.
+process.env.FACTORY_TEAM_KEY = opts.FACTORY_TEAM_KEY;
+process.env.FACTORY_LABEL = opts.FACTORY_LABEL;
 process.env.LINEAR_WEBHOOK_SECRET = secret;
 process.env.GITHUB_APP_WEBHOOK_SECRET = secret;
 const { default: ingestFunction } = await import("../functions/ingest/index");
