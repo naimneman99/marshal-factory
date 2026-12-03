@@ -7,13 +7,14 @@ import { hosts, isHibernated } from "../../lib/host";
 import { factoryPlaybook, jobExecution } from "../../lib/playbook";
 import { runnerEventId } from "../../lib/stages";
 import { readHarnesses } from "../../lib/t3-state";
+import { usageWaitSummary, type UsageLimitNotice, type UsageLimitRecord } from "../../lib/usage-limit";
 import { nudgeMessage, watch } from "../../lib/watchdog";
 import { config } from "../config";
 import { postEvent } from "../ingest-client";
 import { threads } from "../threads";
 import { IN_FLIGHT, mine } from "./shared";
 
-/** Nudges stuck runs once, then fails them; see lib/watchdog.ts for when a run counts as stuck. */
+/** Nudges stuck runs once, then fails them, and parks runs stopped on the usage limit; see lib/watchdog.ts for when a run counts as stuck. */
 export async function watchdog() {
   const working = await db
     .select({
@@ -32,19 +33,25 @@ export async function watchdog() {
     if (isHibernated(job)) continue;
     const now = new Date();
     const host = hosts.forJob(job);
+    const thread = await threads.read(job.t3_thread_id, host);
     const action = watch(
       {
         stage: job.stage,
         lastEventAt: lastEventAt ?? job.updated_at,
         nudgedAt: job.nudged_at,
         nudgedStage: job.nudged_stage,
-        thread: await threads.state(job.t3_thread_id, host),
+        thread: thread.state,
+        lastMessage: thread.lastMessage,
         tracked: jobTracked(job, drivers),
         now,
       },
       config.factory,
     );
     if (action.kind === "ok") continue;
+    if (action.kind === "usage_wait") {
+      if (await waitForReset(job, action, now)) actions.push(`${job.key}:usage`);
+      continue;
+    }
     if (action.kind === "reset") {
       await db.update(jobs).set({ nudged_at: null, nudged_stage: null }).where(eq(jobs.id, job.id));
       continue;
@@ -77,6 +84,33 @@ export async function watchdog() {
     if (await watchdogFail(job, action.reason, now)) actions.push(`${job.key}:failed`);
   }
   return actions;
+}
+
+/**
+ * Moves a run that stopped on the usage limit to waiting until the reset. The record goes on the
+ * row first, keyed on the event that moves the job, so a post that fails is redone by the next pass
+ * with the same event, and a report that landed since this pass looked wins.
+ */
+async function waitForReset(job: JobRow, limit: UsageLimitNotice, now: Date) {
+  const eventId = runnerEventId("usage", job.external_id, job.attempt, job.stage_event_id ?? job.stage);
+  const record: UsageLimitRecord = { resetsAt: limit.resetsAt.toISOString(), stage: job.stage, eventId, notice: limit.notice };
+  const recorded = await db
+    .update(jobs)
+    // The wait starts the stage afresh: a nudge from before it must not fail the resumed run early.
+    .set({ usage_limit: record, nudged_at: null, nudged_stage: null })
+    .where(and(eq(jobs.id, job.id), eq(jobs.stage, job.stage), sql`${jobs.stage_event_id} is not distinct from ${job.stage_event_id}`))
+    .returning({ key: jobs.key });
+  if (recorded.length === 0) return false;
+  await postEvent({
+    eventId,
+    sessionId: job.session_id ?? runnerEventId("usage", job.external_id),
+    at: now.getTime(),
+    kind: "stage",
+    stage: "waiting",
+    summary: usageWaitSummary(limit.resetsAt, now),
+    jobKey: job.key,
+  });
+  return true;
 }
 
 /** Each harness instance's driver. Tracking depends on the driver, not the instance id: a renamed Claude Code instance still reports. */

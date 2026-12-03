@@ -43,18 +43,22 @@ export const builtinSteps = [
     run: () => ops.deliverStops(),
   }),
   defineStep({ name: "pullRequests", after: ["outbox"], run: () => ops.checkPullRequests() }),
+  // A failed job's late PR. After the PR check, which follows a PR the job already had.
+  defineStep({ name: "latePullRequests", after: ["outbox", "pullRequests"], run: () => ops.adoptLatePullRequests() }),
   defineStep({ name: "reconciled", after: ["outbox"], run: () => ops.reconcileUsage() }),
   defineStep({
     name: "mergeDecisions",
-    // After the PR check, so a merged or conflicting PR has already left pr; after the usage
-    // reconcile, so a run that just opened its PR is decided on its latest cost.
-    after: ["outbox", "pullRequests", "reconciled"],
+    // After the PR check, so a merged or conflicting PR has already left pr, and an adopted one is in
+    // it; after the usage reconcile, so a run that just opened its PR is decided on its latest cost.
+    after: ["outbox", "pullRequests", "latePullRequests", "reconciled"],
     run: () => decideMerges(),
   }),
   defineStep({ name: "mainWatched", after: ["outbox"], run: () => watchMerges() }),
   // Harnesses without hooks report no stage or PR; read them from GitHub and the thread instead.
   defineStep({ name: "untracked", after: ["outbox"], run: () => inferUntracked() }),
   defineStep({ name: "watched", after: ["outbox"], run: () => ops.watchdog() }),
+  // After the watchdog, so a thread sent on this tick is not read before its new turn starts.
+  defineStep({ name: "usageResumed", after: ["outbox", "watched"], run: () => ops.resumeUsageLimited() }),
   defineStep({
     name: "sandboxes",
     // After the stops and the PR check, so a finished job gives its slot back before this tick's launches.
