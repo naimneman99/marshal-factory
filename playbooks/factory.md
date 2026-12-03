@@ -1,6 +1,6 @@
 ---
 extends: bug-fix, feature, opening-a-pr, babysit
-when: Resolving one Linear issue unattended on a `factory/<KEY>` branch that marshal-factory started, where the first message carries the issue.
+when: Resolving one issue (Linear or GitHub) unattended on a `factory/<KEY>` branch that marshal-factory started, where the first message carries the issue.
 ---
 
 # Factory run
@@ -30,7 +30,7 @@ No human reads this thread while it runs. The supervision panel and the pull req
 
 ## Resumed runs
 
-A run that stopped in `waiting` resumes when the reporter answers on Linear. The factory then sends this thread a message that quotes your question and the answer, or starts a fresh thread on the same branch with both in its first message.
+A run that stopped in `waiting` resumes when the reporter answers on the issue. The factory then sends this thread a message that quotes your question and the answer, or starts a fresh thread on the same branch with both in its first message.
 
 1. Start again at Triage and call `report_stage` with `stage: "triage"`. Keep the branch and any commits already on it.
 2. The answer is the spec. Where it picks an option you offered, build that option and nothing the reporter did not ask for. Where it adds a request, include it.
@@ -51,7 +51,7 @@ When the factory tells this thread that its PR conflicts with main, the board ha
 
 Every run ends one of three ways: the factory merges it, it hands it over to the owner for review, or you asked before building (`waiting`). If the issue is open enough that different readings give different features, report `waiting` before building.
 
-1. Write down how you read the issue and every assumption you filled a gap with. Issues are often underspecified; that is fine. Put the assumptions in the PR body under a heading `Assumptions I made`, one bullet each; the factory copies them to the Linear comment.
+1. Write down how you read the issue and every assumption you filled a gap with. Issues are often underspecified; that is fine. Put the assumptions in the PR body under a heading `Assumptions I made`, one bullet each; the factory copies them to its comment on the issue.
 2. Run `factory-verify` on the pushed head, as in Standing rules.
 3. Recommend `merge` when you are confident you built what the issue asked for and that it works. Additive changes the issue asked for, such as new exports or new endpoints, are fine.
 4. Recommend `handover` only when you are not confident: you are unsure what the issue meant, unsure about an assumption you had to make, or you could not show the change works. Say why in one or two sentences.
@@ -70,7 +70,7 @@ When you report `pr`, pass `assessment`: `recommendation`, `interpretation`, `as
 - **Before** "Delegate code-writing to a subagent using your configured feature model" call `report_stage` with `stage: "implementing"`.
 - **Before** "Verify on the matching surface." call `report_stage` with `stage: "verifying"`. Run the repo's lint, typecheck, tests and build locally before you push.
 - **In** "Use Conventional Commits in the form `type(scope): subject`." prefix the title with the issue key, as in `FAC-2 fix(search): match item names case-insensitively`.
-- **After** "Drop a section when it has nothing to say." start the body with a line that links the issue, as in `Linear: [FAC-2](<issue url>)`.
+- **After** "Drop a section when it has nothing to say." start the body with a line that links the issue: for a Linear issue, as in `Linear: [FAC-2](<issue url>)`; for a GitHub issue, the closing line the first message names, as in `Closes #42`.
 - **Replace** "Opening a PR does not start a babysit." with: In a factory run, opening the PR starts a `drive` babysit of that one PR right away. The factory run is the standing request to get it green.
 - **Replace** "Run `drive` and `background` under `/loop` in dynamic mode." with: Run the watcher in the foreground and rerun it until it returns a verdict. Do not use `/loop` or scheduled wakeups: once the turn ends, nothing wakes this thread.
 - **After** "Babysitting never authorizes merging." when the watcher reports `READY`, or owner approval is the only blocker left, run `factory-verify` on the pushed head, then call `report_stage` with `stage: "pr"`, the `prUrl`, a summary of the CI and review state, and your merge assessment. Then end the turn. If CI or a bot finding still fails after three fix rounds, report `failed` with the PR URL in the summary.

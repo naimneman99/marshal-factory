@@ -5,12 +5,15 @@ import type { Job, JobSource } from "../../lib/sources/types";
 // The text a job's thread gets at launch, and the source's private images saved next to it.
 
 export function launchMessage(job: Job) {
+  const source = sourceFor(job.source);
   const ownerNote = ownerNoteSection(job);
+  const closing = source.closingReference?.(job);
   return [
-    `Work ${sourceFor(job.source).describe(job)}: ${job.title}`,
+    `Work ${source.describe(job)}: ${job.title}`,
     job.url,
     "",
     "This is an unattended marshal-factory run. Follow the factory playbook named under Factory playbook at the end of this message. Report every stage with the report_stage tool, never ask in this thread, never merge yourself: end with a merge assessment and the factory decides. Before you report pr, run factory-verify on the commit you pushed (the report_stage reply for verifying names the command); the factory merges only a head whose checks passed there.",
+    ...(closing ? ["", `Start the pull request body with the line \`${closing}\`, so merging the pull request closes the issue.`] : []),
     "",
     "## Issue",
     "",
