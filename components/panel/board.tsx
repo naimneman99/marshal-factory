@@ -2,9 +2,10 @@ import type { AgentRow, MachineRow, RunRow } from "@/db/schema";
 import { cn } from "@/lib/utils";
 import { STAGES } from "@/lib/events";
 import { t3ThreadLink } from "@/lib/machine";
-import { t3EnvironmentId, type BoardCard } from "./cards";
+import { needsYouFirst, t3EnvironmentId, type BoardCard } from "./cards";
 import { StageCard } from "./run-card";
 import { STAGE_META } from "./stages";
+import { NeedsYouCount } from "./status-dot";
 
 /** A local thread whose stop couldn't be confirmed opens in its machine's T3; a sandbox's has no direct link. */
 function stopT3Href(card: BoardCard, machines: ReadonlyMap<string, MachineRow>) {
@@ -35,7 +36,7 @@ export function Board({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 divide-x overflow-x-auto overflow-y-hidden">
       {columns.map((stage) => {
-        const items = cards.filter((c) => c.stage === stage);
+        const items = needsYouFirst(cards.filter((c) => c.stage === stage));
         return (
           <section
             key={stage}
@@ -47,6 +48,7 @@ export function Board({
               <span className={cn("size-2 rounded-full", STAGE_META[stage].dot)} />
               {STAGE_META[stage].label}
               <span className="text-xs text-muted-foreground tabular-nums">{items.length}</span>
+              <NeedsYouCount count={items.filter((c) => c.needsYou).length} className="ms-auto" />
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-y-contain p-2">
               {items.length === 0 && <p className="px-1 text-xs text-faint">None</p>}

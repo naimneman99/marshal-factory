@@ -21,8 +21,8 @@ export function PageSkeleton({ title, children }: { title: string; children: Rea
 
 function StatsSkeleton() {
   return (
-    <div className="grid grid-cols-5 gap-px border-b bg-border">
-      {Array.from({ length: 5 }, (_, i) => (
+    <div className="grid grid-cols-2 gap-px md:grid-cols-4 border-b bg-border">
+      {Array.from({ length: 4 }, (_, i) => (
         <div key={i} className="flex flex-col gap-2 bg-background px-4 py-3">
           <Skeleton className="h-3 w-16" />
           <Skeleton className="h-6 w-10" />

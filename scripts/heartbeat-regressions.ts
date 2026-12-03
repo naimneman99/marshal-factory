@@ -143,6 +143,7 @@ const ok = {
   disk: async () => ({ freeBytes: 1, totalBytes: 2 }),
   capacity: async () => ({ max: 2, inFlight: 0 }),
   version: async () => ({ commit: "a".repeat(40), migration: "0039_failed_job_retry", behind: 0 }),
+  planUsage: async () => "unknown" as const,
 };
 const inventoryA = inventorySchema.parse({
   runnerSha: "a".repeat(40),

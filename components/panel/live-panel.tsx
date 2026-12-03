@@ -1,13 +1,13 @@
 "use client";
 
-import { ArchiveIcon, InboxIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { startTransition, Suspense, use, useMemo, useOptimistic, useSyncExternalStore, type ComponentProps } from "react";
+import { startTransition, Suspense, use, useMemo, useOptimistic, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import type { AgentRow, AuditRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RepoSettingsRow, RunRow } from "@/db/schema";
 import { Board } from "./board";
-import { panelCards } from "./cards";
+import { matchesFilter, panelCards, type JobFilter } from "./cards";
 import { splitArchived } from "@/lib/archive";
 import { sandboxState } from "@/lib/execution";
 import { attemptBranch } from "@/lib/factory";
@@ -222,6 +222,12 @@ export function LivePanel({
   const repo = options.some((o) => o.repo === repoChoice) ? repoChoice : null;
   const shownJobs = useMemo(() => (repo ? liveJobs.filter((j) => j.repo === repo) : liveJobs), [liveJobs, repo]);
   const shownCards = useMemo(() => (repo ? cards.filter((c) => c.repo === repo) : cards), [cards, repo]);
+  // The strip's Working and Needs you tiles filter the live board and list; the archive has neither.
+  const [jobFilter, setJobFilter] = useState<JobFilter | null>(null);
+  const filterable = view === "jobs" && !showArchive;
+  const filter = filterable ? jobFilter : null;
+  const listedCards = useMemo(() => (filter ? shownCards.filter((c) => matchesFilter(c, filter)) : shownCards), [shownCards, filter]);
+  const stripJobs = useMemo(() => (repo ? jobRows.filter((j) => j.repo === repo) : jobRows), [jobRows, repo]);
   const shownInbox = useMemo(() => (repo ? inboxItems(shownJobs).length : inboxCount), [repo, shownJobs, inboxCount]);
   const inboxOpen = useMemo(
     () => view === "inbox" && inboxKey !== undefined && inboxItems(shownJobs).some((i) => i.job.key === inboxKey),
@@ -234,7 +240,7 @@ export function LivePanel({
   const repoSelect = options.length > 0 && <RepoSelect options={options} value={repo} onChange={pickRepo} />;
 
   const meta = viewMeta(view);
-  const active = runRows.filter((r) => r.status === "active").length;
+  const activeSessions = unstaged.filter((r) => r.status === "active").length;
   const content = (() => {
     switch (view) {
       case "inbox":
@@ -243,9 +249,16 @@ export function LivePanel({
         return showArchive ? (
           <JobList cards={shownCards} agentsBySession={agentsBySession} selected={detail?.sessionId} machines={machineById} repoLabels={repoLabels} archived />
         ) : jobView === "board" ? (
-          <Board cards={shownCards} agentsBySession={agentsBySession} selected={detail?.sessionId} machines={machineById} repoLabels={repoLabels} />
+          <Board cards={listedCards} agentsBySession={agentsBySession} selected={detail?.sessionId} machines={machineById} repoLabels={repoLabels} />
         ) : (
-          <JobList cards={shownCards} agentsBySession={agentsBySession} selected={detail?.sessionId} machines={machineById} repoLabels={repoLabels} />
+          <JobList
+            cards={listedCards}
+            agentsBySession={agentsBySession}
+            selected={detail?.sessionId}
+            machines={machineById}
+            repoLabels={repoLabels}
+            filtered={filter !== null}
+          />
         );
       case "activity":
         return <OtherActivity runs={unstaged} agentsBySession={agentsBySession} selected={detail?.sessionId} />;
@@ -277,12 +290,6 @@ export function LivePanel({
                   Archived {archivedCards.length}
                 </Button>
               )}
-              {inboxCount > 0 && (
-                <Button render={<Link href="/inbox" />} variant="ghost" size="sm" className="text-muted-foreground">
-                  <InboxIcon data-icon="inline-start" />
-                  {inboxCount} {inboxCount === 1 ? "needs" : "need"} you
-                </Button>
-              )}
               <NewJobButton harnesses={enabledHarnesses} repos={registry} />
             </>
           ) : view === "inbox" ? (
@@ -291,7 +298,15 @@ export function LivePanel({
         }
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <StatsStrip runs={runRows} agentsBySession={agentsBySession} startOfToday={startOfToday} />
+        <StatsStrip
+          cards={view === "jobs" ? shownCards : liveCards.filter((c) => !repo || c.repo === repo)}
+          jobs={stripJobs}
+          machines={machineRows}
+          agentsBySession={agentsBySession}
+          startOfToday={startOfToday}
+          repoLabels={repoLabels}
+          filter={filterable ? { value: jobFilter, onChange: setJobFilter } : undefined}
+        />
         <div className={cn("grid min-h-0 flex-1 grid-cols-1", selectedRun && !runFull && "lg:grid-cols-[minmax(0,1fr)_min(600px,46%)]")}>
           {/* Below lg an open run takes the whole width; closing it brings the page back. The class covers the first paint. */}
           {!runCovers && <div className={cn("contents", selectedRun && "max-lg:hidden")}>{content}</div>}
@@ -338,8 +353,14 @@ export function LivePanel({
       </div>
       <PanelFooter
         status={status}
-        note={[`${active} active`, sandboxNote].filter(Boolean).join(" · ")}
-        summary={showArchive ? plural(shownCards.length, "archived job", "archived jobs") : footerSummary(view, { jobs: shownCards.length, sessions: unstaged.length, inbox: shownInbox })}
+        note={[view === "activity" && `${activeSessions} active`, sandboxNote].filter(Boolean).join(" · ")}
+        summary={
+          showArchive
+            ? plural(shownCards.length, "archived job", "archived jobs")
+            : filter
+              ? `${listedCards.length} of ${plural(shownCards.length, "job", "jobs")} · ${filter === "working" ? "working" : "need you"}`
+              : footerSummary(view, { jobs: shownCards.length, sessions: unstaged.length, inbox: shownInbox })
+        }
         keys={
           fullView.full && (selectedRun || inboxOpen)
             ? FULL_VIEW_KEYS
