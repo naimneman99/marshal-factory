@@ -5,13 +5,13 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
-import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import type { AgentRow, AuditRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RunRow } from "@/db/schema";
 import { sandboxState } from "@/lib/execution";
 import { harnessLabel, type Harness } from "@/lib/harness";
+import { inboxKind } from "@/lib/inbox";
 import { parseInventory, t3ThreadLink, UNKNOWN } from "@/lib/machine";
 import { sourceLink } from "@/lib/sources/shapes";
 import { parseStop, stopLine, stopView } from "@/lib/stop";
@@ -35,6 +35,7 @@ import { useFeed, type Feed } from "./sealed";
 import { StageTimeline } from "./stage-timeline";
 import { Time, UsageWait } from "./time";
 import { STAGE_META } from "./stages";
+import { ATTENTION, StatusDot } from "./status-dot";
 
 /** The job's audit feed, read once for both the sandbox's last login check and the audit log. */
 function JobRecords({ feed, path, job }: { feed: Feed<AuditRow>; path: string; job: JobRow | undefined }) {
@@ -217,6 +218,8 @@ export function RunDetail({
   const stopThread = job && (parseStop(job.stop)?.thread ?? job.t3_thread_id);
   const resetsAt = job && usageResetsAt(job);
   const demo = useTryDemo(job, machineName);
+  const live = run.status === "active";
+  const needsYou = job ? inboxKind(job) : run.stage === "waiting" ? "question" : null;
 
   const place = machineName && (where?.kind === "modal" ? `Cloud sandbox via ${machineName}` : `Local · ${machineName}`);
   const spend = jobSpend ? (
@@ -250,15 +253,16 @@ export function RunDetail({
         <h2 className="text-base font-semibold text-pretty">{job?.title ?? runTitle(run)}</h2>
         <div className="flex flex-wrap items-center gap-2">
           {stage && (
-            <Badge variant="outline" className="gap-1.5 rounded-md font-normal">
-              <span className={`size-1.5 rounded-full ${STAGE_META[stage].dot}`} />
+            <Badge
+              variant="outline"
+              className={cn("gap-1.5 rounded-md", needsYou ? cn("font-semibold", ATTENTION[needsYou].text) : "font-normal")}
+            >
+              <StatusDot tone={STAGE_META[stage].dot} live={live} needsYou={needsYou} className="size-1.5" />
               {resetsAt ? <UsageWait resetsAt={resetsAt} /> : STAGE_META[stage].label}
+              {needsYou && stage !== "waiting" && " · needs you"}
             </Badge>
           )}
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            {run.status === "active" && <Spinner className="size-3" />}
-            {run.status}
-          </span>
+          <span className="text-xs text-muted-foreground">{run.status}</span>
           <span className="ms-auto flex items-center gap-1.5">
             {job?.stage === "pr" && job.pr_url && <MergeButton key={job.pr_url} jobId={job.id} jobKey={job.key} />}
             {demo.button}
@@ -329,7 +333,7 @@ export function RunDetail({
       <h3 className="text-sm font-medium text-muted-foreground">
         Timeline
       </h3>
-      <StageTimeline events={stageRows} />
+      <StageTimeline events={stageRows} live={live} />
     </section>
   );
   const records = audit ? <JobRecords feed={audit.feed} path={audit.path} job={job} /> : job && <SandboxSection job={job} audit={[]} />;

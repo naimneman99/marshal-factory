@@ -14,13 +14,17 @@ export type Autonomy = z.infer<typeof autonomySchema>;
 export const AUTONOMY_LABELS: Record<Autonomy, string> = { off: "Off", trial: "Trial", auto: "Merge when confident" };
 
 export const CHECKS_TIMEOUT_MS = 60 * 60_000;
+/** How long a PR waits for a Bugbot that has reviewed nothing in its repo: enough for a fresh install's first review. */
+export const BUGBOT_ABSENT_GRACE_MS = 10 * 60_000;
+export const BUGBOT_ABSENT_REASON =
+  "Bugbot hasn't reviewed any recent pull request in this repo, so it isn't installed or enabled here. Enable it, or turn off Require Bugbot review in Repositories.";
 /** How long a head with no check run and no status may wait for CI to start before it counts as having none. */
 export const DEFAULT_NO_CI_GRACE_MS = 5 * 60_000;
 export const REVIEW_LABEL = "review";
 
 /** `requireBugbot` false means the repo has no Bugbot: its review is neither awaited nor read. */
 export type RepoPolicy = { autonomy: Autonomy; requireBugbot: boolean };
-export const DEFAULT_POLICY: RepoPolicy = { autonomy: "off", requireBugbot: true };
+export const DEFAULT_POLICY: RepoPolicy = { autonomy: "off", requireBugbot: false };
 
 export const MERGE_OUTCOMES = ["merge", "handover", "pending"] as const;
 export type MergeOutcome = (typeof MERGE_OUTCOMES)[number];
@@ -136,7 +140,8 @@ export type PrFacts = {
   mergeable: "mergeable" | "conflicting" | "unknown";
   /** Every check run and commit status on the head, Bugbot's aside; pending also when none reported yet, none once the repo has no CI. */
   checks: CheckState;
-  bugbot: { review: BugbotReview; findings: readonly BugbotFinding[] };
+  /** `absent` when the runner looked and Bugbot has no check run on any recent PR in the repo. */
+  bugbot: { review: BugbotReview; findings: readonly BugbotFinding[]; absent?: true };
   files: readonly ChangedFile[];
 };
 
@@ -245,6 +250,11 @@ export function decideMerge(input: DecisionInput): Decision {
   if (input.policy.autonomy === "off") return OFF_DECISION;
   if (!input.pr) throw new Error("decideMerge needs the PR's facts unless autonomy is off");
   const reasons = [...agentReasons(input), ...hardLimits(input, input.pr), ...screenshotReasons(input, input.pr), ...input.trustEdits, ...evidenceReasons(input, input.pr)];
+  // A Bugbot that never ran in the repo won't come: hand over after a short grace instead of the full wait.
+  const { bugbot } = input.pr;
+  if (input.policy.requireBugbot && bugbot.review.state === "pending" && bugbot.absent && input.now - input.headSeenAt >= BUGBOT_ABSENT_GRACE_MS) {
+    reasons.push(BUGBOT_ABSENT_REASON);
+  }
   if (reasons.length > 0) return { outcome: "handover", reasons };
   const waiting = waitingOn(input, input.pr);
   if (waiting.length > 0) {

@@ -15,6 +15,8 @@ import { formatUsd, runCost, runTitle, shortId } from "./format";
 import { jobsHref } from "./job-view";
 import { decisionLine } from "./merge-decision";
 import { ModelChip } from "./model-chip";
+import { STAGE_META } from "./stages";
+import { ATTENTION, StatusDot } from "./status-dot";
 import { Time, UsageWait } from "./time";
 
 const cardClass = (selected: boolean) =>
@@ -136,8 +138,11 @@ export function StageCard({
   const { latest } = card;
   const where = card.runsOn && whereLine(card.runsOn, machineName);
   const sandbox = card.runsOn?.kind === "modal" ? card.runsOn.sandbox : null;
+  const live = latest?.status === "active";
+  const attention = card.needsYou && ATTENTION[card.needsYou];
   return (
-    <div data-card={card.id} className={cn(cardClass(selected), "gap-1.5")}>
+    <div data-card={card.id} data-needs-you={card.needsYou ?? undefined} className={cn(cardClass(selected), "gap-1.5")}>
+      {attention && <span aria-hidden className={cn("absolute inset-y-2 left-0 w-1 rounded-r-full", attention.edge)} />}
       {latest && (
         <Link
           href={jobsHref("board", latest.session_id)}
@@ -146,7 +151,7 @@ export function StageCard({
           className="absolute inset-0 rounded-lg"
         />
       )}
-      <div className="line-clamp-2 font-medium leading-snug text-pretty">{card.title}</div>
+      <div className={cn("line-clamp-2 leading-snug text-pretty", attention ? "font-semibold" : "font-medium")}>{card.title}</div>
       {showsDecision(card) && <MergeLine decision={card.mergeDecision} />}
       {card.evidence && <EvidenceLine line={card.evidence} />}
       {card.stop && <StopLine view={card.stop.view} t3Href={t3Href} />}
@@ -160,9 +165,11 @@ export function StageCard({
           <UsageWait resetsAt={card.usageResetsAt} />
         </p>
       )}
-      {card.stage === "waiting" && card.question && <p className="line-clamp-2 text-xs text-warning">{card.question}</p>}
+      {card.stage === "waiting" && card.question && <p className="line-clamp-2 text-xs font-medium text-warning">{card.question}</p>}
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        {latest?.status === "active" && <Spinner className="size-2.5 shrink-0" aria-label="Working" />}
+        {(live || card.needsYou) && (
+          <StatusDot tone={STAGE_META[card.stage].dot} live={live} needsYou={card.needsYou} label={card.needsYou ? "Needs you" : "Working"} />
+        )}
         <span className="shrink-0 font-mono">{card.jobKey ?? card.id.slice(0, 8)}</span>
         {repoLabel && <span className="min-w-0 truncate">{repoLabel}</span>}
         <span className="ms-auto flex shrink-0 items-center gap-2">
@@ -202,7 +209,7 @@ export function RunCard({
       className={cn(cardClass(selected), run.status === "ended" && "opacity-60")}
     >
       <div className="flex items-center gap-1.5 font-mono text-xs text-faint">
-        {run.status === "active" && <Spinner className="size-2.5" />}
+        {run.status === "active" && <StatusDot tone="bg-primary" live label="Active" />}
         {run.job_key ?? shortId(run.session_id)}
       </div>
       <div className="line-clamp-2 font-medium">{runTitle(run)}</div>

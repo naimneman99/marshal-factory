@@ -88,8 +88,8 @@ assert.deepEqual(await readProjects({ statePath: missing, repos: [], probe: asyn
 
 assert.deepEqual(
   parseHeartbeat({ cpu: { load1: 1, cores: 8 }, memory: { usedBytes: -1 }, disk: { freeBytes: 1, totalBytes: 2 }, capacity: "unknown" }),
-  { cpu: { load1: 1, cores: 8 }, memory: "unknown", disk: { freeBytes: 1, totalBytes: 2 }, capacity: "unknown", version: "unknown" },
-  "a bad field is unknown on its own, the others still show, and a runner that reports no version shows it as unknown",
+  { cpu: { load1: 1, cores: 8 }, memory: "unknown", disk: { freeBytes: 1, totalBytes: 2 }, capacity: "unknown", version: "unknown", planUsage: "unknown" },
+  "a bad field is unknown on its own, the others still show, and a runner that reports no version or plan usage shows them as unknown",
 );
 assert.equal(parseHeartbeat(null), null, "no heartbeat at all");
 
@@ -143,6 +143,7 @@ const ok = {
   disk: async () => ({ freeBytes: 1, totalBytes: 2 }),
   capacity: async () => ({ max: 2, inFlight: 0 }),
   version: async () => ({ commit: "a".repeat(40), migration: "0039_failed_job_retry", behind: 0 }),
+  planUsage: async () => "unknown" as const,
 };
 const inventoryA = inventorySchema.parse({
   runnerSha: "a".repeat(40),

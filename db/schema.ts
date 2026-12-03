@@ -456,8 +456,8 @@ export const repoSettings = pgTable(
     protected_paths: jsonb("protected_paths").$type<string[]>(),
     /** Most additions plus deletions a PR may have to merge on its own; null means the default. */
     max_changed_lines: integer("max_changed_lines"),
-    /** Whether a PR waits for and is held to Bugbot's review; false for a repo without Bugbot. */
-    require_bugbot: boolean("require_bugbot").notNull().default(true),
+    /** Whether a PR waits for and is held to Bugbot's review. Off unless turned on, or onboarding sees Bugbot review the recipe PR: Bugbot is a paid Cursor plan. */
+    require_bugbot: boolean("require_bugbot").notNull().default(false),
     /** The key prefix of this repo's GitHub issues, as CMP in CMP-42; null keys them GH-<name>-<n>. Unique, as keys are across sources. */
     key_prefix: text("key_prefix"),
     /** Queue a backlog issue of this repo by itself once every blocker is done; see lib/backlog.ts. */

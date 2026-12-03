@@ -9,20 +9,20 @@ import { archiveJobs, unarchiveJobs } from "@/app/actions/archive";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Spinner } from "@/components/ui/spinner";
 import { toastManager } from "@/components/ui/toast";
 import type { AgentRow, MachineRow } from "@/db/schema";
 import { isFinished } from "@/lib/archive";
 import { STAGES, type Stage } from "@/lib/events";
 import { stopLine } from "@/lib/stop";
 import { cn } from "@/lib/utils";
-import { harnessLine, showsDecision, whereLine, type BoardCard } from "./cards";
+import { harnessLine, needsYouFirst, showsDecision, whereLine, type BoardCard } from "./cards";
 import { EvidenceLine } from "./evidence";
 import { formatUsd, spendOf } from "./format";
 import { jobsHref } from "./job-view";
 import { decisionLine } from "./merge-decision";
 import { useRowKeys } from "./row-keys";
 import { STAGE_META } from "./stages";
+import { ATTENTION, NeedsYouCount, StatusDot } from "./status-dot";
 import { ShortTime, UsageWait } from "./time";
 
 const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
@@ -60,17 +60,19 @@ function Row({
     "flex h-9 min-w-0 flex-1 items-center gap-3 ps-1 pe-4 text-left outline-none @3xl:pe-5",
     !href && "cursor-default",
   );
+  const live = card.latest?.status === "active";
   const content = (
     <>
-      <span className={cn("size-2 shrink-0 rounded-full", STAGE_META[card.stage].dot)} title={STAGE_META[card.stage].label} />
-      <span className="sr-only">{STAGE_META[card.stage].label}</span>
+      <StatusDot
+        tone={STAGE_META[card.stage].dot}
+        live={live}
+        needsYou={card.needsYou}
+        label={[STAGE_META[card.stage].label, card.needsYou ? "needs you" : live && "working"].filter(Boolean).join(" · ")}
+      />
       <span className="hidden w-24 shrink-0 truncate font-mono text-xs text-muted-foreground @lg:block">{card.jobKey ?? card.id.slice(0, 8)}</span>
-      <span className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="truncate">{card.title}</span>
-        {card.latest?.status === "active" && <Spinner className="size-3 shrink-0 text-muted-foreground" />}
-      </span>
+      <span className={cn("min-w-0 flex-1 truncate", card.needsYou && "font-semibold")}>{card.title}</span>
       {repoLabels && <span className="hidden w-28 shrink-0 truncate text-xs text-muted-foreground @2xl:block">{card.repo && repoLabels.get(card.repo)}</span>}
-      <span className={cn("hidden w-32 shrink-0 truncate text-xs @sm:block @xl:w-56", card.usageResetsAt ? "text-muted-foreground" : decision?.tone)}>
+      <span className={cn("hidden w-32 shrink-0 truncate text-xs @sm:block @xl:w-56", card.usageResetsAt ? "text-muted-foreground" : decision?.tone, card.needsYou && "font-semibold")}>
         {card.usageResetsAt ? <UsageWait resetsAt={card.usageResetsAt} /> : decision?.text}
       </span>
       <span className="hidden w-44 shrink-0 @3xl:block">{card.evidence && <EvidenceLine line={card.evidence} />}</span>
@@ -110,6 +112,7 @@ export function JobList({
   machines,
   repoLabels,
   archived = false,
+  filtered = false,
 }: {
   cards: readonly BoardCard[];
   agentsBySession: Map<string, AgentRow[]>;
@@ -119,6 +122,8 @@ export function JobList({
   repoLabels?: ReadonlyMap<string, string>;
   /** The archive: its rows are restored instead of archived. */
   archived?: boolean;
+  /** A stats strip filter hides some jobs, so an empty list is not an empty factory. */
+  filtered?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState<readonly Stage[]>([]);
@@ -164,7 +169,12 @@ export function JobList({
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
         <Empty className="border">
           <EmptyHeader>
-            {archived ? (
+            {filtered ? (
+              <>
+                <EmptyTitle>No jobs match</EmptyTitle>
+                <EmptyDescription>Nothing is in this state right now. Click the highlighted tile again to show every job.</EmptyDescription>
+              </>
+            ) : archived ? (
               <>
                 <EmptyTitle>No archived jobs</EmptyTitle>
                 <EmptyDescription>Merged and failed jobs you archive from the list wait here until you restore them.</EmptyDescription>
@@ -185,7 +195,7 @@ export function JobList({
     <div ref={listRef} className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
       <div className="flex-1">
         {STAGES.map((stage) => {
-          const rows = cards.filter((c) => c.stage === stage);
+          const rows = needsYouFirst(cards.filter((c) => c.stage === stage));
           if (rows.length === 0) return null;
           const open = !closed.includes(stage);
           const pickableIds = rows.filter(pickable).map((c) => c.id);
@@ -213,6 +223,7 @@ export function JobList({
                   <span className={cn("size-2 rounded-full", STAGE_META[stage].dot)} />
                   <span className="font-medium">{STAGE_META[stage].label}</span>
                   <span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>
+                  <NeedsYouCount count={rows.filter((c) => c.needsYou).length} />
                 </button>
               </div>
               <AnimatePresence initial={false}>
@@ -231,7 +242,11 @@ export function JobList({
                             isOpen(card) ? "bg-accent" : (cursor === card.id || picked.has(card.id)) && "bg-accent/60",
                           )}
                         >
-                          {cursor === card.id && <span aria-hidden className="absolute inset-y-0 left-0 w-0.5 bg-foreground" />}
+                          {cursor === card.id ? (
+                            <span aria-hidden className="absolute inset-y-0 left-0 w-0.5 bg-foreground" />
+                          ) : (
+                            card.needsYou && <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5", ATTENTION[card.needsYou].edge)} />
+                          )}
                           <PickCell>
                             {pickable(card) && (
                               <Checkbox aria-label={`Select ${card.jobKey}`} checked={picked.has(card.id)} onCheckedChange={(on) => pick([card.id], on)} />

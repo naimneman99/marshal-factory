@@ -1,8 +1,8 @@
 import type { AgentRow, RunRow } from "@/db/schema";
 import { costUsd } from "@/lib/pricing";
-import { cn } from "@/lib/utils";
 import { formatTokens, formatUsd, groupBy, totalTokens } from "./format";
 import { ModelChip } from "./model-chip";
+import { StatusDot } from "./status-dot";
 
 const STATUS_DOT: Record<AgentRow["status"], string> = {
   running: "bg-primary",
@@ -13,6 +13,7 @@ const STATUS_DOT: Record<AgentRow["status"], string> = {
 function Node({
   label,
   status,
+  live,
   model,
   tokens,
   cost,
@@ -20,6 +21,7 @@ function Node({
 }: {
   label: string;
   status: string;
+  live: boolean;
   model: string | null;
   tokens: number;
   cost: number;
@@ -31,7 +33,7 @@ function Node({
       style={{ paddingLeft: 8 + depth * 18 }}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <span className={cn("size-1.5 flex-none rounded-full", status)} />
+        <StatusDot tone={status} live={live} className="size-1.5" />
         <span className="truncate">{label}</span>
       </div>
       <ModelChip model={model} />
@@ -69,6 +71,7 @@ export function AgentTree({
               "agent"
             }
             status={STATUS_DOT[agent.status]}
+            live={agent.status === "running"}
             model={agent.model}
             tokens={totalTokens(agent)}
             cost={costUsd(agent, agent.model)}
@@ -84,6 +87,7 @@ export function AgentTree({
       <Node
         label="main session"
         status={run.status === "active" ? STATUS_DOT.running : "bg-faint"}
+        live={run.status === "active"}
         model={run.model}
         tokens={totalTokens(run)}
         cost={costUsd(run, run.model)}

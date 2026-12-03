@@ -14,6 +14,7 @@ import { connectStatus, readHarnesses, readProjects, readT3Runtime } from "../li
 import { vapidFromEnv } from "../lib/web-push";
 import { newestMigration, versionGate } from "../lib/version";
 import { baseImageBuild } from "./base-image";
+import { planUsageCollector } from "./plan-usage";
 import { message, withTimeout } from "./queue";
 
 const run = promisify(execFile);
@@ -111,18 +112,20 @@ export function systemCollectors(capacity: () => Promise<Heartbeat["capacity"]>,
     disk: async () => parseDf(await text("df", linux ? ["-Pk", homedir()] : ["-k", "/System/Volumes/Data"])),
     capacity,
     version,
+    planUsage: planUsageCollector(),
   };
 }
 
 export async function collectHeartbeat(collectors: HeartbeatCollectors): Promise<Heartbeat> {
-  const [cpu, memory, disk, capacity, version] = await Promise.all([
+  const [cpu, memory, disk, capacity, version, planUsage] = await Promise.all([
     settle(collectors.cpu),
     settle(collectors.memory),
     settle(collectors.disk),
     settle(collectors.capacity),
     settle(collectors.version),
+    settle(collectors.planUsage),
   ]);
-  return { cpu, memory, disk, capacity, version };
+  return { cpu, memory, disk, capacity, version, planUsage };
 }
 
 export function parseOrigin(url: string) {

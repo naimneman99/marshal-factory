@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { harnessSchema, type Harness } from "./harness";
+import { planUsageSchema } from "./plan-usage";
 import { versionReportSchema } from "./version";
 
 export const UNKNOWN = "unknown";
@@ -13,6 +14,8 @@ export const heartbeatSchema = z.object({
   capacity: known(z.object({ max: z.number().int().positive(), inFlight: z.number().int().nonnegative() })),
   /** On every beat, so the panel shows at once a runner that stopped taking jobs because its database is ahead (lib/version.ts). */
   version: known(versionReportSchema),
+  /** The Claude plan's usage windows, read with the machine's Claude login every few minutes (runner/plan-usage.ts). */
+  planUsage: known(planUsageSchema),
 });
 export type Heartbeat = z.infer<typeof heartbeatSchema>;
 

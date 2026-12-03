@@ -36,13 +36,17 @@ function summarize(payload: unknown, kind: string) {
   }
 }
 
+/** Newest on top, whatever order live updates delivered the rows in. */
+const newestFirst = (events: readonly EventRow[]) =>
+  [...events].sort((a, b) => b.at.getTime() - a.at.getTime() || b.event_id.localeCompare(a.event_id));
+
 export function EventFeed({ events }: { events: readonly EventRow[] }) {
   if (events.length === 0) {
     return <p className="text-muted-foreground">No events yet.</p>;
   }
   return (
     <div className="flex flex-col gap-1.5 font-mono text-xs">
-      {events.map((event) => {
+      {newestFirst(events).map((event) => {
         const { who, text } = summarize(event.payload, event.kind);
         return (
           <div key={event.event_id} className="grid grid-cols-[56px_1fr] gap-2 text-muted-foreground">

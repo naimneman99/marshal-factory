@@ -6,6 +6,7 @@ import { evidenceLine, parseSummary, type EvidenceLine } from "@/lib/evidence";
 import { attemptBranch, isMcpSession } from "@/lib/factory";
 import { harnessLabel, isTracked, type Harness, type Tracking } from "@/lib/harness";
 import { parseInventory, UNKNOWN } from "@/lib/machine";
+import { inboxKind, type InboxKind } from "@/lib/inbox";
 import { costKnown } from "@/lib/pricing";
 import { mergeDecisionSchema, type MergeDecision } from "@/lib/merge-decision";
 import { sourceLink, type JobId } from "@/lib/sources/shapes";
@@ -51,6 +52,8 @@ export type BoardCard = {
   stop: { view: StopView; thread: string | null } | null;
   /** The newest change to the job or any of its runs. */
   updatedAt: Date;
+  /** Why the job waits on the owner, by the inbox's rules; null while it doesn't. */
+  needsYou: InboxKind | null;
 };
 
 /** The T3 environment a machine's inventory names, for links into its T3; null when unknown. */
@@ -171,6 +174,7 @@ export function boardCards(jobs: readonly JobRow[], runs: readonly RunRow[], har
       evidence: jobEvidenceLine(job),
       stop: cardStop(job),
       updatedAt: new Date(Math.max(job.updated_at.getTime(), ...jobRuns.map((r) => r.last_event_at.getTime()))),
+      needsYou: inboxKind(job),
     };
   });
 
@@ -208,11 +212,15 @@ export function boardCards(jobs: readonly JobRow[], runs: readonly RunRow[], har
         evidence: null,
         stop: null,
         updatedAt: new Date(Math.max(...sorted.map((r) => r.last_event_at.getTime()))),
+        needsYou: latest.stage === "waiting" ? "question" : null,
       };
     },
   );
   return [...fromJobs, ...fromRuns];
 }
+
+/** Cards waiting on the owner float to the top of their stage; the rest keep their order. */
+export const needsYouFirst = (cards: readonly BoardCard[]) => [...cards].sort((a, b) => Number(b.needsYou !== null) - Number(a.needsYou !== null));
 
 /**
  * The cards the board, the list and the inbox show, and the archived ones. Cards come from every
@@ -223,4 +231,20 @@ export function panelCards(jobs: readonly JobRow[], runs: readonly RunRow[], har
   const inArchive = (c: BoardCard) => c.jobId !== null && archivedIds.has(c.jobId);
   const all = boardCards(jobs, runs, harnesses);
   return { live: all.filter((c) => !inArchive(c)), archived: all.filter(inArchive) };
+}
+
+/** The stats strip's filters on the board and the list: jobs whose agent works now, and jobs waiting on the owner. */
+export type JobFilter = "working" | "needs-you";
+
+export function matchesFilter(card: BoardCard, filter: JobFilter) {
+  switch (filter) {
+    case "working":
+      return card.latest?.status === "active";
+    case "needs-you":
+      return card.needsYou !== null;
+    default: {
+      const never: never = filter;
+      throw new Error(`unknown filter ${String(never)}`);
+    }
+  }
 }
