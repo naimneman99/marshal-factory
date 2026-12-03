@@ -35,7 +35,7 @@ export async function createJob(deps: NewJobDeps, input: unknown): Promise<NewJo
   }
   if (execution) labels.push({ group: RUNS_ON_GROUP, name: RUNS_ON_LABELS[execution] });
   try {
-    const filed = await deps.file({ ...draft, ...(labels.length > 0 && { labels }) });
+    const filed = await deps.file({ ...draft, ...(labels.length > 0 && { labels }), ...(target && { repo: target.repo }) });
     return { ok: true, identifier: filed.key, url: filed.url };
   } catch (error) {
     return { ok: false, status: 502, message: `Could not file the job: ${error instanceof Error ? error.message : String(error)}` };

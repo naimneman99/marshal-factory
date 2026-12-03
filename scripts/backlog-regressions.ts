@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { eq, inArray, like } from "drizzle-orm";
 import type { BacklogIssueRow, JobRow, RepoSettingsRow } from "../db/schema";
 import type { Blocker } from "../lib/backlog";
-import type { BacklogDraft } from "../lib/sources/types";
+import type { BacklogDraft, Job } from "../lib/sources/types";
 
 // The backlog: Linear's mapping against a faked API, the kinds, the inbox and notifications built
 // on them, the runner's refresh, and Queue and Mark done from the panel to the source.
@@ -175,7 +175,7 @@ assert.deepEqual(updates(), [["i1", { stateId: "s-todo", addedLabelIds: ["l-fact
 // A usage-limit wait writes nothing back; any other wait posts its question.
 const waiting = parseJob(
   jobRow(`${ns}-wait`, { stage: "waiting", stage_event_id: "e-limit", question: "Which?", usage_limit: { resetsAt: t1.toISOString(), stage: "implementing", eventId: "e-limit", notice: "limit" } }),
-);
+) as Job<"linear">;
 calls.length = 0;
 assert.equal(await adapter.writeBack(waiting, { stage: "waiting", eventId: "e-limit" }), false, "a wait for the usage limit asks nobody");
 assert.equal(calls.length, 0, "and sends nothing to Linear");
@@ -270,6 +270,7 @@ const repo = (name: string, over: Partial<RepoSettingsRow> = {}): RepoSettingsRo
   protected_paths: null,
   max_changed_lines: null,
   require_bugbot: true,
+  key_prefix: null,
   queue_when_unblocked: false,
   onboarding_state: null,
   onboarding_detail: null,

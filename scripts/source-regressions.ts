@@ -52,6 +52,8 @@ const fakeClient = {
   setState: record("setState", undefined),
 };
 SOURCES.linear = createLinearAdapter(() => ({ client: fakeClient as never, db, limits: factorySchema.parse({}) }));
+// The claims below are Linear's; GitHub offers nothing.
+SOURCES.github = { ...SOURCES.github, ready: async () => [] };
 
 const EXPECTED = {
   "writes": {
@@ -348,7 +350,7 @@ const snapshot = async () =>
     synced_event_id: j.synced_event_id,
     labels: j.source_state.labels,
     previous_failure: j.previous_failure,
-    comments: j.source_state.factoryCommentIds.length,
+    comments: "factoryCommentIds" in j.source_state ? j.source_state.factoryCommentIds.length : 0,
     repo: j.repo,
   }));
 

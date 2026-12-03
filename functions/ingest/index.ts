@@ -7,7 +7,7 @@ import * as schema from "../../db/schema";
 import { ingestBodySchema } from "../../lib/events";
 import { ingest } from "../../lib/ingest";
 import { knownIntentKind } from "../../lib/intent-kinds";
-import { isJobSource, sourceFor } from "../../lib/sources";
+import { allSources, isJobSource, sourceFor } from "../../lib/sources";
 import type { JobSource } from "../../lib/sources/types";
 import { githubIntent, githubPushIntent, verifyGithub, type IntentDraft } from "../../lib/webhooks";
 
@@ -73,7 +73,9 @@ async function githubWebhook(request: Request) {
   const event = request.headers.get("x-github-event") ?? "?";
   if (!deliveryId) return Response.json({ error: "missing X-GitHub-Delivery" }, { status: 400 });
   const body = JSON.parse(raw) as unknown;
-  return Response.json(await record("github", deliveryId, event, body, [githubIntent(event, body), githubPushIntent(event, body)]));
+  // A source whose items live on GitHub, such as GitHub Issues, reads the App's deliveries here.
+  const fromSources = allSources().map((source) => source.appIntent?.(event, body, process.env) ?? null);
+  return Response.json(await record("github", deliveryId, event, body, [githubIntent(event, body), githubPushIntent(event, body), ...fromSources]));
 }
 
 async function ingestEvents(request: Request) {

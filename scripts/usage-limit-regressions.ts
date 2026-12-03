@@ -1,6 +1,7 @@
 import "./test-guard";
 import assert from "node:assert/strict";
 import { eq, inArray, like } from "drizzle-orm";
+import type { Job } from "../lib/sources/types";
 
 const { db } = await import("../db/client");
 const { events, jobs, runs } = await import("../db/schema");
@@ -140,7 +141,7 @@ try {
   assert.deepEqual(activeUsageLimit(tracked), { resetsAt: reset.toISOString(), stage: "implementing", eventId: tracked.stage_event_id, notice });
   assert.match(tracked.stage_event_id!, /^usage:/);
   assert.equal(activeUsageLimit(await row(UNTRACKED))?.stage, "triage", "the untracked run remembers its stage too");
-  assert.equal(planResume(parseJob(tracked), { state: { name: "In Progress", type: "started" }, comments: [{ id: "c-1", body: "ok", createdAt: new Date().toISOString() }] }).kind, "wait", "a reply on the issue does not resume a usage wait");
+  assert.equal(planResume(parseJob(tracked) as Job<"linear">, { state: { name: "In Progress", type: "started" }, comments: [{ id: "c-1", body: "ok", createdAt: new Date().toISOString() }] }).kind, "wait", "a reply on the issue does not resume a usage wait");
 
   const waited = await eventsOf(TRACKED);
   assert.ok(!(await watchdog()).some((a) => a.startsWith(TRACKED)), "the watchdog leaves a waiting job alone");

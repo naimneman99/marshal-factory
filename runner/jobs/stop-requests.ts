@@ -28,6 +28,9 @@ const STOPPABLE = STAGES.filter((stage) => canTransition(stage, "failed", "stop"
  */
 export async function stopJob(id: JobId, detail: string) {
   const { source, externalId } = parseJobId(id);
+  // Most issue deliveries are about issues the factory never claimed; those need no look at the source.
+  const [claimed] = await db.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, id));
+  if (!claimed) return "not claimed";
   // A stop intent can come from an unrelated label change; act only if the source really took the job away.
   const check = await sourceFor(source).confirmStop(externalId, detail);
   if (!check.stop) return "still labeled";
