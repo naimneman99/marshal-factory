@@ -411,21 +411,23 @@ try {
   const SLOW = `${NS}/slow`;
   await insert(SLOW, "analyzing");
   let late: FakeSandbox | undefined;
+  const lateSandbox = () => late;
+  // Far past the 50 ms timeout, so the database round trips around the create never decide the result.
+  const LATE_MS = 3_000;
   modal.createTimeoutMs = 50;
   modal.api = {
     ...fakeModal,
     create: async (spec) => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await new Promise((resolve) => setTimeout(resolve, LATE_MS));
       return (late = (await fakeModal.create(spec)) as FakeSandbox);
     },
   };
-  const slowStarted = Date.now();
   await assert.rejects(runner.onboardRepo(SLOW), /Modal did not create sandbox onboard-agent-.+ within 0.05 s/);
-  assert.ok(Date.now() - slowStarted < 1_000, "the intent step returns at the create timeout");
+  assert.equal(late, undefined, "the intent step returns at the create timeout, before the create answers");
   d = await detail(SLOW);
   assert.deepEqual([(await row(SLOW)).onboarding_state, d.run, d.failure, await leases()], ["analyzing", undefined, undefined, []], "a timed-out create leaves the row to its intent's retry");
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(late?.terminated, true, "the sandbox the abandoned create returned is ended");
+  for (let waited = 0; !lateSandbox()?.terminated && waited < LATE_MS + 2_000; waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(lateSandbox()?.terminated, true, "the sandbox the abandoned create returned is ended");
   modal.api = fakeModal;
   modal.createTimeoutMs = 120_000;
   assert.deepEqual(await runner.onboardRepo(SLOW), { repo: SLOW, agent: "thread-onb" }, "the retry starts the agent");
