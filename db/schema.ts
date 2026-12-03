@@ -27,6 +27,9 @@ import type { IntentKind } from "../lib/intent-kinds";
 import type { JobId, JobSource } from "../lib/sources/shapes";
 import type { StopRecord } from "../lib/stop";
 import type { TicketRecord } from "../lib/ticket-overrides";
+import type { UsageLimitRecord } from "../lib/usage-limit";
+import type { Blocker } from "../lib/backlog";
+import type { SourcePerson } from "../lib/sources/types";
 
 // Keys equal column names: the Neon Realtime Drizzle adapter requires it.
 // Token counters are float8 because int8 and numeric reach live subscribers as strings.
@@ -212,6 +215,8 @@ export const jobs = pgTable(
     archived_by: text("archived_by"),
     /** The job's Try demo: its PR head or merge commit running on its runner's machine; see lib/demo.ts. Read it with parseDemo. */
     demo: jsonb("demo").$type<DemoRecord>(),
+    /** The usage limit the run stopped on; see lib/usage-limit.ts. It applies only while its eventId is stage_event_id. */
+    usage_limit: jsonb("usage_limit").$type<UsageLimitRecord>(),
     claimed_at: ts("claimed_at").notNull(),
     updated_at: ts("updated_at").notNull(),
   },
@@ -453,6 +458,8 @@ export const repoSettings = pgTable(
     max_changed_lines: integer("max_changed_lines"),
     /** Whether a PR waits for and is held to Bugbot's review; false for a repo without Bugbot. */
     require_bugbot: boolean("require_bugbot").notNull().default(true),
+    /** Queue a backlog issue of this repo by itself once every blocker is done; see lib/backlog.ts. */
+    queue_when_unblocked: boolean("queue_when_unblocked").notNull().default(false),
     /** Where onboarding stands (lib/onboarding.ts); null for a repo registered before onboarding existed. */
     onboarding_state: onboardingState("onboarding_state"),
     /** The recipe, its PR, check results, secret names (never values), the warm image and any run in flight. */
@@ -510,6 +517,35 @@ export const auditLog = pgTable(
   (t) => [index("audit_log_job_at_idx").on(t.job_id, t.at)],
 );
 
+/**
+ * The source's open issues of onboarded repos that are not queued, with what blocks each; the
+ * runner replaces a source's rows on every refresh. See lib/backlog.ts.
+ */
+export const backlogIssues = pgTable(
+  "backlog_issues",
+  {
+    /** `<source>:<external id>`, the id the issue's job would have. */
+    id: text("id").primaryKey(),
+    source: text("source").$type<JobSource>().notNull(),
+    external_id: text("external_id").notNull(),
+    key: text("key").notNull(),
+    title: text("title").notNull(),
+    url: text("url").notNull(),
+    repo: text("repo").notNull(),
+    /** The source's name for the issue's state, such as "Backlog". */
+    state: text("state").notNull(),
+    assignee: jsonb("assignee").$type<SourcePerson>(),
+    /** Every issue that blocks this one, closed ones included. */
+    blockers: jsonb("blockers").$type<Blocker[]>().notNull().default([]),
+    /** Whose runner would work it: its assignee's people row, as for jobs; null for nobody's. */
+    responsible_id: text("responsible_id").references(() => people.id, { onDelete: "set null" }),
+    /** When the issue last became ready or needed the owner first; null while it is neither. A new occurrence is a new notification. */
+    kind_at: ts("kind_at"),
+    seen_at: ts("seen_at").notNull(),
+  },
+  (t) => [index("backlog_issues_repo_idx").on(t.repo)],
+);
+
 export type EventRow = typeof events.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type AgentRow = typeof agents.$inferSelect;
@@ -519,6 +555,7 @@ export type { IntentKind };
 export type MachineRow = typeof machines.$inferSelect;
 export type PersonRow = typeof people.$inferSelect;
 export type SettingsRow = typeof settings.$inferSelect;
+export type BacklogIssueRow = typeof backlogIssues.$inferSelect;
 export type RepoSettingsRow = typeof repoSettings.$inferSelect;
 export type AuditRow = typeof auditLog.$inferSelect;
 export type JobEvidenceRow = typeof jobEvidence.$inferSelect;
