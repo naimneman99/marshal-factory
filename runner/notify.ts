@@ -1,8 +1,9 @@
 import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "../db/client";
-import { jobs, notificationSettings, pushDeliveries, pushSubscriptions, type PushSubscriptionRow } from "../db/schema";
+import { backlogIssues, jobs, notificationSettings, pushDeliveries, pushSubscriptions, type PushSubscriptionRow } from "../db/schema";
 import { parseNotificationConfig, pushTestDetailSchema, type PushTestResult } from "../lib/notifications";
-import { NOTIFY_WINDOW_MS, notifyEvents, renderNotice, routeEvent, secretValues, testNotice, type Delivery, type Notifier } from "../lib/notify";
+import { issueEvents, NOTIFY_WINDOW_MS, notifyEvents, renderNotice, routeEvent, secretValues, testNotice, type Delivery, type Notifier } from "../lib/notify";
+import type { JobId } from "../lib/sources/types";
 import { vapidFromEnv, webPushNotifier } from "../lib/web-push";
 
 // The notification pass: each tick it derives the notification events (lib/notify.ts), routes each
@@ -73,7 +74,8 @@ export async function notify(push: PushSetup | null = pushFromEnv(), now = new D
 
   const cutoff = new Date(now.getTime() - NOTIFY_WINDOW_MS);
   const loaded = await db.select().from(jobs).where(or(gt(jobs.updated_at, cutoff), gt(jobs.stage_at, cutoff)));
-  const events = notifyEvents(loaded).filter((e) => now.getTime() - e.at.getTime() <= NOTIFY_WINDOW_MS);
+  const issues = await db.select().from(backlogIssues).where(gt(backlogIssues.kind_at, cutoff));
+  const events = [...notifyEvents(loaded), ...issueEvents(issues)].filter((e) => now.getTime() - e.at.getTime() <= NOTIFY_WINDOW_MS);
   if (events.length === 0) return result;
 
   const configs = new Map((await db.select().from(notificationSettings)).map((row) => [row.person_id, parseNotificationConfig(row.config)]));
@@ -96,7 +98,8 @@ export async function notify(push: PushSetup | null = pushFromEnv(), now = new D
       try {
         const [row] = await db
           .insert(pushDeliveries)
-          .values({ event_id: event.id, subscription_id: device.id, job_id: event.job.id, state: "sending", created_at: now })
+          // A backlog issue's id is the id its job will have.
+          .values({ event_id: event.id, subscription_id: device.id, job_id: event.subject.id as JobId, state: "sending", created_at: now })
           .onConflictDoNothing()
           .returning({ id: pushDeliveries.subscription_id });
         if (row) claimed.push(device);

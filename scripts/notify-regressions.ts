@@ -151,7 +151,7 @@ try {
   const [mergedEvent] = notifyEvents([mergedJob]);
   assert.equal(mergedEvent!.kind, "merged");
   assert.equal(renderNotice(mergedEvent!, []).url, "/?run=sess-1", "an update opens the job's run");
-  assert.equal(renderNotice({ ...mergedEvent!, job: { ...mergedJob, session_id: null } }, []).url, "/");
+  assert.equal(renderNotice({ ...mergedEvent!, subject: { ...mergedJob, session_id: null } }, []).url, "/");
   assert.deepEqual(notifyEvents([{ ...mergedJob, merge_decision: decision({ outcome: "merge", merged: { ...autoMerged, via: "inbox" } }) } as JobRow]), [], "a merge an owner approved is not news");
   const reverted = notifyEvents([{ ...mergedJob, merge_decision: decision({ outcome: "merge", merged: autoMerged, watch: { state: "reverted", until: mergedAt, failed: ["ci"], revertPr: null, reason: null } }) } as JobRow]);
   assert.deepEqual(reverted.map((e) => e.kind).sort(), ["merged", "reverted"]);
@@ -323,10 +323,10 @@ try {
   const kEvent = notifyEvents([kJob!])[0]!;
   const stale = new Date(Date.now() - SENDING_STALE_MS - 1000);
   await db.insert(pushDeliveries).values([
-    { event_id: kEvent.id, subscription_id: partnerLaptop, job_id: kEvent.job.id, state: "sending", created_at: stale },
-    { event_id: kEvent.id, subscription_id: partnerPhone, job_id: kEvent.job.id, state: "sending", created_at: new Date() },
+    { event_id: kEvent.id, subscription_id: partnerLaptop, job_id: kJob!.id, state: "sending", created_at: stale },
+    { event_id: kEvent.id, subscription_id: partnerPhone, job_id: kJob!.id, state: "sending", created_at: new Date() },
   ]);
-  const pruned = { event_id: `${prefix}:pruned`, subscription_id: partnerLaptop, job_id: kEvent.job.id, state: "sent" as const, created_at: new Date(Date.now() - DELIVERY_KEEP_MS - 1000) };
+  const pruned = { event_id: `${prefix}:pruned`, subscription_id: partnerLaptop, job_id: kJob!.id, state: "sent" as const, created_at: new Date(Date.now() - DELIVERY_KEEP_MS - 1000) };
   await db.insert(pushDeliveries).values(pruned);
   mark = sent.length;
   await pass();

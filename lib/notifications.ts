@@ -46,6 +46,7 @@ const eventsSchema = z
     reverts: z.boolean().default(true),
     stops: z.boolean().default(true),
     merges: z.boolean().default(true),
+    backlog: z.boolean().default(true),
   })
   .prefault({});
 
