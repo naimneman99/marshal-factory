@@ -5,7 +5,7 @@ import type * as schema from "@/db/schema";
 import { jobs, repoSettings, type RepoSettingsRow } from "@/db/schema";
 import { isOwner, type SessionUser } from "@/lib/auth/owner";
 import { executionSchema, type Execution } from "@/lib/execution";
-import type { Harness } from "@/lib/harness";
+import { effortOf, effortSchema, supportsEffort, type Harness } from "@/lib/harness";
 import { autonomySchema } from "@/lib/merge-decision";
 import { displayName, REPO_NAME, repoName } from "@/lib/repo-name";
 import type { EffectiveHarness, SettingsOutcome } from "@/lib/settings";
@@ -83,16 +83,17 @@ export type LaunchDefaults = { harness: EffectiveHarness; execution: Execution }
 /**
  * The repo's default harness and place over Settings; the ticket's labels then go over these. A
  * default harness other than the Settings one starts on its first current model, as a Harness
- * label does. One that no runner reports enabled is a problem and Settings apply.
+ * label does, and on the repo's effort alone, since Settings' was chosen for another harness. One
+ * that no runner reports enabled is a problem and Settings apply, with their effort.
  */
 export function withRepoDefaults(settings: LaunchDefaults, repo: RepoSettingsRow | undefined, harnesses: readonly Harness[] | null) {
   const problems: string[] = [];
   let harness = settings.harness;
   if (repo?.provider && repo.provider !== settings.harness.provider) {
     const model = harnesses?.find((h) => h.id === repo.provider && h.enabled)?.models[0]?.slug;
-    if (model) harness = { provider: repo.provider, model, from: "repo" };
+    if (model) harness = { provider: repo.provider, model, ...effortOf(repo.effort), from: "repo" };
     else problems.push(`${repo.repo} defaults to harness ${repo.provider}, which no runner reports enabled with a model, so its jobs start on the Settings harness.`);
-  }
+  } else if (repo?.effort) harness = { ...harness, effort: repo.effort };
   return { defaults: { harness, execution: repo?.execution ?? settings.execution }, problems };
 }
 
@@ -173,6 +174,8 @@ export const repositoryInputSchema = z.object({
   enabled: z.boolean(),
   /** A harness's provider instance id; null means Settings decide. */
   provider: z.string().trim().min(1).nullable(),
+  /** The reasoning effort; null means Settings decide, absent leaves it as it is. */
+  effort: effortSchema.nullish(),
   execution: executionSchema.nullable(),
   autonomy: autonomySchema,
   requireBugbot: z.boolean({ error: "Say whether pull requests wait for Bugbot." }),
@@ -199,6 +202,7 @@ export async function writeRepository(database: Db, choice: RepositoryChoice, by
       display_name: same(choice.displayName, repoName(choice.repo)) ? null : choice.displayName,
       enabled: choice.enabled,
       provider: choice.provider,
+      ...(choice.effort !== undefined && { effort: choice.effort }),
       execution: choice.execution,
       autonomy: choice.autonomy,
       require_bugbot: choice.requireBugbot,
@@ -250,6 +254,11 @@ export async function saveRepository(deps: RepositoryDeps, input: unknown): Prom
   if (choice.provider && choice.provider !== row.provider) {
     const harnesses = await deps.harnesses();
     if (harnesses && !harnesses.some((h) => h.id === choice.provider && h.enabled)) return invalid(`No machine reports an enabled harness ${choice.provider}.`);
+  }
+  // With Settings' harness the runner drops an effort that harness takes none of, as Settings may change after this save.
+  if (choice.effort && choice.provider) {
+    const harness = (await deps.harnesses())?.find((h) => h.id === choice.provider);
+    if (harness && !supportsEffort(harness.driver)) return invalid(`${harness.name} takes no reasoning effort. Leave it to Settings.`);
   }
   try {
     await deps.save(choice, user.email);

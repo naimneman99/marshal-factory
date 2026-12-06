@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import type { ExecOptions } from "./exec";
+import type { Effort } from "./harness";
 import { localHost, type JobHost } from "./host";
 import { SANDBOX_HOME } from "./sandbox";
 import { forbidInTest } from "./test-mode";
@@ -25,9 +26,24 @@ type Scope = "orchestration:read" | "orchestration:operate";
 
 export async function startThread(
   host: JobHost,
-  { project, message, worktree, branch, title, provider, model }: { project: string; message: string; worktree: string; branch: string; title: string; provider: string; model: string },
+  {
+    project,
+    message,
+    worktree,
+    branch,
+    title,
+    provider,
+    model,
+    effort,
+  }: { project: string; message: string; worktree: string; branch: string; title: string; provider: string; model: string; effort?: Effort },
 ) {
-  const args = ["thread", "start", project, "-", "--worktree", worktree, "--branch", branch, "--title", title, "--provider", provider, "--model", model, "--json"];
+  const args = [
+    "thread", "start", project, "-",
+    "--worktree", worktree, "--branch", branch, "--title", title,
+    "--provider", provider, "--model", model,
+    ...(effort ? ["--option", `effort=${effort}`] : []),
+    "--json",
+  ];
   return (await host.run(host.t3, args, { input: message, ...CLI })).stdout;
 }
 

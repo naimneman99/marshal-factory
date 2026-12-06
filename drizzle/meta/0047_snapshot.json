@@ -1,5 +1,5 @@
 {
-  "id": "ad0787e8-e541-4c54-bec7-cc7e14c54dcc",
+  "id": "180cc6da-bb45-4fff-9dd3-9302662596a3",
   "prevId": "daf2e967-8c67-4892-86c8-45a8a5e306af",
   "version": "7",
   "dialect": "postgresql",
@@ -50,12 +50,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "effort": {
-          "name": "effort",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "status": {
           "name": "status",
           "type": "agent_status",
@@ -99,13 +93,6 @@
         },
         "cache_write_tokens": {
           "name": "cache_write_tokens",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "cache_write_1h_tokens": {
-          "name": "cache_write_1h_tokens",
           "type": "double precision",
           "primaryKey": false,
           "notNull": true,
@@ -1068,6 +1055,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "effort": {
+          "name": "effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "execution": {
           "name": "execution",
           "type": "text",
@@ -1675,6 +1668,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "effort": {
+          "name": "effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "execution": {
           "name": "execution",
           "type": "text",
@@ -1940,13 +1939,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "cache_write_1h_tokens": {
-          "name": "cache_write_1h_tokens",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         }
       },
       "indexes": {
@@ -1995,6 +1987,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "effort": {
+          "name": "effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "execution": {
           "name": "execution",
           "type": "text",
@@ -2018,119 +2016,6 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.spend_slices": {
-      "name": "spend_slices",
-      "schema": "",
-      "columns": {
-        "session_id": {
-          "name": "session_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "stage": {
-          "name": "stage",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "effort": {
-          "name": "effort",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "turns": {
-          "name": "turns",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "input_tokens": {
-          "name": "input_tokens",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "output_tokens": {
-          "name": "output_tokens",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "cache_read_tokens": {
-          "name": "cache_read_tokens",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "cache_write_tokens": {
-          "name": "cache_write_tokens",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "cache_write_1h_tokens": {
-          "name": "cache_write_1h_tokens",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {
-        "spend_slices_session_idx": {
-          "name": "spend_slices_session_idx",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "spend_slices_session_id_agent_id_stage_model_effort_pk": {
-          "name": "spend_slices_session_id_agent_id_stage_model_effort_pk",
-          "columns": [
-            "session_id",
-            "agent_id",
-            "stage",
-            "model",
-            "effort"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

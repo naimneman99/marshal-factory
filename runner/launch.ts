@@ -55,8 +55,8 @@ export function parseThreadId(stdout: string) {
   }
 }
 
-export async function startThread(host: JobHost, repo: string, branch: string, title: string, message: string, { provider, model }: HarnessChoice) {
-  return parseThreadId(await t3Start(host, { project: repo, message, worktree: "origin/main", branch, title, provider, model }));
+export async function startThread(host: JobHost, repo: string, branch: string, title: string, message: string, { provider, model, effort }: HarnessChoice) {
+  return parseThreadId(await t3Start(host, { project: repo, message, worktree: "origin/main", branch, title, provider, model, effort }));
 }
 
 /** T3 prepares the worktree after start returns; wait for it and confirm it sits on fresh origin/main. */

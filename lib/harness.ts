@@ -15,6 +15,20 @@ export const harnessSchema = z.object({
 });
 export type Harness = z.infer<typeof harnessSchema>;
 
+/** The reasoning efforts `t3 thread start --option effort=<level>` takes. */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const effortSchema = z.enum(EFFORTS);
+export type Effort = z.infer<typeof effortSchema>;
+export const EFFORT_LABELS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+
+/** Drivers whose threads take a reasoning effort. T3's model manifest lists no per-model options, so this is Claude Code alone. */
+export const EFFORT_DRIVERS: readonly string[] = ["claudeAgent"];
+
+export const supportsEffort = (driver: string) => EFFORT_DRIVERS.includes(driver);
+
+/** An effort as a field to spread into a harness choice: none when unset, so a choice without one has no `effort` key. */
+export const effortOf = (effort: Effort | null | undefined): { effort?: Effort } => (effort ? { effort } : {});
+
 /** Drivers whose sessions run the factory's hooks and MCP reporter, so stages and cost work. */
 export const TRACKED_DRIVERS: readonly string[] = ["claudeAgent"];
 

@@ -164,6 +164,7 @@ async function claimDrafts(
             machine_id: null,
             provider: null,
             model: null,
+            effort: null,
             execution: null,
             ticket_overrides: null,
             session_id: null,

@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import type { Effort } from "@/lib/harness";
 import { cn } from "@/lib/utils";
 
 const TONES: Record<string, string> = {
@@ -8,7 +9,8 @@ const TONES: Record<string, string> = {
   fable: "text-warning border-warning/35",
 };
 
-export function ModelChip({ model }: { model: string | null }) {
+/** The model, and the reasoning effort its thread started with when one was set. */
+export function ModelChip({ model, effort }: { model: string | null; effort?: Effort | null }) {
   if (!model) return null;
   const family = Object.keys(TONES).find((name) => model.includes(name));
   return (
@@ -17,6 +19,7 @@ export function ModelChip({ model }: { model: string | null }) {
       className={cn("rounded-md font-normal", family && TONES[family])}
     >
       {model.replace(/^claude-/, "")}
+      {effort && ` · ${effort}`}
     </Badge>
   );
 }
