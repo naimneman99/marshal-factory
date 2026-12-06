@@ -7,9 +7,11 @@ import { isOwner, type SessionUser } from "@/lib/auth/owner";
 import { DEFAULT_EXECUTION, executionSchema, type Execution } from "@/lib/execution";
 import { effortOf, effortSchema, supportsEffort, type Effort, type Harness } from "@/lib/harness";
 import { autonomySchema, DEFAULT_POLICY, type Autonomy, type RepoPolicy } from "@/lib/merge-decision";
+import { DEFAULT_ROUTING, parseRouting, routingSchema, type Routing } from "@/lib/routing";
 
 // The panel's factory settings: which T3 provider instance and model new threads start on, and
-// where. The runner reads them on every launch pass and falls back to its config when none are saved.
+// where, and the model and effort each role's subagents run on. The runner reads them on every
+// launch pass and falls back to its config when none are saved.
 // Per repo, how far the factory may merge on its own; see lib/merge-decision.ts.
 
 export const SETTINGS_ID = "factory";
@@ -22,6 +24,7 @@ export const settingsInputSchema = z.object({
   /** The reasoning effort threads start with; null or absent leaves it to T3. */
   effort: effortSchema.nullish(),
   execution: executionSchema.default(DEFAULT_EXECUTION),
+  routing: routingSchema.default(DEFAULT_ROUTING),
 });
 export type SettingsInput = z.input<typeof settingsInputSchema>;
 
@@ -29,8 +32,8 @@ export type SettingsInput = z.input<typeof settingsInputSchema>;
 export type HarnessChoice = { provider: string; model: string; effort?: Effort };
 /** Where the harness came from: the panel's Settings, the runner config's default or this machine's pin, or the job's repo default. */
 export type EffectiveHarness = HarnessChoice & { from: "settings" | "config" | "machine" | "repo" };
-/** What writeSettings saves; an absent effort or execution leaves the saved one, a null effort clears it. */
-export type SettingsChoice = { provider: string; model: string; effort?: Effort | null; execution?: Execution };
+/** What writeSettings saves; an absent effort, execution or routing leaves the saved one, a null effort clears it. */
+export type SettingsChoice = { provider: string; model: string; effort?: Effort | null; execution?: Execution; routing?: Routing };
 
 export async function readSettings(database: Db): Promise<SettingsRow | null> {
   const [row] = await database.select().from(settings).where(eq(settings.id, SETTINGS_ID));
@@ -43,6 +46,7 @@ export async function writeSettings(database: Db, choice: SettingsChoice, by: st
     model: choice.model,
     ...(choice.effort !== undefined && { effort: choice.effort }),
     ...(choice.execution && { execution: choice.execution }),
+    ...(choice.routing && { routing: choice.routing }),
     updated_at: at,
     updated_by: by,
   };
@@ -66,11 +70,14 @@ export const resolveHarness = (saved: SettingsRow | null, config: HarnessChoice 
 
 export const resolveExecution = (saved: SettingsRow | null): Execution => saved?.execution ?? DEFAULT_EXECUTION;
 
+/** The routing a launch names: the saved one, each role at its default where none is saved. */
+export const resolveRouting = (saved: SettingsRow | null): Routing => parseRouting(saved?.routing);
+
 export type SettingsDeps = {
   user: () => Promise<SessionUser | null | undefined>;
   /** What the machines report; null when none has reported its harnesses yet. */
   harnesses: () => Promise<Harness[] | null>;
-  save: (choice: { provider: string; model: string; effort: Effort | null; execution: Execution }, by: string) => Promise<void>;
+  save: (choice: { provider: string; model: string; effort: Effort | null; execution: Execution; routing: Routing }, by: string) => Promise<void>;
 };
 
 export type SettingsOutcome = { ok: true } | { ok: false; status: 400 | 403 | 502; message: string };
@@ -100,7 +107,7 @@ export async function saveSettings(deps: SettingsDeps, input: unknown): Promise<
   if (!user || !isOwner(user)) return { ok: false, status: 403, message: "Only the factory owner can change settings." };
   const parsed = settingsInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, status: 400, message: parsed.error.issues[0]?.message ?? "The settings are not valid." };
-  const { provider, model, execution } = parsed.data;
+  const { provider, model, execution, routing } = parsed.data;
   const effort = parsed.data.effort ?? null;
   const harnesses = await deps.harnesses();
   if (harnesses) {
@@ -110,7 +117,7 @@ export async function saveSettings(deps: SettingsDeps, input: unknown): Promise<
     if (effort && !supportsEffort(harness.driver)) return { ok: false, status: 400, message: `${harness.name} takes no reasoning effort. Leave it to T3's default.` };
   }
   try {
-    await deps.save({ provider, model, effort, execution }, user.email);
+    await deps.save({ provider, model, effort, execution, routing }, user.email);
     return { ok: true };
   } catch (error) {
     return { ok: false, status: 502, message: `Could not save the settings: ${error instanceof Error ? error.message : String(error)}` };
