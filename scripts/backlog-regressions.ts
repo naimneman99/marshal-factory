@@ -265,6 +265,7 @@ const repo = (name: string, over: Partial<RepoSettingsRow> = {}): RepoSettingsRo
   is_default: false,
   enabled: true,
   provider: null,
+  effort: null,
   execution: null,
   autonomy: "off",
   protected_paths: null,

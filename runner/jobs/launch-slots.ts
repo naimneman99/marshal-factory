@@ -59,7 +59,7 @@ export async function claimLaunch(
     .set({
       t3_thread_id: marker,
       machine_id: machine.id,
-      ...(harness && { provider: harness.provider, model: harness.model }),
+      ...(harness && { provider: harness.provider, model: harness.model, effort: harness.effort ?? null }),
       ...(where && { execution: where.execution, ticket_overrides: where.ticket }),
     })
     .where(
@@ -81,7 +81,7 @@ export async function claimLaunch(
 export async function releaseLaunch(key: string, marker: string) {
   await db
     .update(jobs)
-    .set({ t3_thread_id: null, machine_id: null, provider: null, model: null, execution: null, ticket_overrides: null, sandbox_id: null, codex_slot: null })
+    .set({ t3_thread_id: null, machine_id: null, provider: null, model: null, effort: null, execution: null, ticket_overrides: null, sandbox_id: null, codex_slot: null })
     .where(and(eq(jobs.key, key), eq(jobs.t3_thread_id, marker)));
 }
 
@@ -90,8 +90,8 @@ export const leaseCodexSlot = (key: string, marker: string, slots: readonly stri
   leaseSlot(and(eq(jobs.key, key), eq(jobs.t3_thread_id, marker)), slots);
 
 /** Records the harness a launch fell back to after its sandbox refused the one it was claimed with. */
-export async function recordHarness(key: string, marker: string, { provider, model }: HarnessChoice) {
-  await db.update(jobs).set({ provider, model }).where(and(eq(jobs.key, key), eq(jobs.t3_thread_id, marker)));
+export async function recordHarness(key: string, marker: string, { provider, model, effort }: HarnessChoice) {
+  await db.update(jobs).set({ provider, model, effort: effort ?? null }).where(and(eq(jobs.key, key), eq(jobs.t3_thread_id, marker)));
 }
 
 export async function recordSandbox(key: string, marker: string, sandboxId: string) {

@@ -18,6 +18,7 @@ import { STAGES } from "../lib/events";
 import type { AssessmentInput } from "../lib/assessment";
 import type { DemoRecord } from "../lib/demo";
 import type { CheckSource, EvidenceCheck, EvidenceSummary, Producer } from "../lib/evidence";
+import type { Effort } from "../lib/harness";
 import { DEFAULT_EXECUTION, type Execution } from "../lib/execution";
 import type { Autonomy, MergeDecision } from "../lib/merge-decision";
 import type { NotificationConfig, PushScope } from "../lib/notifications";
@@ -187,6 +188,8 @@ export const jobs = pgTable(
     /** The T3 provider instance and model this attempt's thread was launched with; null before a launch. */
     provider: text("provider"),
     model: text("model"),
+    /** The reasoning effort the thread was launched with; null when T3 chose it, or before a launch. */
+    effort: text("effort").$type<Effort>(),
     /** Where this attempt's thread was launched; null before a launch and for launches recorded before it was kept. */
     execution: text("execution").$type<Execution>(),
     /** What the ticket's override labels asked for at launch and each fallback the runner took instead; see lib/ticket-overrides.ts. */
@@ -360,6 +363,8 @@ export const settings = pgTable("settings", {
   /** The T3 provider instance new threads start on. */
   provider: text("provider").notNull(),
   model: text("model").notNull(),
+  /** The reasoning effort new threads start with; null leaves it to T3. Only a harness whose driver takes one has it (lib/harness.ts). */
+  effort: text("effort").$type<Effort>(),
   /** Where runners start new threads; see lib/execution.ts. */
   execution: text("execution").$type<Execution>().notNull().default(DEFAULT_EXECUTION),
   updated_at: ts("updated_at").notNull(),
@@ -449,6 +454,8 @@ export const repoSettings = pgTable(
     enabled: boolean("enabled").notNull().default(true),
     /** The T3 provider instance this repo's jobs start on without a Harness label; null means Settings. */
     provider: text("provider"),
+    /** The reasoning effort this repo's jobs start with; null means Settings' effort when the repo keeps Settings' harness, and T3's default otherwise. */
+    effort: text("effort").$type<Effort>(),
     /** Where this repo's jobs run without a Runs on label; null means Settings. */
     execution: text("execution").$type<Execution>(),
     autonomy: text("autonomy").$type<Autonomy>().notNull().default("off"),

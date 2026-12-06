@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./harness";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER, effortSchema } from "./harness";
 import { pricingSchema } from "./pricing";
 import { inTestMode } from "./test-mode";
 
@@ -82,8 +82,10 @@ export const factorySchema = z
     /** The provider and model for new factory threads when the panel's settings hold none. */
     provider: z.string().default(DEFAULT_PROVIDER),
     model: z.string().default(DEFAULT_MODEL),
+    /** The reasoning effort for those threads; absent leaves it to T3. */
+    effort: effortSchema.optional(),
     /** Pins this machine's harness over the panel's Settings, for a machine whose subscriptions allow only some; a repo default and a ticket's Harness label still go over it. */
-    harness: z.object({ provider: z.string().min(1), model: z.string().min(1) }).optional(),
+    harness: z.object({ provider: z.string().min(1), model: z.string().min(1), effort: effortSchema.optional() }).optional(),
     /** How often the runner's timer runs the watchdog and usage reconcile. */
     tickSeconds: z.number().positive().default(90),
     /** The email of the person this runner works for: it launches their assigned tickets and unassigned ones. Without it, only unassigned ones. See runner/person.ts. */

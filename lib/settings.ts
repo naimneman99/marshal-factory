@@ -5,7 +5,7 @@ import * as schema from "@/db/schema";
 import { repoSettings, settings, type RepoSettingsRow, type SettingsRow } from "@/db/schema";
 import { isOwner, type SessionUser } from "@/lib/auth/owner";
 import { DEFAULT_EXECUTION, executionSchema, type Execution } from "@/lib/execution";
-import type { Harness } from "@/lib/harness";
+import { effortOf, effortSchema, supportsEffort, type Effort, type Harness } from "@/lib/harness";
 import { autonomySchema, DEFAULT_POLICY, type Autonomy, type RepoPolicy } from "@/lib/merge-decision";
 
 // The panel's factory settings: which T3 provider instance and model new threads start on, and
@@ -19,14 +19,18 @@ type Db = NodePgDatabase<typeof schema>;
 export const settingsInputSchema = z.object({
   provider: z.string().trim().min(1, "Pick a harness."),
   model: z.string().trim().min(1, "Pick a model."),
+  /** The reasoning effort threads start with; null or absent leaves it to T3. */
+  effort: effortSchema.nullish(),
   execution: executionSchema.default(DEFAULT_EXECUTION),
 });
 export type SettingsInput = z.input<typeof settingsInputSchema>;
 
-export type HarnessChoice = { provider: string; model: string };
+/** A harness to start a thread on; without `effort`, T3 picks the model's default. */
+export type HarnessChoice = { provider: string; model: string; effort?: Effort };
 /** Where the harness came from: the panel's Settings, the runner config's default or this machine's pin, or the job's repo default. */
 export type EffectiveHarness = HarnessChoice & { from: "settings" | "config" | "machine" | "repo" };
-export type SettingsChoice = HarnessChoice & { execution?: Execution };
+/** What writeSettings saves; an absent effort or execution leaves the saved one, a null effort clears it. */
+export type SettingsChoice = { provider: string; model: string; effort?: Effort | null; execution?: Execution };
 
 export async function readSettings(database: Db): Promise<SettingsRow | null> {
   const [row] = await database.select().from(settings).where(eq(settings.id, SETTINGS_ID));
@@ -37,6 +41,7 @@ export async function writeSettings(database: Db, choice: SettingsChoice, by: st
   const values = {
     provider: choice.provider,
     model: choice.model,
+    ...(choice.effort !== undefined && { effort: choice.effort }),
     ...(choice.execution && { execution: choice.execution }),
     updated_at: at,
     updated_by: by,
@@ -49,14 +54,15 @@ export async function writeSettings(database: Db, choice: SettingsChoice, by: st
 
 /**
  * The harness before a repo default and the ticket's labels go over it: this machine's pinned
- * `factory.harness`, else the panel's Settings, else the runner config's provider and model.
+ * `factory.harness`, else the panel's Settings, else the runner config's provider and model. The
+ * effort comes from the same source as the harness, since one chosen for another harness may not apply.
  */
 export const resolveHarness = (saved: SettingsRow | null, config: HarnessChoice & { harness?: HarnessChoice }): EffectiveHarness =>
   config.harness
-    ? { provider: config.harness.provider, model: config.harness.model, from: "machine" }
+    ? { provider: config.harness.provider, model: config.harness.model, ...effortOf(config.harness.effort), from: "machine" }
     : saved
-      ? { provider: saved.provider, model: saved.model, from: "settings" }
-      : { provider: config.provider, model: config.model, from: "config" };
+      ? { provider: saved.provider, model: saved.model, ...effortOf(saved.effort), from: "settings" }
+      : { provider: config.provider, model: config.model, ...effortOf(config.effort), from: "config" };
 
 export const resolveExecution = (saved: SettingsRow | null): Execution => saved?.execution ?? DEFAULT_EXECUTION;
 
@@ -64,7 +70,7 @@ export type SettingsDeps = {
   user: () => Promise<SessionUser | null | undefined>;
   /** What the machines report; null when none has reported its harnesses yet. */
   harnesses: () => Promise<Harness[] | null>;
-  save: (choice: Required<SettingsChoice>, by: string) => Promise<void>;
+  save: (choice: { provider: string; model: string; effort: Effort | null; execution: Execution }, by: string) => Promise<void>;
 };
 
 export type SettingsOutcome = { ok: true } | { ok: false; status: 400 | 403 | 502; message: string };
@@ -95,14 +101,16 @@ export async function saveSettings(deps: SettingsDeps, input: unknown): Promise<
   const parsed = settingsInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, status: 400, message: parsed.error.issues[0]?.message ?? "The settings are not valid." };
   const { provider, model, execution } = parsed.data;
+  const effort = parsed.data.effort ?? null;
   const harnesses = await deps.harnesses();
   if (harnesses) {
     const harness = harnesses.find((h) => h.id === provider && h.enabled);
     if (!harness) return { ok: false, status: 400, message: `No machine reports an enabled harness ${provider}.` };
     if (!harness.models.some((m) => m.slug === model)) return { ok: false, status: 400, message: `${harness.name} has no model ${model}.` };
+    if (effort && !supportsEffort(harness.driver)) return { ok: false, status: 400, message: `${harness.name} takes no reasoning effort. Leave it to T3's default.` };
   }
   try {
-    await deps.save({ provider, model, execution }, user.email);
+    await deps.save({ provider, model, effort, execution }, user.email);
     return { ok: true };
   } catch (error) {
     return { ok: false, status: 502, message: `Could not save the settings: ${error instanceof Error ? error.message : String(error)}` };
