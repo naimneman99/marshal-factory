@@ -18,6 +18,11 @@ const confidenceSchema = z.object({
     .describe("Required when not confident: why, in one or two sentences, so the owner knows what to check."),
 });
 
+const reviewSchema = z.object({
+  verdict: z.string().min(1).max(1000).describe("The reviewer's verdict, quoted verbatim: its pass or findings line and any findings still open."),
+  rounds: z.number().int().min(1).max(2).describe("How many review rounds ran: 1, or 2 when a fix round needed a second review."),
+});
+
 const LEGACY_CHECKS = ["interpretation", "proven", "contained", "reversible", "noTasteCalls", "noSurprises"] as const;
 const LEGACY_LABELS: Record<(typeof LEGACY_CHECKS)[number], string> = {
   interpretation: "Confident interpretation",
@@ -43,6 +48,7 @@ export const assessmentInputSchema = z
     assumptions: z.array(z.string().min(1).max(500)).max(12).describe("Every assumption you filled a gap in the issue with."),
     confidence: confidenceSchema.optional().describe("Required: whether you are confident in what you built, and if not, why."),
     notes: z.string().min(1).max(2000).optional().describe("Anything else the owner should know."),
+    review: reviewSchema.optional().describe("The review gate before the PR: the reviewer's verdict quoted verbatim and the number of rounds."),
     screenshots: screenshotsInputSchema
       .optional()
       .describe("Browser screenshots of every page or screen you changed, as the playwright server saved them, each with a caption. Required when the change shows on a page."),
@@ -61,6 +67,7 @@ export type MergeAssessment = {
   assumptions: string[];
   confidence: { confident: boolean; reason?: string };
   notes?: string;
+  review?: { verdict: string; rounds: number };
   screenshots?: ScreenshotRef[];
 };
 
@@ -75,7 +82,13 @@ function fromLegacy(a: AssessmentInput, { checks, reviewFocus }: z.infer<typeof 
 
 /** A validated report in either shape, in the current one. */
 export function normalizeAssessment(a: AssessmentInput): MergeAssessment {
-  const base = { recommendation: a.recommendation, interpretation: a.interpretation, assumptions: a.assumptions, ...(a.screenshots?.length && { screenshots: a.screenshots }) };
+  const base = {
+    recommendation: a.recommendation,
+    interpretation: a.interpretation,
+    assumptions: a.assumptions,
+    ...(a.review && { review: a.review }),
+    ...(a.screenshots?.length && { screenshots: a.screenshots }),
+  };
   if (a.confidence) return { ...base, confidence: a.confidence, ...(a.notes && { notes: a.notes }) };
   return { ...base, ...fromLegacy(a, legacyFieldsSchema.parse(a)) };
 }

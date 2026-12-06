@@ -89,6 +89,14 @@ function Assessment({ job, assessment }: { job: JobRow; assessment: MergeAssessm
         </div>
       )}
       <Confidence assessment={assessment} />
+      {assessment.review && (
+        <div className="flex flex-col gap-1">
+          <h4 className="text-xs font-medium text-muted-foreground">
+            Review ({assessment.review.rounds} {assessment.review.rounds === 1 ? "round" : "rounds"})
+          </h4>
+          <blockquote className="border-l-2 pl-3 whitespace-pre-wrap text-muted-foreground">{assessment.review.verdict}</blockquote>
+        </div>
+      )}
       {assessment.screenshots?.length ? (
         <div className="flex flex-col gap-1">
           <h4 className="text-xs font-medium text-muted-foreground">Screenshots</h4>

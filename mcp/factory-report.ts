@@ -55,6 +55,7 @@ server.registerTool(
       "Report that this factory run entered a stage. Call it at every stage transition. " +
       "Stage pr needs prUrl and should carry your merge assessment: recommend merge when you are confident you built what the issue asked for and that it works, " +
       "and handover only when you are not, with confidence.reason saying why. " +
+      "Pass assessment.review with the reviewer's verdict quoted verbatim and the number of review rounds. " +
       "When the change shows on a page, attach assessment.screenshots: the files the playwright server saved, each with a caption. " +
       "Stage waiting needs a concrete question; " +
       "stage failed puts the reason in summary.",
