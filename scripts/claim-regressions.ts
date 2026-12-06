@@ -260,7 +260,7 @@ try {
     writeback: { kind: "linear" as const, issueId: `${prefix}-brief-${d}` },
     sourceState: { state: "Todo", labels: [] },
   });
-  let briefDrafts = [briefDraft("legacy", "Fix the login page.")];
+  let briefDrafts = [briefDraft("1", "Fix the login page.")];
   const briefSource = { source: "linear", ready: async () => briefDrafts, overrides: () => NO_OVERRIDES } as unknown as Adapter;
   const repoRow = (require_brief: boolean): RepoSettingsRow => ({
     repo: REPO,
@@ -293,7 +293,7 @@ try {
   const jobOf = async (key: string) => (await db.select().from(jobs).where(eq(jobs.key, key)))[0]!;
   const briefItem = (job: JobRow) => ({ kind: inboxKind(job)!, job, decision: null, at: job.updated_at });
   const launchable = async () => (await toLaunch()).map((l) => l.key).filter((key) => key.startsWith(`${prefix}-brief-`));
-  const legacyKey = `${prefix}-brief-legacy`;
+  const legacyKey = `${prefix}-brief-1`;
 
   const here = { id: TEST_MACHINE_ID, repos: [REPO], maxInFlight: 10, person: null };
   const off = await claimBriefs(false);
@@ -303,9 +303,9 @@ try {
   assert.deepEqual(await launchable(), [legacyKey], "and launches");
   assert.equal(await claimLaunch(legacyKey, "pending:legacy", here), true);
 
-  const heldKey = `${prefix}-brief-held`;
-  const readyKey = `${prefix}-brief-ready`;
-  briefDrafts = [briefDraft("held", "Fix the login page.\n\n## Goal\nG"), briefDraft("ready", PACK)];
+  const heldKey = `${prefix}-brief-2`;
+  const readyKey = `${prefix}-brief-3`;
+  briefDrafts = [briefDraft("2", "Fix the login page.\n\n## Goal\nG"), briefDraft("3", PACK)];
   const on = await claimBriefs(true, 2);
   assert.deepEqual([on.held, on.claimed], [[heldKey], [readyKey]], "on: the issue lacking a brief is held, and the complete one is claimed");
   assert.equal(on.inFlight, 2, "the held job takes no slot: the launching legacy job and the complete one fill the two");
@@ -328,7 +328,7 @@ try {
   const atCapacity = await claimBriefs(true, 2);
   assert.deepEqual([atCapacity.claimed, atCapacity.held, atCapacity.refreshed], [[], undefined, undefined], "a full machine still sees nothing new, and an unchanged issue rewrites nothing");
 
-  briefDrafts = [briefDraft("held", `Fix the login page.\n\n${PACK}`), briefDraft("ready", PACK)];
+  briefDrafts = [briefDraft("2", `Fix the login page.\n\n${PACK}`), briefDraft("3", PACK)];
   const edited = await claimBriefs(true, 3);
   assert.deepEqual(edited.refreshed, [heldKey], "editing the issue refreshes the queued job");
   const released = await jobOf(heldKey);
@@ -336,7 +336,7 @@ try {
   assert.equal(edited.inFlight, 3, "a released job holds its slot");
   assert.deepEqual((await launchable()).sort(), [heldKey, readyKey].sort(), "it launches on this pass");
 
-  briefDrafts = [briefDraft("held", "Fix the login page.")];
+  briefDrafts = [briefDraft("2", "Fix the login page.")];
   assert.deepEqual((await claimBriefs(true, 3)).refreshed, [heldKey], "an issue that loses its pack before launch is held again");
   assert.deepEqual((await jobOf(heldKey)).brief_missing, ["Goal", "Acceptance", "Files", "Verify"]);
   const relaxed = await claimBriefs(false, 3);
