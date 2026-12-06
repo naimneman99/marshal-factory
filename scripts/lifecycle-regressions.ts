@@ -7,6 +7,7 @@ import { eq, inArray, like, sql } from "drizzle-orm";
 import { fake, fakeModal, FakeSandbox, sandboxes } from "./fake-modal";
 
 const { db } = await import("../db/client");
+const { DEFAULT_ROUTING } = await import("../lib/routing");
 const { auditLog, jobs, runs } = await import("../db/schema");
 const { linearJob } = await import("./fixtures");
 const { jobId } = await import("../lib/sources/shapes");
@@ -247,7 +248,7 @@ try {
   const L = await insert("L", { stage: "queued", machine_id: null });
   const machine = { id: TEST_MACHINE_ID, repos: ["ski043/factory-demo"], maxInFlight: 1000 };
   const codex = { provider: "codex", model: "gpt-6-astra" };
-  const entry = (k: string, harness = codex) => ({ key: k, sandbox_id: null, attempt: 1, source: "linear" as const, repo: "ski043/factory-demo", branch: `factory/${k}`, threadTitle: k, message: `Work ${k}`, harness, ticket: null });
+  const entry = (k: string, harness = codex) => ({ key: k, sandbox_id: null, attempt: 1, source: "linear" as const, repo: "ski043/factory-demo", branch: `factory/${k}`, threadTitle: k, message: `Work ${k}`, harness, ticket: null, routing: DEFAULT_ROUTING });
   sandboxRuntime.slots = () => [slotC];
   codexOk = false;
   const [loginless] = await launchInSandboxes([entry(L)], machine);
@@ -323,7 +324,7 @@ try {
     [null, null, null, null, null, true],
     "it holds nothing and is unlinked with the Q&A kept",
   );
-  assert.ok((await toLaunch()).some((e) => e.key === R2), "so it relaunches");
+  assert.ok((await toLaunch(DEFAULT_ROUTING)).some((e) => e.key === R2), "so it relaunches");
   answered.delete(R2);
 
   // An answer to a job whose sandbox timed out: its slot goes too, so it relaunches.
@@ -334,7 +335,7 @@ try {
   await assert.rejects(resumeAnswered(), /deployed ingest function/);
   const r1 = await row(R1);
   assert.deepEqual([r1.sandbox_id, r1.codex_slot, r1.t3_thread_id, r1.machine_id], [null, null, null, null], JSON.stringify(r1));
-  assert.ok((await toLaunch()).some((e) => e.key === R1), "so it relaunches");
+  assert.ok((await toLaunch(DEFAULT_ROUTING)).some((e) => e.key === R1), "so it relaunches");
   answered.clear();
 
   // maxParallel caps running sandboxes whatever their stage or slot: two answers to hibernated Claude Code jobs wake one at a time.

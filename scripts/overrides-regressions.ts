@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { eq, inArray } from "drizzle-orm";
 
 const { db } = await import("../db/client");
+const { DEFAULT_ROUTING } = await import("../lib/routing");
 const { auditLog, jobs } = await import("../db/schema");
 const { linearJob } = await import("./fixtures");
 const { jobId, parseJob } = await import("../lib/sources");
@@ -353,7 +354,7 @@ try {
 
   // The launch records where it runs and the ticket's overrides; a release clears them.
   const slot = { id: TEST_MACHINE_ID, repos: ["ski043/factory-demo"], maxInFlight: 1000 };
-  assert.equal(await claimLaunch(`OVR-${stamp}`, "pending:1", slot, { provider: "codex", model: "gpt-6-astra" }, { execution: "local", ticket }), true);
+  assert.equal(await claimLaunch(`OVR-${stamp}`, "pending:1", slot, { provider: "codex", model: "gpt-6-astra" }, { execution: "local", ticket, routing: DEFAULT_ROUTING }), true);
   const claimed = await row();
   assert.deepEqual([claimed.provider, claimed.model, claimed.execution, claimed.ticket_overrides], ["codex", "gpt-6-astra", "local", ticket]);
   await releaseLaunch(`OVR-${stamp}`, "pending:1");

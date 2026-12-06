@@ -17,6 +17,7 @@ const { github } = await import("../lib/github/pulls");
 const { closeBroadcast, deliveryFor, leaseIntent, receiptIntent } = await import("../runner/intents");
 const { linearJob } = await import("./fixtures");
 const { NO_OVERRIDES } = await import("../lib/ticket-overrides");
+const { DEFAULT_ROUTING } = await import("../lib/routing");
 type Adapter = NonNullable<NonNullable<Parameters<typeof claim>[0]>["sources"]>[number];
 
 const prefix = `claim-regress-${Date.now()}`;
@@ -292,7 +293,7 @@ try {
   };
   const jobOf = async (key: string) => (await db.select().from(jobs).where(eq(jobs.key, key)))[0]!;
   const briefItem = (job: JobRow) => ({ kind: inboxKind(job)!, job, decision: null, at: job.updated_at });
-  const launchable = async () => (await toLaunch()).map((l) => l.key).filter((key) => key.startsWith(`${prefix}-brief-`));
+  const launchable = async () => (await toLaunch(DEFAULT_ROUTING)).map((l) => l.key).filter((key) => key.startsWith(`${prefix}-brief-`));
   const legacyKey = `${prefix}-brief-1`;
 
   const here = { id: TEST_MACHINE_ID, repos: [REPO], maxInFlight: 10, person: null };

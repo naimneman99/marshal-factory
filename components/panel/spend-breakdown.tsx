@@ -1,6 +1,7 @@
 import type { AgentRow, SpendSliceRow } from "@/db/schema";
 import { START_STAGE, type Stage } from "@/lib/events";
-import { spendBreakdown, type Spend } from "@/lib/spend-breakdown";
+import { ROLE_TABLE } from "@/lib/routing";
+import { LEAD, OTHER, spendBreakdown, type FactoryRole, type Spend } from "@/lib/spend-breakdown";
 import { cn } from "@/lib/utils";
 import { formatUsd } from "./format";
 import { ModelChip } from "./model-chip";
@@ -18,16 +19,18 @@ function Usd({ spend, value, className }: { spend: Spend; value: number; classNa
   );
 }
 
+const roleLabel = (role: FactoryRole) => (role === LEAD ? "Lead" : role === OTHER ? "Other" : ROLE_TABLE[role].label);
+
 const HEAD = "px-2 py-1.5 text-right font-medium whitespace-nowrap";
 /** Who stays in view while the costs scroll sideways on a narrow screen. */
 const PINNED = "sticky left-0 bg-card";
 
-/** Where the run's spend went: the lead and each subagent by model and effort, then per stage. */
+/** Where the run's spend went: the lead and each subagent by model and effort, then per factory role, then per stage. */
 export function SpendBreakdown({ slices, agents }: { slices: readonly SpendSliceRow[]; agents: readonly AgentRow[] }) {
   if (slices.length === 0) {
     return <p className="text-xs text-muted-foreground">No breakdown yet. It fills in from the run&apos;s transcripts as it reports usage.</p>;
   }
-  const { rows, stages, total } = spendBreakdown(slices, agents);
+  const { rows, roles, stages, total } = spendBreakdown(slices, agents);
   return (
     <div className="flex flex-col gap-3">
       <div className="overflow-x-auto">
@@ -73,6 +76,28 @@ export function SpendBreakdown({ slices, agents }: { slices: readonly SpendSlice
               <Usd spend={total} value={total.total} />
             </tr>
           </tfoot>
+        </table>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[20rem] text-xs">
+          <thead className="text-muted-foreground">
+            <tr className="border-b">
+              <th className="px-2 py-1.5 text-left font-medium" title="The role each subagent's description names; Other when it names none">
+                Role
+              </th>
+              <th className={HEAD}>Turns</th>
+              <th className={HEAD}>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {roles.map((row) => (
+              <tr key={row.role} className="border-b border-border/50 last:border-0 hover:bg-secondary">
+                <td className="px-2 py-1.5">{roleLabel(row.role)}</td>
+                <td className="px-2 py-1.5 text-right font-mono tabular-nums text-muted-foreground">{row.spend.turns}</td>
+                <Usd spend={row.spend} value={row.spend.total} />
+              </tr>
+            ))}
+          </tbody>
         </table>
       </div>
       <div className="overflow-x-auto">

@@ -4,7 +4,8 @@ import { jobs } from "../../db/schema";
 import type { Execution } from "../../lib/execution";
 import { attemptBranch } from "../../lib/factory";
 import { mayLaunchSql } from "../../lib/people";
-import { readSettings, resolveExecution, resolveHarness, type HarnessChoice } from "../../lib/settings";
+import type { Routing } from "../../lib/routing";
+import { readSettings, resolveExecution, resolveHarness, resolveRouting, type HarnessChoice } from "../../lib/settings";
 import { parseJobs } from "../../lib/sources";
 import type { TicketRecord } from "../../lib/ticket-overrides";
 import { heldStoppingSql, PENDING, stoppingSql } from "../binding";
@@ -31,10 +32,10 @@ export async function effectiveHarness() {
   return resolveHarness(await readSettings(db), config.factory);
 }
 
-/** One read of the settings for a launch pass: the harness, and where threads start. */
+/** One read of the settings for a launch pass: the harness, where threads start, and the role routing they name. */
 export async function launchSettings() {
   const saved = await readSettings(db);
-  return { harness: resolveHarness(saved, config.factory), execution: resolveExecution(saved) };
+  return { harness: resolveHarness(saved, config.factory), execution: resolveExecution(saved), routing: resolveRouting(saved) };
 }
 
 /**
@@ -42,15 +43,16 @@ export async function launchSettings() {
  * launch or machine holds the job, the machine has no checkout of its repo, the job is another
  * person's (lib/people.ts), the job is held for its brief (lib/context-pack.ts), or the machine is full.
  * The capacity count is read in the same statement, which holds because one machine runs one
- * runner and its launches run one at a time. The harness, where it runs and the ticket's overrides
- * are recorded with the marker, so a launch that launch recovery binds later still says what it ran on.
+ * runner and its launches run one at a time. The harness, where it runs, the ticket's overrides and
+ * the role routing are recorded with the marker, so a launch that launch recovery binds later still
+ * says what it ran on.
  */
 export async function claimLaunch(
   key: string,
   marker: string,
   machine: LaunchSlot,
   harness?: HarnessChoice,
-  where?: { execution: Execution; ticket: TicketRecord | null },
+  where?: { execution: Execution; ticket: TicketRecord | null; routing: Routing },
 ) {
   if (machine.repos.length === 0) return false;
   const working = sql.join(IN_FLIGHT.map((stage) => sql`${stage}`), sql`, `);
@@ -60,7 +62,7 @@ export async function claimLaunch(
       t3_thread_id: marker,
       machine_id: machine.id,
       ...(harness && { provider: harness.provider, model: harness.model, effort: harness.effort ?? null }),
-      ...(where && { execution: where.execution, ticket_overrides: where.ticket }),
+      ...(where && { execution: where.execution, ticket_overrides: where.ticket, routing: where.routing }),
     })
     .where(
       and(
@@ -82,7 +84,7 @@ export async function claimLaunch(
 export async function releaseLaunch(key: string, marker: string) {
   await db
     .update(jobs)
-    .set({ t3_thread_id: null, machine_id: null, provider: null, model: null, effort: null, execution: null, ticket_overrides: null, sandbox_id: null, codex_slot: null })
+    .set({ t3_thread_id: null, machine_id: null, provider: null, model: null, effort: null, routing: null, execution: null, ticket_overrides: null, sandbox_id: null, codex_slot: null })
     .where(and(eq(jobs.key, key), eq(jobs.t3_thread_id, marker)));
 }
 
@@ -129,7 +131,8 @@ export async function pendingLaunches() {
   }));
 }
 
-export async function toLaunch() {
+/** The jobs ready to launch, each with its first message, which names this pass's role routing. */
+export async function toLaunch(routing: Routing) {
   const rows = await db
     .select()
     .from(jobs)
@@ -158,7 +161,8 @@ export async function toLaunch() {
     repo: job.repo,
     branch: attemptBranch(job.key, job.attempt),
     threadTitle: `${job.key} ${job.title}`,
-    message: launchMessage(job),
+    message: launchMessage(job, routing),
+    routing,
   }));
 }
 

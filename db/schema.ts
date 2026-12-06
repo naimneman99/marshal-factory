@@ -19,6 +19,7 @@ import type { AssessmentInput } from "../lib/assessment";
 import type { DemoRecord } from "../lib/demo";
 import type { CheckSource, EvidenceCheck, EvidenceSummary, Producer } from "../lib/evidence";
 import type { Effort } from "../lib/harness";
+import { DEFAULT_ROUTING, type Routing } from "../lib/routing";
 import { DEFAULT_EXECUTION, type Execution } from "../lib/execution";
 import type { Autonomy, MergeDecision } from "../lib/merge-decision";
 import type { NotificationConfig, PushScope } from "../lib/notifications";
@@ -217,6 +218,8 @@ export const jobs = pgTable(
     model: text("model"),
     /** The reasoning effort the thread was launched with; null when T3 chose it, or before a launch. */
     effort: text("effort").$type<Effort>(),
+    /** The role routing this attempt's thread was launched with; null before a launch or for launches before it was kept. */
+    routing: jsonb("routing").$type<Routing>(),
     /** Where this attempt's thread was launched; null before a launch and for launches recorded before it was kept. */
     execution: text("execution").$type<Execution>(),
     /** What the ticket's override labels asked for at launch and each fallback the runner took instead; see lib/ticket-overrides.ts. */
@@ -396,6 +399,8 @@ export const settings = pgTable("settings", {
   effort: text("effort").$type<Effort>(),
   /** Where runners start new threads; see lib/execution.ts. */
   execution: text("execution").$type<Execution>().notNull().default(DEFAULT_EXECUTION),
+  /** The model and effort each factory role's subagents run on; see lib/routing.ts. */
+  routing: jsonb("routing").$type<Routing>().notNull().default(DEFAULT_ROUTING),
   updated_at: ts("updated_at").notNull(),
   /** The owner's email. */
   updated_by: text("updated_by").notNull(),

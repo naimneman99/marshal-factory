@@ -12,10 +12,12 @@ const { db } = await import("../db/client");
 const { jobs, settings } = await import("../db/schema");
 const { DEFAULT_MODEL, DEFAULT_PROVIDER } = await import("../lib/harness");
 const { imageOutdated, rebuildText, reportedDrift, reportedHarnesses, reportedSandbox, sandboxLogin } = await import("../lib/machine");
-const { readSettings, resolveHarness, saveSettings, SETTINGS_ID, writeSettings } = await import("../lib/settings");
+const { readSettings, resolveHarness, resolveRouting, saveSettings, SETTINGS_ID, writeSettings } = await import("../lib/settings");
+const { DEFAULT_ROUTING, parseRouting } = await import("../lib/routing");
 const { readHarnesses } = await import("../lib/t3-state");
 const { withRepoDefaults } = await import("../lib/repositories");
-const { claimLaunch, config, effectiveHarness, releaseLaunch } = await import("../runner/ops");
+const { claimLaunch, config, effectiveHarness, launchSettings, releaseLaunch } = await import("../runner/ops");
+type Routing = import("../lib/routing").Routing;
 const { linearJob } = await import("./fixtures");
 
 const fixtures = join(import.meta.dirname, "fixtures/harness");
@@ -153,11 +155,12 @@ assert.deepEqual(
 
 const owner = { email: OWNER, emailVerified: true };
 const reported = [harness("claudeAgent", true, ["model-a"]), harness("codex", true, ["codex-one"]), harness("cursor", false)];
-const choices: { provider: string; model: string; effort: string | null; execution: string; by: string }[] = [];
+type Choice = { provider: string; model: string; effort: string | null; execution: string; routing: Routing };
+const choices: (Choice & { by: string })[] = [];
 const deps = (user: { email: string; emailVerified: boolean } | null, harnesses: Harness[] | null = reported) => ({
   user: async () => user,
   harnesses: async () => harnesses,
-  save: async (choice: { provider: string; model: string; effort: string | null; execution: string }, by: string) => void choices.push({ ...choice, by }),
+  save: async (choice: Choice, by: string) => void choices.push({ ...choice, by }),
 });
 
 for (const user of [null, { email: "someone@example.com", emailVerified: true }, { email: OWNER, emailVerified: false }]) {
@@ -174,6 +177,10 @@ for (const [input, why] of [
   [{ provider: "codex", model: "codex-one", execution: "cloud" }, "an unknown execution"],
   [{ provider: "codex", model: "codex-one", effort: "high" }, "an effort on a harness whose driver takes none"],
   [{ provider: "claudeAgent", model: "model-a", effort: "extreme" }, "an unknown effort"],
+  [{ provider: "codex", model: "codex-one", routing: { ...DEFAULT_ROUTING, implementer: { model: "inherit-parent", effort: "high" } } }, "a role left to the parent model"],
+  [{ provider: "codex", model: "codex-one", routing: { ...DEFAULT_ROUTING, helper: { model: "auto", effort: "medium" } } }, "a role on auto"],
+  [{ provider: "codex", model: "codex-one", routing: { ...DEFAULT_ROUTING, reviewer: { model: "opus", effort: "extreme" } } }, "a role at an unknown effort"],
+  [{ provider: "codex", model: "codex-one", routing: { implementer: DEFAULT_ROUTING.implementer } }, "a routing missing a role"],
 ] as const) {
   const outcome = await saveSettings(deps(owner), input);
   assert.equal(!outcome.ok && outcome.status, 400, `${why} is refused`);
@@ -184,16 +191,20 @@ assert.deepEqual(await saveSettings(deps(owner, null), { provider: "anything", m
 assert.deepEqual(await saveSettings(deps(owner), { provider: "codex", model: "codex-one", execution: "modal" }), { ok: true }, "the owner moves jobs to Modal");
 assert.deepEqual(await saveSettings(deps(owner), { provider: "claudeAgent", model: "model-a", effort: "high" }), { ok: true }, "Claude Code takes an effort");
 assert.deepEqual(await saveSettings(deps(owner), { provider: "codex", model: "codex-one", effort: null }), { ok: true }, "a null effort leaves it to T3");
+const routed: Routing = { implementer: { model: "sonnet", effort: "xhigh" }, reviewer: { model: "fable", effort: "low" }, helper: { model: "haiku", effort: "max" } };
+assert.deepEqual(await saveSettings(deps(owner), { provider: "codex", model: "codex-one", routing: routed }), { ok: true }, "the owner routes each role");
+const at = (choice: Omit<Choice, "routing">, routing = DEFAULT_ROUTING) => ({ ...choice, routing, by: OWNER });
 assert.deepEqual(
   choices,
   [
-    { provider: "codex", model: "codex-one", effort: null, execution: "local", by: OWNER },
-    { provider: "anything", model: "goes", effort: null, execution: "local", by: OWNER },
-    { provider: "codex", model: "codex-one", effort: null, execution: "modal", by: OWNER },
-    { provider: "claudeAgent", model: "model-a", effort: "high", execution: "local", by: OWNER },
-    { provider: "codex", model: "codex-one", effort: null, execution: "local", by: OWNER },
+    at({ provider: "codex", model: "codex-one", effort: null, execution: "local" }),
+    at({ provider: "anything", model: "goes", effort: null, execution: "local" }),
+    at({ provider: "codex", model: "codex-one", effort: null, execution: "modal" }),
+    at({ provider: "claudeAgent", model: "model-a", effort: "high", execution: "local" }),
+    at({ provider: "codex", model: "codex-one", effort: null, execution: "local" }),
+    at({ provider: "codex", model: "codex-one", effort: null, execution: "local" }, routed),
   ],
-  "trimmed, local unless chosen, no effort unless chosen, and recorded under the owner's email",
+  "trimmed, local unless chosen, no effort unless chosen, the default routing unless chosen, and recorded under the owner's email",
 );
 const failing = await saveSettings({ ...deps(owner), save: async () => Promise.reject(new Error("db down")) }, { provider: "codex", model: "codex-one" });
 assert.equal(!failing.ok && failing.status, 502, "a failed write is reported");
@@ -219,6 +230,18 @@ assert.deepEqual(
   "and a pin without one does not take Settings'",
 );
 
+// A stored routing parses each role on its own, so old rows and nulls launch with the defaults.
+assert.deepEqual(parseRouting(null), DEFAULT_ROUTING, "no routing is the defaults");
+assert.deepEqual(parseRouting("opus"), DEFAULT_ROUTING, "nor is a value of the wrong shape");
+assert.deepEqual(
+  parseRouting({ implementer: { model: "sonnet", effort: "low" }, reviewer: { model: "inherit-parent", effort: "high" }, helper: { model: "haiku" } }),
+  { implementer: { model: "sonnet", effort: "low" }, reviewer: DEFAULT_ROUTING.reviewer, helper: DEFAULT_ROUTING.helper },
+  "a valid role keeps its route, an invalid or partial one falls back to its default",
+);
+assert.deepEqual(resolveRouting(null), DEFAULT_ROUTING, "with nothing saved launches name the default routing");
+assert.deepEqual(resolveRouting({ routing: routed } as SettingsRow), routed, "a saved routing is the one launches name");
+assert.deepEqual(resolveRouting({ routing: null } as unknown as SettingsRow), DEFAULT_ROUTING, "a row from before routing has the defaults");
+
 const original = await readSettings(db);
 const key = `SETTINGS-${Date.now()}`;
 const externalId = `settings-regress-${Date.now()}`;
@@ -237,8 +260,14 @@ try {
   assert.equal(rows.length, 1, "saving again updates the one row");
   assert.deepEqual(
     { ...rows[0]!, updated_at: rows[0]!.updated_at.toISOString() },
-    { id: SETTINGS_ID, provider: "antigravity", model: "grav-1", effort: null, execution: "local", updated_by: "second@example.com", updated_at: "2026-10-26T11:00:00.000Z" },
+    { id: SETTINGS_ID, provider: "antigravity", model: "grav-1", effort: null, execution: "local", routing: DEFAULT_ROUTING, updated_by: "second@example.com", updated_at: "2026-10-26T11:00:00.000Z" },
+    "a row saved without a routing has the default one",
   );
+  assert.deepEqual((await launchSettings()).routing, DEFAULT_ROUTING, "and launches name it");
+  await writeSettings(db, { provider: "antigravity", model: "grav-1", routing: routed }, OWNER, first);
+  assert.deepEqual((await launchSettings()).routing, routed, "a saved routing reaches the launch pass");
+  await writeSettings(db, { provider: "antigravity", model: "grav-1" }, "second@example.com", new Date("2026-10-26T11:00:00Z"));
+  assert.deepEqual((await readSettings(db))?.routing, routed, "a write without a routing keeps the saved one");
   assert.deepEqual(await effectiveHarness(), { provider: "antigravity", model: "grav-1", from: "settings" }, "a saved choice wins over the config");
   await writeSettings(db, { provider: "claudeAgent", model: "model-a", effort: "high" }, OWNER, first);
   assert.deepEqual(await effectiveHarness(), { provider: "claudeAgent", model: "model-a", effort: "high", from: "settings" }, "a saved effort reaches the runner");
@@ -265,12 +294,16 @@ try {
 
   await db.insert(jobs).values(linearJob(externalId, key));
   const slot = { id: "test-machine", repos: ["ski043/factory-demo"], maxInFlight: 1000 };
-  assert.equal(await claimLaunch(key, "pending:1", slot, { provider: "claudeAgent", model: "model-a", effort: "high" }), true);
+  assert.equal(await claimLaunch(key, "pending:1", slot, { provider: "claudeAgent", model: "model-a", effort: "high" }, { execution: "local", ticket: null, routing: routed }), true);
   const [claimed] = await db.select().from(jobs).where(eq(jobs.key, key));
-  assert.deepEqual([claimed!.provider, claimed!.model, claimed!.effort], ["claudeAgent", "model-a", "high"], "a launch records its harness and effort with the pending marker");
+  assert.deepEqual(
+    [claimed!.provider, claimed!.model, claimed!.effort, claimed!.routing],
+    ["claudeAgent", "model-a", "high", routed],
+    "a launch records its harness, effort and routing with the pending marker",
+  );
   await releaseLaunch(key, "pending:1");
   const [released] = await db.select().from(jobs).where(eq(jobs.key, key));
-  assert.deepEqual([released!.t3_thread_id, released!.provider, released!.model, released!.effort], [null, null, null, null], "a released launch clears it again");
+  assert.deepEqual([released!.t3_thread_id, released!.provider, released!.model, released!.effort, released!.routing], [null, null, null, null, null], "a released launch clears it again");
   assert.equal(await claimLaunch(key, "pending:2", slot, { provider: "antigravity", model: "grav-1" }), true);
   const [plain] = await db.select().from(jobs).where(eq(jobs.key, key));
   assert.deepEqual([plain!.provider, plain!.model, plain!.effort], ["antigravity", "grav-1", null], "a launch without an effort records none");

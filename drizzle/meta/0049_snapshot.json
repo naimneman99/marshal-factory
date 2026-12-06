@@ -1,5 +1,5 @@
 {
-  "id": "724a8e13-7be9-4bce-80ab-84a33f919957",
+  "id": "424d5f88-1180-4808-a861-ceadb6206053",
   "prevId": "77cd8a8a-35fc-4aa0-812e-5e57ac73cc8c",
   "version": "7",
   "dialect": "postgresql",
@@ -1074,6 +1074,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "routing": {
+          "name": "routing",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "execution": {
           "name": "execution",
           "type": "text",
@@ -1167,12 +1173,6 @@
         },
         "usage_limit": {
           "name": "usage_limit",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "brief_missing": {
-          "name": "brief_missing",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -1738,13 +1738,6 @@
           "notNull": true,
           "default": false
         },
-        "require_brief": {
-          "name": "require_brief",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "onboarding_state": {
           "name": "onboarding_state",
           "type": "onboarding_state",
@@ -2032,6 +2025,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'local'"
+        },
+        "routing": {
+          "name": "routing",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{\"implementer\":{\"model\":\"opus\",\"effort\":\"high\"},\"reviewer\":{\"model\":\"opus\",\"effort\":\"medium\"},\"helper\":{\"model\":\"sonnet\",\"effort\":\"medium\"}}'::jsonb"
         },
         "updated_at": {
           "name": "updated_at",

@@ -1,5 +1,6 @@
 import { PACK_SECTIONS, parseContextPack } from "../../lib/context-pack";
 import { ownerNoteSection } from "../../lib/inbox";
+import { routingSection, type Routing } from "../../lib/routing";
 import { sourceFor } from "../../lib/sources";
 import type { Job, JobSource } from "../../lib/sources/types";
 
@@ -25,7 +26,7 @@ function issueSection(description: string | null) {
   ];
 }
 
-export function launchMessage(job: Job) {
+export function launchMessage(job: Job, routing: Routing) {
   const source = sourceFor(job.source);
   const ownerNote = ownerNoteSection(job);
   const closing = source.closingReference?.(job);
@@ -52,6 +53,8 @@ export function launchMessage(job: Job) {
           job.resume_context,
         ]
       : []),
+    "",
+    routingSection(routing),
   ].join("\n");
 }
 
