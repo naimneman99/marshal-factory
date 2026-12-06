@@ -52,6 +52,8 @@ const tokens = () => ({
   cache_write_tokens: doublePrecision("cache_write_tokens")
     .notNull()
     .default(0),
+  /** The part of cache_write_tokens written with the 1-hour TTL, priced higher. */
+  cache_write_1h_tokens: doublePrecision("cache_write_1h_tokens").notNull().default(0),
 });
 
 export const events = pgTable(
@@ -109,12 +111,36 @@ export const agents = pgTable(
     subagent_type: text("subagent_type"),
     description: text("description"),
     model: text("model"),
+    /** The reasoning effort the agent ran at, as the Agent call or its transcript's meta file named it. */
+    effort: text("effort"),
     status: agentStatus("status").notNull().default("running"),
     started_at: ts("started_at").notNull(),
     ended_at: ts("ended_at"),
     ...tokens(),
   },
   (t) => [index("agents_session_idx").on(t.session_id)],
+);
+
+/**
+ * Where a session's tokens went: one row per transcript (the lead, agent_id "", or one subagent)
+ * and stage × model × effort, from its transcript (lib/transcript.ts readUsage). Counts only rise.
+ */
+export const spendSlices = pgTable(
+  "spend_slices",
+  {
+    session_id: text("session_id").notNull(),
+    agent_id: text("agent_id").notNull().default(""),
+    stage: text("stage").notNull(),
+    model: text("model").notNull(),
+    /** "" when the transcript does not say. */
+    effort: text("effort").notNull(),
+    turns: integer("turns").notNull().default(0),
+    ...tokens(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.session_id, t.agent_id, t.stage, t.model, t.effort] }),
+    index("spend_slices_session_idx").on(t.session_id),
+  ],
 );
 
 /**
@@ -559,6 +585,7 @@ export const backlogIssues = pgTable(
 export type EventRow = typeof events.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type AgentRow = typeof agents.$inferSelect;
+export type SpendSliceRow = typeof spendSlices.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type IntentRow = typeof intents.$inferSelect;
 export type { IntentKind };

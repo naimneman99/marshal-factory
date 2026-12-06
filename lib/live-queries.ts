@@ -2,7 +2,7 @@ import { createRealtime } from "@neon/realtime/server";
 import { drizzleAdapter } from "@neon/realtime-drizzle";
 import { and, asc, desc, eq, getTableColumns, ne } from "drizzle-orm";
 import { db } from "@/db/client";
-import { agents, auditLog, backlogIssues, events, jobEvidence, jobs, machines, runs } from "@/db/schema";
+import { agents, auditLog, backlogIssues, events, jobEvidence, jobs, machines, runs, spendSlices } from "@/db/schema";
 import { isJobKey } from "@/lib/factory";
 import type { JobId } from "@/lib/sources/shapes";
 import { assertOwner } from "@/lib/auth/server";
@@ -49,6 +49,17 @@ export const sessionAgentsQuery = (sessionId: string) =>
     .where(eq(agents.session_id, sessionId))
     .orderBy(agents.started_at)
     .limit(SESSION_AGENT_LIMIT);
+
+export const SPEND_SLICE_LIMIT = 500;
+
+/** Where the session's spend went, per transcript, stage, model and effort. */
+export const sessionSpendQuery = (sessionId: string) =>
+  db
+    .select(getTableColumns(spendSlices))
+    .from(spendSlices)
+    .where(eq(spendSlices.session_id, sessionId))
+    .orderBy(asc(spendSlices.agent_id), asc(spendSlices.stage), asc(spendSlices.model), asc(spendSlices.effort))
+    .limit(SPEND_SLICE_LIMIT);
 
 export const sessionEventsQuery = (sessionId: string) =>
   db

@@ -8,7 +8,7 @@ const MAX_SESSION_ID = 128;
 export const parseSessionId = (value: string | null | undefined) =>
   value && value.length <= MAX_SESSION_ID && SESSION_ID.test(value) ? value : undefined;
 
-export type RunFeed = "agents" | "events" | "stages";
+export type RunFeed = "agents" | "events" | "spend" | "stages";
 
 /** The live route that renews one of a run's sealed feeds. */
 export const runFeedPath = (feed: RunFeed, sessionId: string) => `/api/live/runs/${feed}?${new URLSearchParams({ session: sessionId })}`;

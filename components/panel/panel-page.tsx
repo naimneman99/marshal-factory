@@ -18,6 +18,7 @@ import {
   runsQuery,
   sessionAgentsQuery,
   sessionEventsQuery,
+  sessionSpendQuery,
   sessionStagesQuery,
 } from "@/lib/live-queries";
 import { REPO_FILTER_COOKIE, repoFilter } from "@/lib/repo-filter";
@@ -27,8 +28,9 @@ import { readPullRequests } from "@/lib/github-activity";
 
 async function loadDetail(sessionId: string): Promise<DetailProps> {
   const { jobKey, jobId } = await runJob(sessionId);
-  const [agents, events, stages, audit, evidence] = await Promise.all([
+  const [agents, spend, events, stages, audit, evidence] = await Promise.all([
     load(sessionAgentsQuery(sessionId)),
+    load(sessionSpendQuery(sessionId)),
     load(sessionEventsQuery(sessionId)),
     load(jobKey ? jobStagesQuery(jobKey) : sessionStagesQuery(sessionId)),
     jobId ? load(jobAuditQuery(jobId)) : undefined,
@@ -39,7 +41,7 @@ async function loadDetail(sessionId: string): Promise<DetailProps> {
     : runFeedPath("stages", sessionId);
   const auditFeed = audit && jobKey ? { feed: audit, path: `/api/live/jobs/${encodeURIComponent(jobKey)}/audit` } : undefined;
   const evidenceFeed = evidence && jobKey ? { feed: evidence, path: `/api/live/jobs/${encodeURIComponent(jobKey)}/evidence` } : undefined;
-  return { sessionId, agents, events, stages, stagesPath, audit: auditFeed, evidence: evidenceFeed };
+  return { sessionId, agents, spend, events, stages, stagesPath, audit: auditFeed, evidence: evidenceFeed };
 }
 
 /** The inbox item open on the right: a job by `?job=<key>`, else a backlog issue by `?issue=<key>`. */

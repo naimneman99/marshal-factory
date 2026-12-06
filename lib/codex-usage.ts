@@ -118,6 +118,7 @@ export function parseRollout(text: string): Rollout | undefined {
       output: total?.output_tokens ?? 0,
       cacheRead,
       cacheWrite,
+      cacheWrite1h: 0,
       model,
     },
   };

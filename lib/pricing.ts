@@ -5,7 +5,10 @@ export const priceSchema = z.object({
   input: z.number().nonnegative(),
   output: z.number().nonnegative(),
   cacheRead: z.number().nonnegative(),
+  /** Writes with the 5-minute TTL. */
   cacheWrite: z.number().nonnegative(),
+  /** Writes with the 1-hour TTL; 2x input when not given. */
+  cacheWrite1h: z.number().nonnegative().optional(),
 });
 export type Price = z.infer<typeof priceSchema>;
 
@@ -14,8 +17,9 @@ export const pricingSchema = z.record(z.string().min(1), priceSchema.nullable())
 export type PricingOverrides = z.infer<typeof pricingSchema>;
 
 // Claude: claude-api skill model table, cached 2026-10-06
-// (https://docs.claude.com/en/docs/about-claude/pricing). Cache writes assume the 5-minute TTL at
-// 1.25x input. Haiku 5.5 is the at-or-below-100K-prompt tier.
+// (https://docs.claude.com/en/docs/about-claude/pricing). `cacheWrite` is the 5-minute TTL at
+// 1.25x input; writes with the 1-hour TTL (Claude Code's default for its prompt cache) cost 2x
+// input, which `cacheWrite1h` defaults to. Haiku 5.5 is the at-or-below-100K-prompt tier.
 // OpenAI: https://platform.openai.com/docs/pricing, Standard tier, read 2026-10-27. The
 // short-context column (at most 272K input tokens per request); cache writes at the 30-minute
 // write price. A longer request costs more than this counts. Under a ChatGPT login Codex is not
@@ -40,6 +44,8 @@ export type TokenCounts = {
   output_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
+  /** The part of cache_write_tokens written with the 1-hour TTL. */
+  cache_write_1h_tokens?: number;
 };
 
 // A key prices a model id that is the key itself or the key with a suffix such as a date or
@@ -65,19 +71,29 @@ export const hasTokens = (t: TokenCounts) => t.input_tokens + t.output_tokens + 
 export const costKnown = (rows: readonly (TokenCounts & { model: string | null })[], overrides?: PricingOverrides) =>
   rows.some(hasTokens) && rows.every((row) => !hasTokens(row) || priceFor(row.model, overrides) !== undefined);
 
-/** Spend in USD; undefined when the model's price is unknown and there are tokens to price. */
-export function knownCostUsd(tokens: TokenCounts, model: string | null | undefined, overrides?: PricingOverrides): number | undefined {
-  if (!hasTokens(tokens)) return 0;
+/** Spend in USD per kind of token; `cacheWrite` covers both TTLs. */
+export type CostSplit = { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
+
+const NO_COST: CostSplit = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+
+/** Spend in USD per kind of token; undefined when the model's price is unknown and there are tokens to price. */
+export function costSplit(tokens: TokenCounts, model: string | null | undefined, overrides?: PricingOverrides): CostSplit | undefined {
+  if (!hasTokens(tokens)) return NO_COST;
   const price = priceFor(model, overrides);
   if (!price) return undefined;
-  return (
-    (tokens.input_tokens * price.input +
-      tokens.output_tokens * price.output +
-      tokens.cache_read_tokens * price.cacheRead +
-      tokens.cache_write_tokens * price.cacheWrite) /
-    1_000_000
-  );
+  const hour = Math.min(tokens.cache_write_1h_tokens ?? 0, tokens.cache_write_tokens);
+  const split = {
+    input: (tokens.input_tokens * price.input) / 1_000_000,
+    output: (tokens.output_tokens * price.output) / 1_000_000,
+    cacheRead: (tokens.cache_read_tokens * price.cacheRead) / 1_000_000,
+    cacheWrite: ((tokens.cache_write_tokens - hour) * price.cacheWrite + hour * (price.cacheWrite1h ?? 2 * price.input)) / 1_000_000,
+  };
+  return { ...split, total: split.input + split.output + split.cacheRead + split.cacheWrite };
 }
+
+/** Spend in USD; undefined when the model's price is unknown and there are tokens to price. */
+export const knownCostUsd = (tokens: TokenCounts, model: string | null | undefined, overrides?: PricingOverrides) =>
+  costSplit(tokens, model, overrides)?.total;
 
 /** Spend in USD. Unknown models count as 0 so a new model never breaks the panel. */
 export const costUsd = (tokens: TokenCounts, model: string | null | undefined, overrides?: PricingOverrides) =>

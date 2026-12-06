@@ -1,16 +1,17 @@
 import { and, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { db } from "../../db/client";
-import { agents, jobs, runs, type RunRow } from "../../db/schema";
+import { agents, jobs, runs, spendSlices, type RunRow } from "../../db/schema";
 import type { Usage } from "../../lib/events";
 import { isMcpSession } from "../../lib/factory";
 import { HostGoneError, hosts, isHibernated, type JobHost } from "../../lib/host";
-import { subagentTranscripts, sumUsage, transcriptPathFor } from "../../lib/transcript";
+import { readUsage, subagentTranscripts, transcriptPathFor } from "../../lib/transcript";
 import { recordCodexUsage } from "../codex-usage";
 import { postEvent } from "../ingest-client";
 
 /**
  * Rebuilds usage from transcripts for factory runs whose numbers fell behind, such as a run
- * interrupted before its Stop hook. It goes through the same greatest() projection as every
+ * interrupted before its Stop hook, or one recorded before spend slices existed (which backfills
+ * them). It goes through the same greatest() projection as every
  * usage event, keyed on the totals, so replays and live updates cannot double count. A Codex run
  * (`mcp:` session) is read from its rollouts instead, every pass, since nothing else reports it. A
  * run whose sandbox is gone has no transcripts left to read; it is skipped and the rest go on.
@@ -44,25 +45,30 @@ export async function reconcileUsage({ only }: { only?: string[] } = {}) {
   return fixed;
 }
 
-/** Posts the run's usage when its transcripts are ahead of the board; true when it did. */
+type Recorded = Pick<RunRow, "input_tokens" | "output_tokens" | "cache_read_tokens" | "cache_write_tokens" | "cache_write_1h_tokens">;
+
+const lags = (u: Usage, row: Recorded | undefined) =>
+  !row ||
+  u.input > row.input_tokens ||
+  u.output > row.output_tokens ||
+  u.cacheRead > row.cache_read_tokens ||
+  u.cacheWrite > row.cache_write_tokens ||
+  u.cacheWrite1h > row.cache_write_1h_tokens;
+
+/** Posts the run's usage when its transcripts are ahead of the board, or it has no spend slices yet; true when it did. */
 async function reconcileRun(run: RunRow, host: JobHost) {
   const path = transcriptPathFor(run);
   const transcript = path ? await host.readFile(path) : null;
   if (!path || transcript === null) return false;
-  const usage = sumUsage(transcript);
+  const { usage, slices, timeline } = readUsage(transcript);
   if (usage.model === "unknown") return false;
-  const subagents = await subagentTranscripts(path, run.session_id, host);
+  const subagents = await subagentTranscripts(path, run.session_id, host, timeline);
   const rows = await db.select().from(agents).where(eq(agents.session_id, run.session_id));
-  const lags = (u: Usage, row: { input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number } | undefined) =>
-    !row ||
-    u.input > row.input_tokens ||
-    u.output > row.output_tokens ||
-    u.cacheRead > row.cache_read_tokens ||
-    u.cacheWrite > row.cache_write_tokens;
-  const behind = lags(usage, run) || subagents.some((s) => lags(s.usage, rows.find((r) => r.agent_id === s.agentId)));
+  const [sliced] = await db.select({ session_id: spendSlices.session_id }).from(spendSlices).where(eq(spendSlices.session_id, run.session_id)).limit(1);
+  const behind = !sliced || lags(usage, run) || subagents.some((s) => lags(s.usage, rows.find((r) => r.agent_id === s.agentId)));
   if (!behind) return false;
   const fingerprint = [usage, ...subagents.map((s) => s.usage)]
-    .map((u) => `${u.input}.${u.output}.${u.cacheRead}.${u.cacheWrite}`)
+    .map((u) => `${u.input}.${u.output}.${u.cacheRead}.${u.cacheWrite}.${u.cacheWrite1h}`)
     .join(":");
   await postEvent({
     eventId: `reconcile:${run.session_id}:${fingerprint}`,
@@ -71,6 +77,7 @@ async function reconcileRun(run: RunRow, host: JobHost) {
     at: Math.min(Math.floor(await host.mtimeMs(path)), run.last_event_at.getTime()),
     kind: "usage",
     usage,
+    slices,
     agents: subagents,
     transcriptPath: path,
   });

@@ -49,16 +49,16 @@ assert.deepEqual(
     lastUsageAt: Date.parse("2026-10-27T10:04:00.000Z"),
     settled: false,
     // 30000 input, of it 21000 cached and 1000 cache writes; reasoning is inside the 2500 output.
-    usage: { input: 8000, output: 2500, cacheRead: 21000, cacheWrite: 1000, model: "gpt-6.1-sol" },
+    usage: { input: 8000, output: 2500, cacheRead: 21000, cacheWrite: 1000, cacheWrite1h: 0, model: "gpt-6.1-sol" },
   },
   "the last running total counts, past a bad line, a null count and prose naming the event types",
 );
 const sub = parseRollout(fixture(SUB))!;
-assert.deepEqual([sub.sessionId, sub.parentThreadId, sub.usage], [ROOT, ROOT, { input: 2000, output: 400, cacheRead: 3000, cacheWrite: 0, model: "gpt-6-luna" }], "a subagent shares its root's session; a missing field counts 0");
+assert.deepEqual([sub.sessionId, sub.parentThreadId, sub.usage], [ROOT, ROOT, { input: 2000, output: 400, cacheRead: 3000, cacheWrite: 0, cacheWrite1h: 0, model: "gpt-6-luna" }], "a subagent shares its root's session; a missing field counts 0");
 assert.equal(parseRollout(fixture(DONE))!.settled, true, "a thread whose last turn completed is settled");
 assert.equal(parseRollout(`${fixture(DONE)}${JSON.stringify({ type: "event_msg", payload: { type: "task_started" } })}\n`)!.settled, false, "until another turn starts");
 const bare = parseRollout(fixture(BARE))!;
-assert.deepEqual([bare.cwd, bare.branch, bare.startedAt, bare.lastUsageAt, bare.usage], [null, null, null, null, { input: 100, output: 0, cacheRead: 0, cacheWrite: 0, model: "unknown" }], "missing metadata and model stay unknown");
+assert.deepEqual([bare.cwd, bare.branch, bare.startedAt, bare.lastUsageAt, bare.usage], [null, null, null, null, { input: 100, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, model: "unknown" }], "missing metadata and model stay unknown");
 assert.equal(parseRollout(fixture(ROOT).split("\n").slice(1).join("\n")), undefined, "no session_meta, no rollout");
 const reordered = fixture(ROOT).split("\n").reverse().join("\n");
 assert.equal(parseRollout(reordered)!.usage.input, 8000, "the largest total wins whatever the line order");
