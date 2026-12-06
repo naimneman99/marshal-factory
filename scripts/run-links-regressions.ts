@@ -31,7 +31,7 @@ assert.equal(back.searchParams.has("full"), false, "the side panel drops the par
 assert.equal(back.searchParams.get("run"), CODEX, "the side panel keeps the open run");
 assert.equal(fullViewHref("/inbox", new URLSearchParams({ job: "FAC-1" }), true), "/inbox?job=FAC-1&full=1");
 assert.equal(fullViewHref("/inbox", new URLSearchParams({ full: "1" }), false), "/inbox", "no empty query is left behind");
-for (const feed of ["agents", "events", "stages"] as const) {
+for (const feed of ["agents", "events", "spend", "stages"] as const) {
   const url = new URL(runFeedPath(feed, CODEX), "http://x");
   assert.equal(url.pathname, `/api/live/runs/${feed}`, "the id never lands in the path");
   assert.equal(url.searchParams.get("session"), CODEX);
@@ -44,6 +44,7 @@ Object.assign(auth, {
 const routes = {
   agents: await import("../app/api/live/runs/agents/route"),
   events: await import("../app/api/live/runs/events/route"),
+  spend: await import("../app/api/live/runs/spend/route"),
   stages: await import("../app/api/live/runs/stages/route"),
 };
 for (const [feed, route] of Object.entries(routes)) {

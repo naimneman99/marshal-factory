@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { startTransition, Suspense, use, useMemo, useOptimistic, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
-import type { AgentRow, AuditRow, BacklogIssueRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RepoSettingsRow, RunRow } from "@/db/schema";
+import type { AgentRow, AuditRow, BacklogIssueRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RepoSettingsRow, RunRow, SpendSliceRow } from "@/db/schema";
 import { Board } from "./board";
 import { matchesFilter, panelCards, type JobFilter } from "./cards";
 import { splitArchived } from "@/lib/archive";
@@ -33,6 +33,8 @@ import { useAfterHydration } from "./time";
 export type DetailProps = {
   sessionId: string;
   agents: Feed<AgentRow>;
+  /** Where the run's spend went, per transcript, stage, model and effort. */
+  spend: Feed<SpendSliceRow>;
   events: Feed<EventRow>;
   stages: Feed<EventRow>;
   stagesPath: string;
@@ -45,14 +47,14 @@ export type DetailProps = {
 /** The open run: its id right away, its feeds once they load. */
 export type OpenRun = { sessionId: string; data: Promise<DetailProps> };
 
-type LoadedDetailProps = Omit<ComponentProps<typeof RunDetail>, "agents" | "events" | "stages" | "stagesPath" | "audit" | "evidence"> & {
+type LoadedDetailProps = Omit<ComponentProps<typeof RunDetail>, "agents" | "spend" | "events" | "stages" | "stagesPath" | "audit" | "evidence"> & {
   data: Promise<DetailProps>;
 };
 
 /** Suspends until the run's feeds arrive, so the page around it never waits for them. */
 function LoadedRunDetail({ data, ...props }: LoadedDetailProps) {
-  const { agents, events, stages, stagesPath, audit, evidence } = use(data);
-  return <RunDetail {...props} agents={agents} events={events} stages={stages} stagesPath={stagesPath} audit={audit} evidence={evidence} />;
+  const { agents, spend, events, stages, stagesPath, audit, evidence } = use(data);
+  return <RunDetail {...props} agents={agents} spend={spend} events={events} stages={stages} stagesPath={stagesPath} audit={audit} evidence={evidence} />;
 }
 
 export type PanelView = "inbox" | "jobs" | "activity";

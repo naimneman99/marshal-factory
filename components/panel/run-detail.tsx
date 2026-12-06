@@ -8,7 +8,7 @@ import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } f
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import type { AgentRow, AuditRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RunRow } from "@/db/schema";
+import type { AgentRow, AuditRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RunRow, SpendSliceRow } from "@/db/schema";
 import { sandboxState } from "@/lib/execution";
 import { harnessLabel, type Harness } from "@/lib/harness";
 import { inboxKind } from "@/lib/inbox";
@@ -31,6 +31,7 @@ import { ModelChip } from "./model-chip";
 import { OpenSandboxT3, useSandboxT3 } from "./open-sandbox-t3";
 import { useTryDemo } from "./try-demo";
 import { SandboxSection } from "./sandbox-section";
+import { SpendBreakdown } from "./spend-breakdown";
 import { useFeed, type Feed } from "./sealed";
 import { StageTimeline } from "./stage-timeline";
 import { Time, UsageWait } from "./time";
@@ -177,6 +178,7 @@ function StopBanner({ job, t3Href }: { job: JobRow; t3Href: string | null }) {
 export function RunDetail({
   run,
   agents,
+  spend: spendFeed,
   events,
   stages,
   stagesPath,
@@ -202,10 +204,12 @@ export function RunDetail({
   machine: MachineRow | undefined;
   run: RunRow;
   agents: Feed<AgentRow>;
+  spend: Feed<SpendSliceRow>;
   events: Feed<EventRow>;
   stages: Feed<EventRow>;
 }) {
   const { rows: agentRows } = useFeed(agents, runFeedPath("agents", run.session_id));
+  const { rows: spendRows } = useFeed(spendFeed, runFeedPath("spend", run.session_id));
   const { rows: eventRows } = useFeed(events, runFeedPath("events", run.session_id));
   const { rows: stageRows } = useFeed(stages, stagesPath);
   const stage = job?.stage ?? run.stage;
@@ -345,6 +349,11 @@ export function RunDetail({
           Agents · {agentRows.length}
         </h3>
         <AgentTree run={run} agents={agentRows} />
+      </section>
+      <Separator />
+      <section className="flex flex-col gap-2.5 px-4.5 py-3.5">
+        <h3 className="text-sm font-medium text-muted-foreground">Spend breakdown</h3>
+        <SpendBreakdown slices={spendRows} agents={agentRows} />
       </section>
       <Separator />
       <section className="flex flex-col gap-2.5 px-4.5 py-3.5">
