@@ -1,5 +1,6 @@
 /**
- * Where factory spend went, from the database: per job, then by role, model and effort.
+ * Where factory spend went, from the database: per job, then by subagent type, factory role
+ * (the role an Agent description names, lib/routing.ts), model and effort.
  *
  *   bun scripts/spend-report.ts --since 2026-12-01 [--repo <name>]
  *
@@ -67,6 +68,7 @@ try {
   console.table(perJob);
   const totals = spendTotals(priced);
   table("role", totals.byRole);
+  table("factory role", totals.byFactoryRole);
   table("model", totals.byModel);
   table("effort", totals.byEffort);
   console.log(`\nTotal ${usd(totals.total)} (${LEAD} ${money(totals.byRole.find((g) => g.key === LEAD)?.spend.total ?? 0)})`);

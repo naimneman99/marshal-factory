@@ -15,6 +15,7 @@ import { inboxKind } from "@/lib/inbox";
 import { parseInventory, t3ThreadLink, UNKNOWN } from "@/lib/machine";
 import { sourceLink } from "@/lib/sources/shapes";
 import { parseStop, stopLine, stopView } from "@/lib/stop";
+import { ROLE_TABLE, ROLES } from "@/lib/routing";
 import { runFeedPath } from "@/lib/run-links";
 import { RUNS_ON_LABELS, ticketRecordSchema } from "@/lib/ticket-overrides";
 import { runsOn, usageResetsAt } from "./cards";
@@ -67,6 +68,23 @@ function TicketOverrides({ job, harnesses }: { job: JobRow; harnesses: readonly 
         </p>
       ))}
     </div>
+  );
+}
+
+/** The model and effort each role's subagents were routed to when this attempt launched; nothing for a launch before routing was kept. */
+function LaunchRouting({ job }: { job: JobRow }) {
+  const routing = job.routing;
+  if (!routing) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <span>Subagents</span>
+      {ROLES.map((role) => (
+        <span key={role} className="flex items-center gap-1" title={ROLE_TABLE[role].purpose}>
+          {ROLE_TABLE[role].label}
+          <ModelChip model={routing[role].model} effort={routing[role].effort} />
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -293,6 +311,7 @@ export function RunDetail({
           {place && <span>{place}</span>}
           <span className="font-mono">{spend}</span>
         </p>
+        {job && <LaunchRouting job={job} />}
         {job && <TicketOverrides job={job} harnesses={harnesses} />}
       </div>
       {job && <StopBanner job={job} t3Href={stopThread ? t3ThreadLink(stopThread, environmentId) : null} />}

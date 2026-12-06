@@ -15,6 +15,7 @@ import { DEFAULT_EXECUTION, EXECUTIONS, type Execution } from "@/lib/execution";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER, EFFORT_LABELS, EFFORTS, harnessLabel, supportsEffort, trackingOf, type Effort, type Harness, type Tracking } from "@/lib/harness";
 import { componentName, IMAGE_COMPONENTS, rebuildText, reportedDrift, reportedHarnesses, reportedPush, reportedSandbox, sandboxLogin, type SandboxReadiness } from "@/lib/machine";
 import type { NotificationsView } from "@/lib/notifications";
+import { parseRouting, ROLE_TABLE, ROLES, ROUTE_MODELS, type Role, type Route, type RouteModel, type Routing } from "@/lib/routing";
 import { NotificationsCard } from "./notifications-card";
 import { useFeed, type Feed } from "./sealed";
 import { PanelFooter, PanelHeader } from "./panel-header";
@@ -56,6 +57,67 @@ const EXECUTION_LABELS: Record<Execution, string> = { local: "This Mac", modal: 
 
 const T3_DEFAULT = "t3-default";
 const EFFORT_ITEMS = [{ value: T3_DEFAULT, label: "T3 default" }, ...EFFORTS.map((e) => ({ value: e, label: EFFORT_LABELS[e] }))];
+
+const ROUTE_MODEL_LABELS: Record<RouteModel, string> = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
+const MODEL_ITEMS = ROUTE_MODELS.map((m) => ({ value: m, label: ROUTE_MODEL_LABELS[m] }));
+const ROUTE_EFFORT_ITEMS = EFFORTS.map((e) => ({ value: e, label: EFFORT_LABELS[e] }));
+
+const sameRouting = (a: Routing, b: Routing) => ROLES.every((role) => a[role].model === b[role].model && a[role].effort === b[role].effort);
+
+/** Per factory role, the model and effort its subagents run on. */
+function RoutingFields({ routing, onChange }: { routing: Routing; onChange: (role: Role, route: Route) => void }) {
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="mb-1 text-sm font-medium">Model routing</legend>
+      <p className="text-sm text-muted-foreground">
+        The model and effort each kind of subagent runs on. The launch message names them, so they win over a machine&apos;s{" "}
+        <span className="font-mono text-xs">pstack-models.md</span>.
+      </p>
+      <div className="flex flex-col divide-y rounded-lg border">
+        {ROLES.map((role) => (
+          <div key={role} className="grid items-center gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_9rem_9rem]">
+            <div className="min-w-0">
+              <div className="text-sm font-medium">{ROLE_TABLE[role].label}</div>
+              <div className="text-xs text-muted-foreground">{ROLE_TABLE[role].purpose}</div>
+            </div>
+            <Select
+              items={MODEL_ITEMS}
+              value={routing[role].model}
+              onValueChange={(model) => model !== null && onChange(role, { ...routing[role], model })}
+            >
+              <SelectTrigger aria-label={`${ROLE_TABLE[role].label} model`} className="w-full min-w-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {MODEL_ITEMS.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <Select
+              items={ROUTE_EFFORT_ITEMS}
+              value={routing[role].effort}
+              onValueChange={(effort) => effort !== null && onChange(role, { ...routing[role], effort })}
+            >
+              <SelectTrigger aria-label={`${ROLE_TABLE[role].label} effort`} className="w-full min-w-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {ROUTE_EFFORT_ITEMS.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 type Check = { tone: "ok" | "warn" | "missing"; label: ReactNode; howTo?: ReactNode };
 
@@ -259,6 +321,8 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
   const [model, setModel] = useState(saved?.model ?? DEFAULT_MODEL);
   const [effort, setEffort] = useState<Effort | null>(saved?.effort ?? null);
   const [execution, setExecution] = useState<Execution>(saved?.execution ?? DEFAULT_EXECUTION);
+  const savedRouting = parseRouting(saved?.routing);
+  const [routing, setRouting] = useState<Routing>(savedRouting);
   const [failure, setFailure] = useState<string | null>(null);
   const [savedNow, setSavedNow] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -266,7 +330,13 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
   const harness = harnesses.find((h) => h.id === provider);
   const modelKnown = harness?.models.some((m) => m.slug === model) ?? false;
   const takesEffort = harness ? supportsEffort(harness.driver) : false;
-  const unchanged = saved !== null && saved.provider === provider && saved.model === model && saved.effort === effort && saved.execution === execution;
+  const unchanged =
+    saved !== null &&
+    saved.provider === provider &&
+    saved.model === model &&
+    saved.effort === effort &&
+    saved.execution === execution &&
+    sameRouting(savedRouting, routing);
   const chosen = describe(harnesses, provider, model);
 
   const pickHarness = (id: string | null) => {
@@ -281,7 +351,7 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
   const submit = () => {
     setFailure(null);
     startTransition(async () => {
-      const outcome = await saveSettings({ provider, model, effort, execution });
+      const outcome = await saveSettings({ provider, model, effort, execution, routing });
       if (!outcome.ok) {
         setFailure(outcome.message);
         return;
@@ -301,7 +371,8 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
             title="New jobs"
             description={
               <>
-                The T3 harness and model every runner starts new factory threads on, and where they run. Threads already running keep theirs. A
+                The T3 harness and model every runner starts new factory threads on, where they run, and which model and effort each
+                kind of subagent gets. Threads already running keep theirs. A
                 repository can override these, and sets how far the factory merges, on{" "}
                 <Link href="/repositories" className="underline underline-offset-2">
                   Repositories
@@ -421,6 +492,13 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
                       <FieldDescription>Cloud runs each job in its own cloud sandbox; this Mac runs it in the runner&apos;s T3.</FieldDescription>
                     </Field>
                     {execution === "modal" && <SandboxReadinessList readiness={readiness} />}
+                    <RoutingFields
+                      routing={routing}
+                      onChange={(role, route) => {
+                        setRouting((current) => ({ ...current, [role]: route }));
+                        setSavedNow(false);
+                      }}
+                    />
                   </div>
                 )}
                 {failure && (

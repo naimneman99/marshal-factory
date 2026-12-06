@@ -1,7 +1,7 @@
 import "./test-guard";
 import assert from "node:assert/strict";
 import { costSplit, knownCostUsd } from "../lib/pricing";
-import { LEAD, priceSlices, spendBreakdown, spendTotals, UNSLICED, unslicedRun, type SliceInput } from "../lib/spend-breakdown";
+import { LEAD, OTHER, priceSlices, spendBreakdown, spendTotals, UNSLICED, unslicedRun, type SliceInput } from "../lib/spend-breakdown";
 
 const M = 1_000_000;
 const tokens = (t: { input?: number; output?: number; read?: number; write?: number; hour?: number }) => ({
@@ -81,6 +81,39 @@ assert.deepEqual(
   "totals by role: the lead, then each subagent type, costliest first",
 );
 assert.deepEqual(totals.byEffort.map((g) => g.key), ["medium", "high", "low"], "totals by effort");
+
+// --- spend by factory role, from the role an Agent description starts with (lib/routing.ts)
+const routed = [
+  slice("", "triage", "claude-opus-5-5", "medium", 1, { output: M }),
+  slice("i1", "implementing", "claude-opus-5-5", "high", 1, { output: 2 * M }),
+  slice("i2", "implementing", "claude-opus-5-5", "high", 1, { output: 2 * M }),
+  slice("r1", "verifying", "claude-opus-5-5", "medium", 1, { output: 0.75 * M }),
+  slice("h1", "verifying", "claude-sonnet-5-5", "medium", 1, { output: M }),
+  slice("o1", "verifying", "claude-haiku-5-5", "low", 1, { output: M }),
+  slice("o2", "verifying", "claude-haiku-5-5", "low", 1, { output: M }),
+];
+const routedAgents = [
+  { agent_id: "i1", subagent_type: "pstack:poteto-agent", description: "implementer: add role routing", effort: "high" },
+  { agent_id: "i2", subagent_type: "pstack:poteto-agent", description: "  Implementer : fix the form", effort: "high" },
+  { agent_id: "r1", subagent_type: "pstack:poteto-agent", description: "REVIEWER: judge the diff", effort: "medium" },
+  { agent_id: "h1", subagent_type: "Explore", description: "helper: rerun the checks", effort: "medium" },
+  { agent_id: "o1", subagent_type: "Explore", description: "implement the reviewer: part", effort: "low" },
+];
+assert.deepEqual(
+  priceSlices(routed, routedAgents).map((s) => [s.agentId, s.factoryRole]),
+  [["", LEAD], ["i1", "implementer"], ["i2", "implementer"], ["r1", "reviewer"], ["h1", "helper"], ["o1", OTHER], ["o2", OTHER]],
+  "the lead is the lead; a description's leading role names its role in any case; one with the role elsewhere, or no agent row, is other",
+);
+assert.deepEqual(
+  spendBreakdown(routed, routedAgents).roles.map((r) => [r.role, r.spend.turns, r.spend.total]),
+  [[LEAD, 1, 20], ["implementer", 2, 80], ["reviewer", 1, 15], ["helper", 1, 10], [OTHER, 2, 1]],
+  "a row per factory role, the lead first, then the costliest",
+);
+assert.deepEqual(
+  spendTotals(priceSlices(routed, routedAgents)).byFactoryRole.map((g) => [g.key, g.spend.total]),
+  [["implementer", 80], [LEAD, 20], ["reviewer", 15], ["helper", 10], [OTHER, 1]],
+  "the report's totals by factory role, costliest first",
+);
 
 // --- a run recorded before slices prices from its totals
 const unsliced = unslicedRun(
