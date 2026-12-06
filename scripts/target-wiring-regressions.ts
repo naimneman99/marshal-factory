@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { COMMITTED_ROOT, ensureStableRoot, stableRoot } from "../lib/factory-root";
-import { json, wiredRoots, withHooks, withServer, type Json } from "../lib/target-wiring";
+import { implementerAgents, implementerSource, json, wiredRoots, withHooks, withServer, type Json } from "../lib/target-wiring";
 
 // Committed wiring names the stable root, so it works on every machine; re-running install-target
 // moves a repo wired with one machine's absolute path onto it and keeps the repo's own entries.
@@ -89,6 +89,11 @@ try {
   assert.equal(readlinkSync(stableRoot(installHome)), factory, "the stable root links to the installer's checkout");
   assert.equal(readFileSync(join(repo, ".claude/settings.json"), "utf8"), json(settings));
   assert.equal(readFileSync(join(repo, ".mcp.json"), "utf8"), json(mcp));
+  const agents = implementerAgents(readFileSync(implementerSource(factory), "utf8"));
+  assert.deepEqual(Object.keys(agents), ["agents/factory-implementer.md", "agents/factory-implementer-ui.md"]);
+  for (const [path, text] of Object.entries(agents)) assert.equal(readFileSync(join(repo, ".claude", path), "utf8"), text, `the repo gets ${path}`);
+  assert.match(agents["agents/factory-implementer.md"]!, /^tools: Bash, Read, Edit, Write, Grep, Glob$/m, "the implementer loads only implementing tools");
+  assert.match(agents["agents/factory-implementer-ui.md"]!, /^name: factory-implementer-ui$[\s\S]*^tools: Bash, Read, Edit, Write, Grep, Glob, mcp__playwright$/m, "the UI variant adds the browser");
   const second = install();
   assert.equal(second.status, 0, second.stderr);
   assert.ok(!/^(wrote|created|relinked)/m.test(second.stdout), `a second run changes nothing:\n${second.stdout}`);
