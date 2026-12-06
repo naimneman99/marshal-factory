@@ -1,0 +1,2 @@
+ALTER TABLE "jobs" ADD COLUMN "routing" jsonb;--> statement-breakpoint
+ALTER TABLE "settings" ADD COLUMN "routing" jsonb DEFAULT '{"implementer":{"model":"opus","effort":"high"},"reviewer":{"model":"opus","effort":"medium"},"helper":{"model":"sonnet","effort":"medium"}}'::jsonb NOT NULL;
