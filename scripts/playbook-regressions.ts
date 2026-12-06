@@ -115,5 +115,9 @@ for (const file of ["agents/factory-implementer.md", ".claude/agents/factory-imp
   assert.ok(implementer.includes("Stop at about 70 turns when the brief is not done"), `${file} stops near 70 turns`);
 }
 
+const issueSkill = readFileSync(join(root, "skills/factory-issue/SKILL.md"), "utf8");
+assert.ok(issueSkill.includes("schema, service, handler and view") && issueSkill.includes("propose Stages"), "the issue skill proposes Stages for a ticket that spans layers");
+assert.ok(issueSkill.includes("sized to finish well under 70 implementer turns"), "each proposed stage fits one fresh implementer");
+
 console.log("playbook regressions passed");
 process.exit(0);
