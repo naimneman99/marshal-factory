@@ -56,6 +56,11 @@ assert.equal(prCommentBody({ ...base, outcome: "pending", autonomy: "auto" }, as
 assert.equal(prCommentBody({ ...base, outcome: "merge", autonomy: "auto" }, assessment), null, "an auto merge speaks once it merged");
 assert.equal(sourceCommentBody({ ...base, outcome: "handover", autonomy: "off" }, "u"), null, "off says nothing");
 assert.match(prCommentBody({ ...base, outcome: "handover", autonomy: "trial", reasons: ["A check failed."] }, null)!, /Would hand over \(trial\) because:\n\n- A check failed\./);
+const reviewed = { ...assessment, review: { verdict: "findings\n- lib/sort.ts:12 compares raw case", rounds: 2 } };
+const quoted = "**Review (2 rounds)**\n\n> findings\n> - lib/sort.ts:12 compares raw case";
+assert.ok(prCommentBody({ ...base, outcome: "merge", autonomy: "trial" }, reviewed)!.includes(quoted), "a merge comment quotes the reviewer's verdict");
+assert.ok(prCommentBody({ ...base, outcome: "handover", autonomy: "auto", reasons: ["It recommended handing over."] }, reviewed)!.includes(quoted), "and so does a handover");
+assert.ok(!prCommentBody({ ...base, outcome: "merge", autonomy: "trial" }, assessment)!.includes("**Review"), "no review, no review block");
 
 // --- fake GitHub
 type Pull = {

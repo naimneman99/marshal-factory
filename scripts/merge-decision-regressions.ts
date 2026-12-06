@@ -77,6 +77,12 @@ assert.deepEqual(parseAssessment(legacy({ recommendation: "handover", reviewFocu
   assert.ok(parsed && parsed.confidence.reason!.length <= 1000, "six long failed-check notes still read back as a reason within its limit");
 }
 assert.deepEqual(parseAssessment(assessment()), assessment(), "the current shape reads as is");
+const reviewed = assessment({ review: { verdict: "pass: the sort matches both acceptance items; no slop.", rounds: 2 } });
+accept({ ...prReport, assessment: reviewed }, "the reviewer's verdict");
+assert.deepEqual(parseAssessment(reviewed), reviewed, "the reviewer's verdict and rounds survive the parse");
+assert.equal(parseAssessment(assessment())?.review, undefined, "an assessment from before the review gate still parses, without one");
+reject({ ...prReport, assessment: assessment({ review: { verdict: "pass", rounds: 3 } }) }, "at most two review rounds");
+reject({ ...prReport, assessment: assessment({ review: { verdict: "", rounds: 1 } }) }, "a review needs its verdict");
 assert.equal(parseAssessment({ recommendation: "merge" }), null, "anything else is no assessment");
 
 // --- globs

@@ -16,12 +16,17 @@ const failedList = (failed: readonly string[]) => (failed.length > 0 ? failed.jo
 const confidenceLine = ({ confidence }: MergeAssessment) =>
   confidence.confident ? "Confident it built what the issue asked for and that it works." : `Not confident: ${confidence.reason ?? "no reason given."}`;
 
+const quote = (text: string) => text.split("\n").map((l) => `> ${l}`).join("\n");
+const rounds = (n: number) => `${n} round${n === 1 ? "" : "s"}`;
+const reviewBlock = ({ review }: MergeAssessment) => (review ? `**Review (${rounds(review.rounds)})**\n\n${quote(review.verdict)}` : "");
+
 function assessmentBlock(assessment: MergeAssessment | null) {
   if (!assessment) return [];
   return [
     `**How I read the issue**\n\n${assessment.interpretation}`,
     assessment.assumptions.length > 0 ? `**Assumptions I made**\n\n${bullets(assessment.assumptions)}` : "",
     `**Confidence**\n\n${confidenceLine(assessment)}`,
+    reviewBlock(assessment),
     assessment.notes ? `**Notes**\n\n${assessment.notes}` : "",
   ];
 }
@@ -65,6 +70,7 @@ export function prCommentBody(decision: MergeDecision, assessment: MergeAssessme
         return [
           "Ready for your review",
           bullets(decision.reasons),
+          assessment ? reviewBlock(assessment) : "",
           assessment?.notes ? `**Notes**\n\n${assessment.notes}` : "",
         ];
       default: {
