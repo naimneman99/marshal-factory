@@ -10,13 +10,14 @@ import { activeUsageLimit } from "./usage-limit";
 //   question       the job is waiting on an answer
 //   revert_failed  the factory merged it, main went red, and its revert failed
 //   handover       its PR is ready for review: the runner handed it over, autonomy is off, or trial would merge
+//   brief          the job is held: its repo requires a context pack and the issue lacks part of it (lib/context-pack.ts)
 //   failed         the job failed and the owner has not dismissed it; while its stop is on its way the reason says so
 //   stop_unconfirmed  the job was stopped but the runner could not confirm its work ended (lib/stop.ts)
 //   ready          a backlog issue whose blockers are all done; the owner can queue it (lib/backlog.ts)
 //   needs_you      a backlog issue blocked only by owner tasks, which the owner can mark done
 // The panel's actions become intents a runner carries out; their detail shapes live here and in lib/backlog.ts.
 
-export const JOB_INBOX_KINDS = ["question", "revert_failed", "stop_unconfirmed", "handover", "failed"] as const;
+export const JOB_INBOX_KINDS = ["question", "revert_failed", "stop_unconfirmed", "handover", "brief", "failed"] as const;
 export type JobInboxKind = (typeof JOB_INBOX_KINDS)[number];
 export const ISSUE_INBOX_KINDS = ["ready", "needs_you"] as const;
 export type IssueInboxKind = (typeof ISSUE_INBOX_KINDS)[number];
@@ -27,6 +28,7 @@ export const INBOX_LABELS: Record<InboxKind, string> = {
   question: "Question",
   revert_failed: "Revert failed",
   handover: "Ready for your review",
+  brief: "Brief incomplete",
   failed: "Failed",
   stop_unconfirmed: "Stop not confirmed",
   ready: BACKLOG_LABELS.ready,
@@ -34,11 +36,11 @@ export const INBOX_LABELS: Record<InboxKind, string> = {
 };
 
 /** Questions, failed reverts and agents that may still run block work or main, so they come first; then what can move forward; failures last. */
-const RANK: Record<InboxKind, number> = { question: 0, revert_failed: 0, stop_unconfirmed: 0, handover: 1, ready: 1, needs_you: 1, failed: 2 };
+const RANK: Record<InboxKind, number> = { question: 0, revert_failed: 0, stop_unconfirmed: 0, handover: 1, brief: 1, ready: 1, needs_you: 1, failed: 2 };
 
 export type InboxJob = Pick<
   JobRow,
-  "key" | "stage" | "stage_at" | "stage_event_id" | "updated_at" | "pr_url" | "merge_decision" | "dismissed_at" | "stop" | "execution" | "usage_limit"
+  "key" | "stage" | "stage_at" | "stage_event_id" | "updated_at" | "pr_url" | "merge_decision" | "dismissed_at" | "stop" | "execution" | "usage_limit" | "brief_missing"
 >;
 export type InboxIssue = Pick<BacklogIssueRow, "id" | "key" | "title" | "repo" | "blockers" | "kind_at" | "seen_at">;
 
@@ -84,6 +86,7 @@ export function inboxKind(job: InboxJob, decision = parseDecision(job.merge_deci
     case "failed":
       return isDismissed(job) ? null : "failed";
     case "queued":
+      return job.brief_missing?.length ? "brief" : null;
     case "triage":
     case "investigating":
     case "implementing":
@@ -146,6 +149,8 @@ export function inboxReason(item: InboxItem<InboxJob & Pick<JobRow, "question" |
     case "handover":
       if (decision?.outcome === "merge" && decision.autonomy === "trial") return "Would merge (trial)";
       return decision?.reasons[0] ?? "Ready for your review";
+    case "brief":
+      return `The issue's context pack is missing ${list(job.brief_missing ?? [])}. Add ${job.brief_missing?.length === 1 ? "it" : "them"} to the issue (see docs/context-pack.md) and it launches on the next pass.`;
     case "failed": {
       const stop = stopView(job.stop, job.execution === "modal");
       const summary = job.stage_summary ?? "The job failed.";
@@ -167,6 +172,7 @@ export const INBOX_ACTIONS = {
   question: ["answer"],
   revert_failed: ["follow_up", "dismiss"],
   handover: ["approve", "request_changes", "close"],
+  brief: ["close"],
   failed: ["retry", "close", "dismiss"],
   stop_unconfirmed: ["retry_stop", "dismiss"],
   ready: ["queue"],

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 export const ATTENTION: Record<InboxKind, { dot: string; text: string; ring: string; edge: string }> = {
   question: { dot: "bg-warning", text: "text-warning", ring: "ring-warning/35", edge: "bg-warning" },
   handover: { dot: "bg-warning", text: "text-warning", ring: "ring-warning/35", edge: "bg-warning" },
+  brief: { dot: "bg-warning", text: "text-warning", ring: "ring-warning/35", edge: "bg-warning" },
   stop_unconfirmed: { dot: "bg-warning", text: "text-warning", ring: "ring-warning/35", edge: "bg-warning" },
   revert_failed: { dot: "bg-destructive", text: "text-destructive", ring: "ring-destructive/35", edge: "bg-destructive" },
   failed: { dot: "bg-destructive", text: "text-destructive", ring: "ring-destructive/35", edge: "bg-destructive" },

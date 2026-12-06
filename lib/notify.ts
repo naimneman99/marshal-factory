@@ -12,7 +12,7 @@ import { parseStop } from "./stop";
 // only hear about: a merge the factory did on its own, or a revert of one. Each event has a stable
 // id, so each device hears about it once, and a notification for it carries the id as its tag.
 
-export const NOTIFY_KINDS = ["question", "revert_failed", "stop_unconfirmed", "handover", "failed", "ready", "needs_you", "merged", "reverted"] as const;
+export const NOTIFY_KINDS = ["question", "revert_failed", "stop_unconfirmed", "handover", "brief", "failed", "ready", "needs_you", "merged", "reverted"] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
 export const NOTIFY_TOGGLES = ["questions", "reviews", "failures", "reverts", "stops", "merges", "backlog"] as const;
@@ -31,6 +31,7 @@ export const TOGGLE_LABELS: Record<NotifyToggle, string> = {
 export const TOGGLE_OF: Record<NotifyKind, NotifyToggle> = {
   question: "questions",
   handover: "reviews",
+  brief: "backlog",
   failed: "failures",
   revert_failed: "reverts",
   reverted: "reverts",
@@ -44,6 +45,7 @@ export const TOGGLE_OF: Record<NotifyKind, NotifyToggle> = {
 export const URGENT: Record<NotifyKind, boolean> = {
   question: false,
   handover: false,
+  brief: false,
   failed: false,
   revert_failed: true,
   stop_unconfirmed: true,
@@ -56,6 +58,7 @@ export const URGENT: Record<NotifyKind, boolean> = {
 const EMOJI: Record<NotifyKind, string> = {
   question: "❓",
   handover: "👀",
+  brief: "📝",
   failed: "❌",
   revert_failed: "🚨",
   stop_unconfirmed: "⚠️",

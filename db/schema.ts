@@ -30,6 +30,7 @@ import type { StopRecord } from "../lib/stop";
 import type { TicketRecord } from "../lib/ticket-overrides";
 import type { UsageLimitRecord } from "../lib/usage-limit";
 import type { Blocker } from "../lib/backlog";
+import type { PackSection } from "../lib/context-pack";
 import type { SourcePerson } from "../lib/sources/types";
 
 // Keys equal column names: the Neon Realtime Drizzle adapter requires it.
@@ -246,6 +247,8 @@ export const jobs = pgTable(
     demo: jsonb("demo").$type<DemoRecord>(),
     /** The usage limit the run stopped on; see lib/usage-limit.ts. It applies only while its eventId is stage_event_id. */
     usage_limit: jsonb("usage_limit").$type<UsageLimitRecord>(),
+    /** The required context-pack sections the issue lacks while its repo requires a brief (lib/context-pack.ts). A job with any is held: not announced, not launched, and shown in Needs you. */
+    brief_missing: jsonb("brief_missing").$type<PackSection[]>(),
     claimed_at: ts("claimed_at").notNull(),
     updated_at: ts("updated_at").notNull(),
   },
@@ -495,6 +498,8 @@ export const repoSettings = pgTable(
     key_prefix: text("key_prefix"),
     /** Queue a backlog issue of this repo by itself once every blocker is done; see lib/backlog.ts. */
     queue_when_unblocked: boolean("queue_when_unblocked").notNull().default(false),
+    /** Hold an issue whose context pack lacks a required section until the issue has it; see docs/context-pack.md. */
+    require_brief: boolean("require_brief").notNull().default(false),
     /** Where onboarding stands (lib/onboarding.ts); null for a repo registered before onboarding existed. */
     onboarding_state: onboardingState("onboarding_state"),
     /** The recipe, its PR, check results, secret names (never values), the warm image and any run in flight. */
