@@ -177,6 +177,7 @@ function Detail({
   const [requireBugbot, setRequireBugbot] = useState(row.require_bugbot);
   const [keyPrefix, setKeyPrefix] = useState(row.key_prefix ?? "");
   const [queueWhenUnblocked, setQueueWhenUnblocked] = useState(row.queue_when_unblocked);
+  const [requireBrief, setRequireBrief] = useState(row.require_brief);
   const [failure, setFailure] = useState<string | null>(null);
   const [savedNow, setSavedNow] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -227,6 +228,7 @@ function Detail({
         requireBugbot,
         keyPrefix,
         queueWhenUnblocked,
+        requireBrief,
       }),
     );
   };
@@ -397,6 +399,15 @@ function Detail({
             </FieldLabel>
             <FieldDescription>
               Once every issue blocking a backlog issue of this repo is done, the factory queues it by itself, as Queue in the inbox would. Off, it waits in the inbox as Ready to start.
+            </FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel>
+              <Switch checked={requireBrief} onCheckedChange={setRequireBrief} />
+              Require a context pack
+            </FieldLabel>
+            <FieldDescription>
+              Hold issues missing Goal, Acceptance, Files or Verify in Needs you until the issue has them; see docs/context-pack.md. Off, every issue launches as written.
             </FieldDescription>
           </Field>
           {failure && (
