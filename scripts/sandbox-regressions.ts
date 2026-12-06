@@ -9,6 +9,7 @@ import type { HarnessChoice } from "../lib/settings";
 import { fake, fakeModal, FakeSandbox, sandboxes, type Reply } from "./fake-modal";
 
 const { db } = await import("../db/client");
+const { DEFAULT_ROUTING } = await import("../lib/routing");
 const { jobs, settings } = await import("../db/schema");
 const { linearJob } = await import("./fixtures");
 const { jobId } = await import("../lib/sources/shapes");
@@ -147,7 +148,7 @@ const highClaude = { ...claudeCode, effort: "high" as const };
 assert.deepEqual(sandboxHarness(highClaude, "claudeAgent", true, "gpt-6-astra"), { choice: highClaude }, "Claude Code keeps its effort");
 assert.deepEqual(sandboxHarness({ provider: "codex", model: "gpt-6", effort: "high" }, "codex", true, "gpt-6-astra"), { choice: { provider: "codex", model: "gpt-6" } }, "Codex drops it");
 assert.deepEqual(sandboxHarness(highClaude, "claudeAgent", false, "gpt-6-astra").choice, { provider: "codex", model: "gpt-6-astra" }, "and so does the fallback to Codex");
-const entry = (key: string, harness = claudeCode) => ({ key, sandbox_id: null, attempt: 1, source: "linear" as const, repo: "ski043/factory-demo", branch: `factory/${key}`, threadTitle: `${key} t`, message: `Work ${key}`, harness, ticket: null });
+const entry = (key: string, harness = claudeCode) => ({ key, sandbox_id: null, attempt: 1, source: "linear" as const, repo: "ski043/factory-demo", branch: `factory/${key}`, threadTitle: `${key} t`, message: `Work ${key}`, harness, ticket: null, routing: DEFAULT_ROUTING });
 const row = async (key: string) => (await db.select().from(jobs).where(eq(jobs.key, key)))[0]!;
 const ids = keys.map((k) => `sandbox-regress-${k}`);
 

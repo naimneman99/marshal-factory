@@ -1,10 +1,11 @@
 import { ownerNoteSection } from "../../lib/inbox";
+import { routingSection, type Routing } from "../../lib/routing";
 import { sourceFor } from "../../lib/sources";
 import type { Job, JobSource } from "../../lib/sources/types";
 
 // The text a job's thread gets at launch, and the source's private images saved next to it.
 
-export function launchMessage(job: Job) {
+export function launchMessage(job: Job, routing: Routing) {
   const source = sourceFor(job.source);
   const ownerNote = ownerNoteSection(job);
   const closing = source.closingReference?.(job);
@@ -33,6 +34,8 @@ export function launchMessage(job: Job) {
           job.resume_context,
         ]
       : []),
+    "",
+    routingSection(routing),
   ].join("\n");
 }
 

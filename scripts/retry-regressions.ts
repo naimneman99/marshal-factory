@@ -6,6 +6,7 @@ const OWNER = "owner@example.com";
 process.env.FACTORY_OWNER_EMAILS = OWNER;
 
 const { db } = await import("../db/client");
+const { DEFAULT_ROUTING } = await import("../lib/routing");
 const { intents, jobs } = await import("../db/schema");
 const { linearJob } = await import("./fixtures");
 const { TEST_MACHINE_ID } = await import("../lib/config");
@@ -100,7 +101,7 @@ try {
   assert.deepEqual(await retryJob(aId, detail, claimReady), { started: 2 }, "a replay after the attempt started finds it");
   assert.deepEqual([requeued, (await row(A)).attempt], [[], 2], "and touches nothing");
 
-  const message = launchMessage(parseJob(await row(A)));
+  const message = launchMessage(parseJob(await row(A)), DEFAULT_ROUTING);
   assert.match(message, /The previous attempt failed: The tests never passed\./);
   assert.match(message, /## Owner's note for this attempt\n\nUse the staging key\./);
   assert.ok(message.indexOf("previous attempt failed") < message.indexOf("Owner's note"), "after the failure it follows up on");
@@ -111,7 +112,7 @@ try {
   assert.equal((await row(A)).stage, "failed");
   assert.deepEqual(await retryJob(aId, { actor: OWNER, attempt: 2, note: "" }, claimReady), { started: 3 });
   const third = await row(A);
-  assert.equal(launchMessage(parseJob(third)).includes("Owner's note"), false, "attempt 2's note is not attempt 3's, and an empty note adds none");
+  assert.equal(launchMessage(parseJob(third), DEFAULT_ROUTING).includes("Owner's note"), false, "attempt 2's note is not attempt 3's, and an empty note adds none");
   assert.equal(comments.length, comments.filter((c) => c.noteKey === "retry-2").length, "no comment for an empty note");
 
   // --- a job that is not failed is left alone

@@ -43,6 +43,8 @@ export const routingSection = (routing: Routing) =>
   [
     "## Model routing",
     "",
+    "Each subagent runs on its role's model and effort:",
+    "",
     ...ROLES.map((role) => `- ${role} (${ROLE_TABLE[role].purpose}): \`${routing[role].model}\` at \`${routing[role].effort}\` effort`),
     "",
     "These win over any line in `pstack-models.md` and over skill defaults. Pass the role's model and effort as `model` and `effort` on every Agent call. Start each Agent `description` with the role name and a colon, as in `implementer: add role routing`, so the factory can group spend by role.",

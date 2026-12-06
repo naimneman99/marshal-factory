@@ -16,6 +16,7 @@ import { thisPerson } from "./person";
 import { mayLaunch } from "../lib/people";
 import type { JobSource } from "../lib/sources/types";
 import type { Execution } from "../lib/execution";
+import type { Routing } from "../lib/routing";
 import type { HarnessChoice } from "../lib/settings";
 import type { RepoSettingsRow } from "../db/schema";
 import { routeRepo, withRepoDefaults, type Registry } from "../lib/repositories";
@@ -168,6 +169,8 @@ export type LaunchEntry = {
   /** The harness this job's plan chose; a sandbox may still map it to one it has. */
   harness: HarnessChoice;
   ticket: TicketRecord | null;
+  /** The role routing its message names, recorded on the job with the claim. */
+  routing: Routing;
 };
 
 /** Runs once a launch holds the job, before its thread starts. */
@@ -236,11 +239,11 @@ export async function launchQueued(onWorktree: (check: Record<string, unknown>) 
   const machine = await thisMachine();
   if ((await machineInFlight(machine.id)) >= config.factory.maxInFlight) return recovered;
   const person = await thisPerson();
+  const settings = await launchSettings();
   // Another person's job is left for their runner before any planning; claimLaunch checks it again.
-  const queued = (await toLaunch()).filter((entry) => repos.includes(entry.repo) && mayLaunch(entry.job.responsible_id, person));
+  const queued = (await toLaunch(settings.routing)).filter((entry) => repos.includes(entry.repo) && mayLaunch(entry.job.responsible_id, person));
   if (queued.length === 0) return recovered;
   const slot = { id: machine.id, repos, maxInFlight: config.factory.maxInFlight, person };
-  const settings = await launchSettings();
   const harnesses = await overrideRuntime.harnesses();
   const can = capabilities();
   const planned: (LaunchEntry & { execution: Execution })[] = [];
@@ -303,7 +306,7 @@ async function launchLocal(
   const launched = await launchEntries(pending, {
     async claim(key, marker) {
       const entry = byKey.get(key)!;
-      if (!(await claimLaunch(key, marker, slot, entry.harness, { execution: "local", ticket: entry.ticket }))) return false;
+      if (!(await claimLaunch(key, marker, slot, entry.harness, { execution: "local", ticket: entry.ticket, routing: entry.routing }))) return false;
       await claimed(entry);
       return true;
     },
@@ -427,7 +430,7 @@ export async function launchInSandboxes(pending: readonly LaunchEntry[], slot: L
       }
       if (start.outdated) runtime.log("sandbox:warm-image-outdated", { key, repo: entry.repo, reason: start.outdated });
       const { choice, fallback } = sandboxHarness(entry.harness, runtime.driverOf(entry.harness.provider), Boolean(claudeToken), limits.codexModel);
-      if (!(await claimLaunch(key, marker, slot, choice, { execution: "modal", ticket: entry.ticket }))) return false;
+      if (!(await claimLaunch(key, marker, slot, choice, { execution: "modal", ticket: entry.ticket, routing: entry.routing }))) return false;
       const codexSlot = needsCodexSlot(choice.provider) ? await leaseCodexSlot(key, marker, usableSlots(limits)) : null;
       if (codexSlot === undefined) {
         await releaseLaunch(key, marker);

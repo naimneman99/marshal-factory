@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 const { db } = await import("../db/client");
+const { DEFAULT_ROUTING } = await import("../lib/routing");
 const { jobs, runs } = await import("../db/schema");
 const { allSources, isJobSource, parseJob, registerSource, SOURCES, sourceFor } = await import("../lib/sources");
 const { jobId, parseJobId, sourceLink } = await import("../lib/sources/shapes");
@@ -104,7 +105,7 @@ try {
   ready = [];
 
   // Launch: the entry is the job's branch and its message names the job as the source describes it.
-  const entry = (await ops.toLaunch()).find((e) => e.key === key)!;
+  const entry = (await ops.toLaunch(DEFAULT_ROUTING)).find((e) => e.key === key)!;
   assert.equal(entry.branch, branch);
   assert.match(entry.message, new RegExp(`^Work fake item ${key}: Fake item\n${draft.url.replaceAll(".", "\\.")}`));
   const settings = { harness: { provider: "claudeAgent", model: "m", from: "settings" as const }, execution: "local" as const };
