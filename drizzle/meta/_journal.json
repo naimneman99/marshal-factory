@@ -330,6 +330,13 @@
       "when": 1796274193059,
       "tag": "0046_repo_bugbot_off_by_default",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796525304744,
+      "tag": "0047_adorable_spencer_smythe",
+      "breakpoints": true
     }
   ]
 }
