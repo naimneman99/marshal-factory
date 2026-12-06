@@ -85,5 +85,23 @@ assert.match(playbook, /^---\nextends: bug-fix, feature, opening-a-pr, babysit\n
 assert.ok(playbook.includes("`factory-verify`") && playbook.includes("hooks/verify.ts"), "it names factory-verify by PATH and by the factory root, not by a repo path");
 assert.ok(!playbook.includes(REPO_PLAYBOOK), "it never names a repo copy as its own location");
 
+// The lead only orchestrates: the implementer reads the code, runs the checks and takes the screenshots.
+assert.ok(playbook.includes("the context pack verbatim"), "the implementer's brief carries the pack as the issue wrote it");
+assert.ok(playbook.includes("run `factory-verify` once"), "the lead runs factory-verify once per pushed head");
+assert.ok(playbook.includes("You never read source beyond `git diff --stat` and the reviewer's findings"), "the lead reads no source");
+assert.ok(playbook.includes("re-run no check the implementer reported"), "the lead does not repeat the implementer's checks");
+assert.ok(!playbook.includes("Run the repo's lint, typecheck, tests and build locally"), "local checks moved to the implementer");
+assert.ok(playbook.includes("you do not retake them") && playbook.includes("the `file` the implementer returned"), "screenshots come from the implementer");
+assert.ok(playbook.includes("goes to a fresh implementer as a fix round"), "a failure is fixed by a fresh implementer, not the lead");
+const implementer = readFileSync(join(root, "agents/factory-implementer.md"), "utf8");
+for (const [field, why] of [
+  ["**Commits:**", "its commits"],
+  ["with its exit code", "each check's exit code"],
+  ["**Screenshots:**", "its screenshot files"],
+  ["**Open questions:**", "its open questions"],
+] as const) {
+  assert.ok(implementer.includes(field), `the implementer reports ${why}, which the lead consumes`);
+}
+
 console.log("playbook regressions passed");
 process.exit(0);
