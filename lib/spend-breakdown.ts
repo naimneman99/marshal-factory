@@ -1,6 +1,7 @@
 import type { AgentRow, RunRow, SpendSliceRow } from "../db/schema";
 import { START_STAGE, STAGES } from "./events";
 import { costSplit, type CostSplit, type PricingOverrides, type TokenCounts } from "./pricing";
+import { roleOf, type Role } from "./routing";
 
 // Pure, so the run page and scripts/spend-report.ts share it.
 
@@ -19,6 +20,8 @@ export type PricedSlice = {
   who: string;
   /** "lead", or the agent's subagent type. */
   role: string;
+  /** "lead", the factory role the agent's description names (lib/routing.ts), else "other". */
+  factoryRole: FactoryRole;
   stage: string;
   model: string;
   effort: string;
@@ -26,6 +29,8 @@ export type PricedSlice = {
 };
 
 export const LEAD = "lead";
+export const OTHER = "other";
+export type FactoryRole = typeof LEAD | Role | typeof OTHER;
 
 const NONE: Spend = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, turns: 0, known: true };
 
@@ -52,6 +57,7 @@ export function priceSlices(slices: readonly SliceInput[], agents: readonly Agen
       agentId: s.agent_id,
       who: lead ? LEAD : agent?.description || agent?.subagent_type || `agent ${s.agent_id.slice(0, 8)}`,
       role: lead ? LEAD : agent?.subagent_type || "subagent",
+      factoryRole: lead ? LEAD : (roleOf(agent?.description) ?? OTHER),
       stage: s.stage,
       model: s.model,
       effort: s.effort || agent?.effort || "",
@@ -73,9 +79,12 @@ export function groupSpend(items: readonly PricedSlice[], key: (item: PricedSlic
 }
 
 const byTotal = (a: SpendGroup, b: SpendGroup) => b.spend.total - a.spend.total;
+/** The lead's group first, then the costliest. */
+const leadFirst = (a: SpendGroup, b: SpendGroup) => Number(b.key === LEAD) - Number(a.key === LEAD) || byTotal(a, b);
 
 export type WhoRow = { key: string; who: string; agentId: string; model: string; effort: string; spend: Spend };
 export type StageRow = { stage: string; lead: Spend; subagents: Spend; total: Spend };
+export type FactoryRoleRow = { role: FactoryRole; spend: Spend };
 
 const STAGE_ORDER: readonly string[] = [START_STAGE, ...STAGES];
 const stageRank = (stage: string) => {
@@ -84,14 +93,18 @@ const stageRank = (stage: string) => {
 };
 
 /**
- * One session's spend: a row per who × model × effort (the lead first, then the costliest), the
- * lead's and its subagents' cost per stage in stage order, and the total.
+ * One session's spend: a row per who × model × effort (the lead first, then the costliest), a row
+ * per factory role (the same order), the lead's and its subagents' cost per stage in stage order,
+ * and the total.
  */
 export function spendBreakdown(slices: readonly SliceInput[], agents: readonly AgentInput[], overrides?: PricingOverrides) {
   const priced = priceSlices(slices, agents, overrides);
   const rows: WhoRow[] = groupSpend(priced, (s) => `${s.agentId}\0${s.model}\0${s.effort}`)
     .sort((a, b) => Number(b.items[0]!.agentId === "") - Number(a.items[0]!.agentId === "") || byTotal(a, b))
     .map(({ key, items: [first], spend }) => ({ key, who: first!.who, agentId: first!.agentId, model: first!.model, effort: first!.effort, spend }));
+  const roles: FactoryRoleRow[] = groupSpend(priced, (s) => s.factoryRole)
+    .sort(leadFirst)
+    .map(({ items: [first], spend }) => ({ role: first!.factoryRole, spend }));
   const stages: StageRow[] = groupSpend(priced, (s) => s.stage)
     .sort((a, b) => stageRank(a.key) - stageRank(b.key))
     .map(({ key, items, spend }) => ({
@@ -100,13 +113,19 @@ export function spendBreakdown(slices: readonly SliceInput[], agents: readonly A
       lead: sumSpend(items.filter((s) => s.agentId === "")),
       subagents: sumSpend(items.filter((s) => s.agentId !== "")),
     }));
-  return { rows, stages, total: sumSpend(priced) };
+  return { rows, roles, stages, total: sumSpend(priced) };
 }
 
-/** Totals the report prints: per role, model and effort, costliest first. */
+/** Totals the report prints: per subagent type, factory role, model and effort, costliest first. */
 export function spendTotals(priced: readonly PricedSlice[]) {
   const by = (key: (s: PricedSlice) => string) => groupSpend(priced, key).sort(byTotal);
-  return { byRole: by((s) => s.role), byModel: by((s) => s.model), byEffort: by((s) => s.effort || "unknown"), total: sumSpend(priced) };
+  return {
+    byRole: by((s) => s.role),
+    byFactoryRole: by((s) => s.factoryRole),
+    byModel: by((s) => s.model),
+    byEffort: by((s) => s.effort || "unknown"),
+    total: sumSpend(priced),
+  };
 }
 
 /** The stage a run recorded before spend slices is billed to: its totals only say who and which model. */
