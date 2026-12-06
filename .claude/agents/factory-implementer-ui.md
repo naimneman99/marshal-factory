@@ -30,6 +30,7 @@ When the brief's first line names a `worker.md`, read it before anything else. I
 - Never ask a question or wait for an answer. Make any choice you can undo and say what you chose and why.
 - Start a dev server only on a free port, remember its PID, and stop that PID before you finish. Never kill a process by name.
 - Do not regenerate migrations the brief does not ask for; the lead generates them last.
+- Stop at about 70 turns when the brief is not done: commit so nothing is uncommitted and the checks the last commit touches pass, then return your report marked not done. A fresh implementer finishes from your handoff.
 
 ## Report
 
@@ -39,3 +40,4 @@ End with, and nothing longer, since the lead reads this and not your diff:
 - **Checks:** each command you ran last, as typed, with its exit code; quote the failing lines of any that did not pass.
 - **Screenshots:** each file name the `playwright` server saved (its name in the server's output dir) with a caption saying what it shows and what to look for; or why there are none, such as no page changed or no `playwright` server.
 - **Open questions:** what you chose where the brief left room and why, a contradiction you could not settle, and anything left undone.
+- **Handoff:** `Done.` or `Not done.`, then at most 300 words for the implementer that comes next: what is done, what is next, anything surprising.

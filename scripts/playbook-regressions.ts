@@ -93,14 +93,26 @@ assert.ok(playbook.includes("re-run no check the implementer reported"), "the le
 assert.ok(!playbook.includes("Run the repo's lint, typecheck, tests and build locally"), "local checks moved to the implementer");
 assert.ok(playbook.includes("you do not retake them") && playbook.includes("the `file` the implementer returned"), "screenshots come from the implementer");
 assert.ok(playbook.includes("goes to a fresh implementer as a fix round"), "a failure is fixed by a fresh implementer, not the lead");
-const implementer = readFileSync(join(root, "agents/factory-implementer.md"), "utf8");
-for (const [field, why] of [
-  ["**Commits:**", "its commits"],
-  ["with its exit code", "each check's exit code"],
-  ["**Screenshots:**", "its screenshot files"],
-  ["**Open questions:**", "its open questions"],
-] as const) {
-  assert.ok(implementer.includes(field), `the implementer reports ${why}, which the lead consumes`);
+
+// Long work splits into fresh implementers that start from a short handoff, never a transcript.
+assert.ok(playbook.includes("Each stage of the pack's `<stages>` is its own fresh Agent call"), "one fresh implementer per stage");
+assert.ok(playbook.includes("reaches about 70 turns before its brief is done") && playbook.includes("stops at a clean commit"), "an implementer without stages stops near 70 turns");
+assert.ok(playbook.includes("spawn a fresh implementer with the pack and the handoff for the rest"), "the rest goes to a fresh implementer");
+assert.ok(playbook.includes("`git diff --stat $(git merge-base origin/main HEAD)`") && playbook.includes("`git log --oneline origin/main..HEAD`"), "the handoff carries the diff stat and the commit list");
+assert.ok(playbook.includes("handoff notes of at most 300 words"), "the handoff notes are capped at 300 words");
+assert.ok(playbook.includes("Never its transcript or its full report"), "the handoff never carries the earlier session");
+for (const file of ["agents/factory-implementer.md", ".claude/agents/factory-implementer.md", ".claude/agents/factory-implementer-ui.md"]) {
+  const implementer = readFileSync(join(root, file), "utf8");
+  for (const [field, why] of [
+    ["**Commits:**", "its commits"],
+    ["with its exit code", "each check's exit code"],
+    ["**Screenshots:**", "its screenshot files"],
+    ["**Open questions:**", "its open questions"],
+    ["**Handoff:** `Done.` or `Not done.`, then at most 300 words", "its handoff notes"],
+  ] as const) {
+    assert.ok(implementer.includes(field), `${file} reports ${why}, which the lead consumes`);
+  }
+  assert.ok(implementer.includes("Stop at about 70 turns when the brief is not done"), `${file} stops near 70 turns`);
 }
 
 console.log("playbook regressions passed");
