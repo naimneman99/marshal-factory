@@ -57,7 +57,8 @@ let runnerA = runner();
 const runnerB = runner();
 
 const endpoint = (name: string) => `https://push.example/${prefix}/${name}`;
-const mine = (s: Sent) => s.notice.tag.includes(prefix);
+// The test branch is a copy of the live database, so a pass also reaches the owner's real devices. Only the test's own endpoints count.
+const mine = (s: Sent) => s.notice.tag.includes(prefix) && s.endpoint.startsWith(endpoint(""));
 const since = (mark: number) => sent.slice(mark).filter(mine);
 const to = (mark: number, name: string) => since(mark).filter((s) => s.endpoint === endpoint(name));
 const key = (n: string) => `${prefix}-${n}`;
@@ -230,7 +231,10 @@ try {
     { title: `❓ ${key("A")} · Job A`, body: "Question: Postgres or SQLite?", url: `/inbox?job=${key("A")}`, tag: true, urgent: false },
   );
   assert.deepEqual(question.options, { vapidDetails: vapid, TTL: NOTIFY_WINDOW_MS / 1000, urgency: "normal", contentEncoding: "aes128gcm", timeout: 10_000 });
-  const rows = await db.select().from(pushDeliveries).where(inArray(pushDeliveries.job_id, [a, b, c] as JobRow["id"][]));
+  const rows = await db
+    .select()
+    .from(pushDeliveries)
+    .where(and(inArray(pushDeliveries.job_id, [a, b, c] as JobRow["id"][]), inArray(pushDeliveries.subscription_id, [ownerPhone, partnerPhone, partnerLaptop])));
   assert.equal(rows.length, 7);
   assert.ok(rows.every((r) => r.state === "sent" && r.sent_at));
   assert.ok((await deviceRow("owner-phone"))!.last_success_at, "a send records the device's last success");

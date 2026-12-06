@@ -63,4 +63,23 @@ export function wiredRoots(...files: (string | null)[]) {
   return [...roots];
 }
 
+/**
+ * The subagents the factory playbook spawns to write code: implementing tools only, so they carry
+ * no MCP or skill schemas (docs/research/session-floor.md). One source in this checkout; the UI
+ * variant adds the playwright server for work that changes a page. A target repo commits copies
+ * and a sandbox gets them at user level.
+ */
+export const IMPLEMENTER_AGENT = "factory-implementer";
+export const implementerSource = (root: string) => join(root, `agents/${IMPLEMENTER_AGENT}.md`);
+
+/** Agent file contents by path under a .claude directory. */
+export function implementerAgents(source: string): Record<string, string> {
+  const ui = source
+    .replace(/^name: .*$/m, `name: ${IMPLEMENTER_AGENT}-ui`)
+    .replace(/^(description: .*)$/m, "$1 This variant also drives the playwright browser, for work that changes a page.")
+    .replace(/^(tools: .*)$/m, "$1, mcp__playwright");
+  if (!/^tools: .*mcp__playwright$/m.test(ui)) throw new Error(`${IMPLEMENTER_AGENT}.md needs a tools line`);
+  return { [`agents/${IMPLEMENTER_AGENT}.md`]: source, [`agents/${IMPLEMENTER_AGENT}-ui.md`]: ui };
+}
+
 export const json = (value: Json) => `${JSON.stringify(value, null, 2)}\n`;
