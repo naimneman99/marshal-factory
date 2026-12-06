@@ -93,6 +93,18 @@ assert.ok(playbook.includes("re-run no check the implementer reported"), "the le
 assert.ok(!playbook.includes("Run the repo's lint, typecheck, tests and build locally"), "local checks moved to the implementer");
 assert.ok(playbook.includes("you do not retake them") && playbook.includes("the `file` the implementer returned"), "screenshots come from the implementer");
 assert.ok(playbook.includes("goes to a fresh implementer as a fix round"), "a failure is fixed by a fresh implementer, not the lead");
+
+// The merge gate: a reviewer that sees the diff, Acceptance, Invariants and factory-verify's result, two rounds at most.
+const gate = playbook.match(/^- \*\*Gate the PR on a reviewer\.\*\*.*$/m)?.[0] ?? "";
+assert.ok(gate.includes("After `factory-verify` passes") && gate.includes("before you open the PR or report `pr`"), "the review gate sits between verifying and pr");
+assert.ok(gate.includes("on the `reviewer` route") && gate.includes("`reviewer:`"), "the reviewer runs on the reviewer route and is grouped as one");
+assert.ok(gate.includes("`git diff origin/main...HEAD`"), "the reviewer reviews the branch's whole diff");
+assert.ok(gate.includes("`<acceptance>` and `<invariants>` blocks verbatim") && gate.includes("`factory-verify`'s exit codes"), "it sees Acceptance, Invariants and factory-verify's result");
+assert.ok(gate.includes("reads only the files the diff touches") && gate.includes("`file:line`"), "it reads only the diff's files and cites file:line");
+assert.ok(gate.includes("`git diff <reviewed head>..HEAD`"), "the second review sees only the fix diff");
+assert.ok(gate.includes("At most two rounds") && gate.includes("make the recommendation `handover`"), "two rounds at most, then handover");
+assert.ok(playbook.includes('**Before** "Run **Opening a PR**." run the review gate'), "the bundled playbooks run the gate before opening the PR");
+assert.ok(playbook.includes("Pass `review`: the reviewer's last verdict quoted verbatim"), "the merge assessment quotes the reviewer's verdict");
 const implementer = readFileSync(join(root, "agents/factory-implementer.md"), "utf8");
 for (const [field, why] of [
   ["**Commits:**", "its commits"],
