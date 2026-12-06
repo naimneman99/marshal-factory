@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema";
-import { agents, events, jobEvidence, jobs, jobScreenshots, runs } from "../db/schema";
-import type { FactoryEvent, Usage } from "./events";
+import { agents, events, jobEvidence, jobs, jobScreenshots, runs, spendSlices } from "../db/schema";
+import type { FactoryEvent, SpendSlice, Usage } from "./events";
 import { summarize } from "./evidence";
 import { normalizeAssessment } from "./assessment";
 import { attemptBranchSql } from "./branch-sql";
@@ -37,6 +37,7 @@ function usageColumns(usage: Usage) {
     output_tokens: usage.output,
     cache_read_tokens: usage.cacheRead,
     cache_write_tokens: usage.cacheWrite,
+    cache_write_1h_tokens: usage.cacheWrite1h,
   };
 }
 
@@ -105,6 +106,7 @@ async function upsertRun(tx: Tx, event: FactoryEvent) {
               output_tokens: keepGreater(runs.output_tokens),
               cache_read_tokens: keepGreater(runs.cache_read_tokens),
               cache_write_tokens: keepGreater(runs.cache_write_tokens),
+              cache_write_1h_tokens: keepGreater(runs.cache_write_1h_tokens),
             }
           : {}),
       },
@@ -135,6 +137,7 @@ async function applyAgentStart(
       subagent_type: e.subagentType,
       description: e.description,
       model: e.model,
+      effort: e.effort,
       status: "running",
       started_at: when(e.at),
     })
@@ -154,6 +157,7 @@ async function applyAgentStart(
         ),
         // An existing row came from a stop or launch, whose model is the resolved id, not the alias.
         model: sql.raw(`coalesce(agents."model", excluded."model")`),
+        effort: sql.raw(`coalesce(agents."effort", excluded."effort")`),
       },
     });
 }
@@ -177,6 +181,7 @@ async function applyAgentLaunched(
         ended_at: real.ended_at ?? linked.ended_at,
         // The stop's model is a resolved id; the start's is the requested alias.
         model: linked.model ?? real.model,
+        effort: real.effort ?? linked.effort,
         started_at:
           real.started_at < linked.started_at ? real.started_at : linked.started_at,
         input_tokens: Math.max(real.input_tokens, linked.input_tokens),
@@ -186,6 +191,7 @@ async function applyAgentLaunched(
           real.cache_write_tokens,
           linked.cache_write_tokens,
         ),
+        cache_write_1h_tokens: Math.max(real.cache_write_1h_tokens, linked.cache_write_1h_tokens),
       })
       .where(eq(agents.tool_use_id, e.toolUseId));
   } else if (linked) {
@@ -206,6 +212,60 @@ async function applyAgentLaunched(
       status: "running",
       started_at: when(e.at),
     });
+  }
+}
+
+/** An agent row's token columns raised to a newer reading; they never fall. */
+const raised = (row: AgentRow, usage: Usage) => ({
+  input_tokens: Math.max(row.input_tokens, usage.input),
+  output_tokens: Math.max(row.output_tokens, usage.output),
+  cache_read_tokens: Math.max(row.cache_read_tokens, usage.cacheRead),
+  cache_write_tokens: Math.max(row.cache_write_tokens, usage.cacheWrite),
+  cache_write_1h_tokens: Math.max(row.cache_write_1h_tokens, usage.cacheWrite1h),
+});
+
+const keepGreaterSlice = (name: string) => sql.raw(`greatest(spend_slices."${name}", excluded."${name}")`);
+
+/**
+ * Stores a transcript's spend slices ("" is the lead's agent id). They are cumulative per bucket,
+ * so greatest() per column makes replays and reordering harmless.
+ */
+async function upsertSlices(tx: Tx, sessionId: string, agentId: string, slices: readonly SpendSlice[] | undefined) {
+  if (!slices?.length) return;
+  await tx
+    .insert(spendSlices)
+    .values(
+      slices.map((s) => ({
+        session_id: sessionId,
+        agent_id: agentId,
+        stage: s.stage,
+        model: s.model,
+        effort: s.effort,
+        turns: s.turns,
+        ...usageColumns(s),
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [spendSlices.session_id, spendSlices.agent_id, spendSlices.stage, spendSlices.model, spendSlices.effort],
+      set: Object.fromEntries(
+        ["turns", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cache_write_1h_tokens"].map((name) => [name, keepGreaterSlice(name)]),
+      ),
+    });
+}
+
+/** Every slice an event carries: the lead's on turn_stop and usage, a subagent's on agent_stop and usage. */
+async function applySlices(tx: Tx, event: FactoryEvent) {
+  switch (event.kind) {
+    case "turn_stop":
+      return upsertSlices(tx, event.sessionId, "", event.slices);
+    case "agent_stop":
+      return upsertSlices(tx, event.sessionId, event.agentId, event.slices);
+    case "usage":
+      await upsertSlices(tx, event.sessionId, "", event.slices);
+      for (const agent of event.agents ?? []) await upsertSlices(tx, event.sessionId, agent.agentId, agent.slices);
+      return;
+    default:
+      return;
   }
 }
 
@@ -233,6 +293,7 @@ async function applyAgentUsage(tx: Tx, e: Extract<FactoryEvent, { kind: "usage" 
         agent_id: agent.agentId,
         status: "running",
         model: knownModel(agent.usage.model),
+        effort: agent.effort,
         started_at: when(e.at),
         ...usageColumns(agent.usage),
       });
@@ -242,10 +303,8 @@ async function applyAgentUsage(tx: Tx, e: Extract<FactoryEvent, { kind: "usage" 
       .update(agents)
       .set({
         model: knownModel(existing.model) ?? knownModel(agent.usage.model) ?? existing.model,
-        input_tokens: Math.max(existing.input_tokens, agent.usage.input),
-        output_tokens: Math.max(existing.output_tokens, agent.usage.output),
-        cache_read_tokens: Math.max(existing.cache_read_tokens, agent.usage.cacheRead),
-        cache_write_tokens: Math.max(existing.cache_write_tokens, agent.usage.cacheWrite),
+        effort: existing.effort ?? agent.effort,
+        ...raised(existing, agent.usage),
       })
       .where(eq(agents.tool_use_id, existing.tool_use_id));
   }
@@ -276,10 +335,7 @@ async function applyAgentStop(
       ended_at: existing.ended_at ?? when(e.at),
       // The stop carries the resolved model id; the start only had the requested alias.
       model: e.model ?? existing.model,
-      input_tokens: Math.max(existing.input_tokens, e.usage.input),
-      output_tokens: Math.max(existing.output_tokens, e.usage.output),
-      cache_read_tokens: Math.max(existing.cache_read_tokens, e.usage.cacheRead),
-      cache_write_tokens: Math.max(existing.cache_write_tokens, e.usage.cacheWrite),
+      ...raised(existing, e.usage),
     })
     .where(eq(agents.tool_use_id, existing.tool_use_id));
 }
@@ -421,6 +477,7 @@ async function project(tx: Tx, event: FactoryEvent): Promise<StageRefusal | unde
     if (event.kind === "session_start") await linkSession(tx, event);
     await upsertRun(tx, event);
     await applyAgentEvent(tx, event);
+    await applySlices(tx, event);
     return;
   }
   const verdict = await moveJob(tx, event);

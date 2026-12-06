@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { eq, inArray } from "drizzle-orm";
 
 const { db } = await import("../db/client");
-const { agents, events, jobs, runs } = await import("../db/schema");
+const { agents, events, jobs, runs, spendSlices } = await import("../db/schema");
 const { ingest } = await import("../lib/ingest");
 const { eventSchema } = await import("../lib/events");
 const { linearJob } = await import("./fixtures");
@@ -146,6 +146,37 @@ try {
   assert.equal(i.t3_thread_id, "thread-1", "session_start on the job branch links the T3 thread");
   assert.equal(i.session_id, run);
 
+  // Spend slices: cumulative per bucket, so replays and a late, smaller reading change nothing.
+  const sliceOf = (stage: string, n: number, effort = "medium") => ({ stage, model: "claude-opus-5-5", effort, turns: n, input: n, output: 10 * n, cacheRead: 100 * n, cacheWrite: 20 * n, cacheWrite1h: 15 * n });
+  const leadUsage = { input: 5, output: 50, cacheRead: 500, cacheWrite: 100, cacheWrite1h: 75, model: "claude-opus-5-5" };
+  const slicedAgent = `${run}-sliced`;
+  const snapshot = ev(40, {
+    kind: "usage",
+    at: t0 + 70_000,
+    usage: leadUsage,
+    slices: [sliceOf("start", 2), sliceOf("triage", 3)],
+    agents: [{ agentId: slicedAgent, toolUseId: `${run}-tu-sliced`, effort: "high", usage: { ...leadUsage, model: "claude-sonnet-5-5" }, slices: [{ ...sliceOf("triage", 4, "high"), model: "claude-sonnet-5-5" }] }],
+  });
+  await ingest(db, [snapshot]);
+  await ingest(db, [{ ...snapshot, eventId: `${run}-40-replay` }]);
+  await ingest(db, [ev(41, { kind: "turn_stop", at: t0 + 60_000, usage: { ...leadUsage, cacheWrite1h: 1 }, slices: [sliceOf("start", 1), sliceOf("triage", 1)] })]);
+  await ingest(db, [ev(42, { kind: "agent_stop", at: t0 + 71_000, agentId: slicedAgent, status: "completed", usage: leadUsage, slices: [{ ...sliceOf("triage", 5, "high"), model: "claude-sonnet-5-5" }] })]);
+  await ingest(db, [ev(43, { kind: "agent_start", at: t0 + 69_000, toolUseId: `${run}-tu-sliced`, subagentType: "Explore", description: "late", effort: "low" })]);
+  const sliceRows = await db.select().from(spendSlices).where(eq(spendSlices.session_id, run)).orderBy(spendSlices.agent_id, spendSlices.stage);
+  assert.deepEqual(
+    sliceRows.map((r) => [r.agent_id, r.stage, r.effort, r.turns, r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.cache_write_1h_tokens]),
+    [
+      ["", "start", "medium", 2, 2, 20, 200, 40, 30],
+      ["", "triage", "medium", 3, 3, 30, 300, 60, 45],
+      [slicedAgent, "triage", "high", 5, 5, 50, 500, 100, 75],
+    ],
+    "slices upsert per session, agent, stage, model and effort, and only ever rise",
+  );
+  assert.equal((await runRow()).cache_write_1h_tokens, 75, "the run keeps its largest 1-hour cache writes");
+  const [slicedRow] = await db.select().from(agents).where(eq(agents.agent_id, slicedAgent));
+  assert.equal(slicedRow!.effort, "high", "an agent keeps the first effort it was seen with");
+  assert.equal(slicedRow!.cache_write_1h_tokens, 75);
+
   const old = eventSchema.safeParse({ sessionId: run, eventId: `${run}-old`, kind: "stage", at: t0, stage: "triage", summary: "s", issueKey: jobKey });
   assert.equal(old.success, false, "a stage event with the old issueKey field is refused");
   assert.match(JSON.stringify(old.error?.issues), /issueKey was renamed to jobKey/, "and the error names jobKey");
@@ -157,6 +188,7 @@ try {
 } finally {
   await db.delete(jobs).where(eq(jobs.external_id, run));
   await db.delete(agents).where(eq(agents.session_id, run));
+  await db.delete(spendSlices).where(eq(spendSlices.session_id, run));
   await db.delete(runs).where(inArray(runs.session_id, [run, `${run}-b`]));
   await db.delete(events).where(inArray(events.session_id, [run, `${run}-b`]));
   process.exit(process.exitCode ?? 0);

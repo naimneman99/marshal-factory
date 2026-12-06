@@ -8,9 +8,30 @@ export const usageSchema = z.object({
   output: z.number().nonnegative(),
   cacheRead: z.number().nonnegative(),
   cacheWrite: z.number().nonnegative(),
+  /** The part of cacheWrite written with the 1-hour TTL, which costs more than the 5-minute one. */
+  cacheWrite1h: z.number().nonnegative().default(0),
   model: z.string(),
 });
 export type Usage = z.infer<typeof usageSchema>;
+
+/**
+ * One transcript's tokens in one bucket: the run's stage when the message was sent, its model and
+ * its effort ("" when the transcript does not say). Cumulative, like Usage, so a later reading
+ * only ever raises it.
+ */
+export const spendSliceSchema = z.object({
+  stage: z.string().min(1),
+  model: z.string().min(1),
+  effort: z.string(),
+  turns: z.number().int().nonnegative(),
+  input: z.number().nonnegative(),
+  output: z.number().nonnegative(),
+  cacheRead: z.number().nonnegative(),
+  cacheWrite: z.number().nonnegative(),
+  cacheWrite1h: z.number().nonnegative(),
+});
+export type SpendSlice = z.infer<typeof spendSliceSchema>;
+const slices = z.array(spendSliceSchema).max(500).optional();
 
 export const STAGES = [
   "queued",
@@ -25,6 +46,9 @@ export const STAGES = [
 ] as const;
 export const stageSchema = z.enum(STAGES);
 export type Stage = z.infer<typeof stageSchema>;
+
+/** The stage spend slices bill a run's messages to before its first report. */
+export const START_STAGE = "start";
 
 /** What a factory thread passes to `report_stage`; the hook re-parses the same shape from tool_input. */
 export const stageReportShape = {
@@ -80,6 +104,7 @@ export const eventSchema = z.discriminatedUnion("kind", [
     subagentType: z.string(),
     description: z.string(),
     model: z.string().optional(),
+    effort: z.string().optional(),
     parentAgentId: z.string().optional(),
   }),
   z.object({
@@ -94,12 +119,14 @@ export const eventSchema = z.discriminatedUnion("kind", [
     agentId: z.string().min(1),
     status: z.enum(["completed", "failed"]),
     usage: usageSchema,
+    slices,
     model: z.string().optional(),
   }),
   z.object({
     ...base,
     kind: z.literal("turn_stop"),
     usage: usageSchema,
+    slices,
     lastMessage: z.string().max(500).optional(),
   }),
   z.object({
@@ -118,9 +145,18 @@ export const eventSchema = z.discriminatedUnion("kind", [
     // A mid-turn snapshot of the main session's usage, so spend is known before the turn ends.
     kind: z.literal("usage"),
     usage: usageSchema,
+    slices,
     /** Subagents of the session with their usage so far, so running ones count before SubagentStop. */
     agents: z
-      .array(z.object({ agentId: z.string().min(1), toolUseId: z.string().optional(), usage: usageSchema }))
+      .array(
+        z.object({
+          agentId: z.string().min(1),
+          toolUseId: z.string().optional(),
+          effort: z.string().optional(),
+          usage: usageSchema,
+          slices,
+        }),
+      )
       .optional(),
   }),
   z.object({

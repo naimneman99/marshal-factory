@@ -4,13 +4,13 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { stageReportSchema, type FactoryEvent, type Usage } from "../lib/events";
+import { stageReportSchema, type FactoryEvent } from "../lib/events";
 import { parseBranch, REPORT_STAGE_TOOL } from "../lib/factory";
 import { localHost } from "../lib/host";
 import { readIngestTarget, reportEvents } from "../lib/outbox";
 import { screenshotEvents, unreadable } from "../lib/screenshot-files";
 import { rememberSessionBranch, sessionBranch } from "../lib/session-branch";
-import { mainTranscript, readTranscript, subagentTranscripts, sumUsage } from "../lib/transcript";
+import { mainTranscript, readTranscript, readUsage, subagentTranscripts } from "../lib/transcript";
 
 const run = promisify(execFile);
 
@@ -55,10 +55,6 @@ async function readSettled(path: string | undefined) {
     await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
   }
   return text;
-}
-
-async function sumTranscriptUsage(path: string | undefined, settle = true): Promise<Usage> {
-  return sumUsage(settle ? await readSettled(path) : readTranscript(path));
 }
 
 async function sh(command: string, args: string[]) {
@@ -140,10 +136,10 @@ async function usageSnapshot(
   mkdirSync(USAGE_DIR, { recursive: true });
   writeFileSync(stamp, "");
   const main = mainTranscript(input.transcript_path, base.sessionId);
-  const usage = await sumTranscriptUsage(main, false);
+  const { usage, slices, timeline } = readUsage(readTranscript(main));
   if (usage.model === "unknown") return undefined;
-  const agents = main ? await subagentTranscripts(main, base.sessionId, localHost) : [];
-  return { ...base, kind: "usage", usage, agents };
+  const agents = main ? await subagentTranscripts(main, base.sessionId, localHost, timeline) : [];
+  return { ...base, kind: "usage", usage, slices, agents };
 }
 
 const SOURCES = new Set(["startup", "resume", "compact"]);
@@ -181,6 +177,7 @@ async function toEvent(
         subagentType: str(tool.subagent_type) ?? "general-purpose",
         description: str(tool.description) ?? "",
         model: str(tool.model),
+        effort: str(tool.effort),
         parentAgentId: str(input.agent_id),
       };
     }
@@ -205,23 +202,29 @@ async function toEvent(
     case "SubagentStop": {
       const agentId = str(input.agent_id);
       if (!agentId) return undefined;
-      const usage = await sumTranscriptUsage(input.agent_transcript_path);
+      // The lead's stage moves bill each of the subagent's messages to the stage it was sent in.
+      const { timeline } = readUsage(readTranscript(mainTranscript(str(input.transcript_path), base.sessionId)));
+      const { usage, slices } = readUsage(await readSettled(input.agent_transcript_path), timeline);
       return {
         ...base,
         kind: "agent_stop",
         agentId,
         status: "completed",
         usage,
+        slices,
         model: usage.model === "unknown" ? undefined : usage.model,
       };
     }
-    case "Stop":
+    case "Stop": {
+      const { usage, slices } = readUsage(await readSettled(input.transcript_path));
       return {
         ...base,
         kind: "turn_stop",
-        usage: await sumTranscriptUsage(input.transcript_path),
+        usage,
+        slices,
         lastMessage: str(input.last_assistant_message)?.slice(0, LAST_MESSAGE_MAX),
       };
+    }
     case "SessionEnd":
       return { ...base, kind: "session_end", reason: str(input.reason) };
     default:
