@@ -190,6 +190,13 @@ try {
     "the launch runs t3 thread start on the job's host, with the message on stdin and the harness as flags",
   );
   calls.length = 0;
+  await startThread(fake, "/sandbox/repo", "factory/FAC-1", "FAC-1 Title", "Work FAC-1", { provider: "claudeAgent", model: "claude-sonnet-5-5", effort: "high" });
+  assert.deepEqual(
+    calls.map((c) => c.args),
+    [["thread", "start", "/sandbox/repo", "-", "--worktree", "origin/main", "--branch", "factory/FAC-1", "--title", "FAC-1 Title", "--provider", "claudeAgent", "--model", "claude-sonnet-5-5", "--option", "effort=high", "--json"]],
+    "an effort goes to t3 as a model option",
+  );
+  calls.length = 0;
   assert.equal(await realThreads.state("mcp:fake", fake), "stopped", "an idle thread whose worktree the host has is stopped");
   assert.deepEqual(calls, [{ command: "/sandbox/t3", args: ["thread", "show", "mcp:fake", "--json"], options: { timeoutMs: 20_000 } }]);
   shown = { ...shown, activeRunId: "run-1" };

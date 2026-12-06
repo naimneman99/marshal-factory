@@ -102,6 +102,20 @@ assert.deepEqual(
   { kind: "launch", execution: "local", harness: { provider: "claudeAgent", model: "claude-sonnet-5-5" }, ticket: { provider: "claudeAgent", notes: [] } },
   "the Settings harness keeps the Settings model",
 );
+// The Settings effort, like its model, applies only to the Settings harness.
+const highSettings = { ...settings, harness: { ...settings.harness, effort: "high" as const } };
+const plannedHarness = (labels: ReturnType<typeof L>[], s: Parameters<typeof planLaunch>[1] = highSettings) => {
+  const planned = planLaunch(asked(labels), s, harnesses, can);
+  return planned.kind === "launch" ? planned.harness : planned;
+};
+assert.deepEqual(plannedHarness([L("factory")]), { provider: "claudeAgent", model: "claude-sonnet-5-5", effort: "high" }, "the Settings harness keeps the Settings effort");
+assert.deepEqual(plannedHarness([L("Claude Code", "Harness")]), { provider: "claudeAgent", model: "claude-sonnet-5-5", effort: "high" }, "and so does a Harness label naming it");
+assert.deepEqual(plannedHarness([L("Codex", "Harness")]), { provider: "codex", model: "gpt-6-astra" }, "a Harness label switching harness drops it");
+assert.deepEqual(
+  plannedHarness([], { harness: { provider: "codex", model: "gpt-6-astra", effort: "high", from: "repo" }, execution: "local" }),
+  { provider: "codex", model: "gpt-6-astra" },
+  "a driver that takes no effort never gets one",
+);
 assert.deepEqual(
   plan([L("Codex Lab", "Harness")]),
   {
