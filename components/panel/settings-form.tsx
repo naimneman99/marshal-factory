@@ -12,7 +12,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/c
 import { Spinner } from "@/components/ui/spinner";
 import type { MachineRow, SettingsRow } from "@/db/schema";
 import { DEFAULT_EXECUTION, EXECUTIONS, type Execution } from "@/lib/execution";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER, harnessLabel, trackingOf, type Harness, type Tracking } from "@/lib/harness";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER, EFFORT_LABELS, EFFORTS, harnessLabel, supportsEffort, trackingOf, type Effort, type Harness, type Tracking } from "@/lib/harness";
 import { componentName, IMAGE_COMPONENTS, rebuildText, reportedDrift, reportedHarnesses, reportedPush, reportedSandbox, sandboxLogin, type SandboxReadiness } from "@/lib/machine";
 import type { NotificationsView } from "@/lib/notifications";
 import { NotificationsCard } from "./notifications-card";
@@ -53,6 +53,9 @@ function UntrackedWarning({ name, tracking }: { name: string; tracking: Exclude<
 }
 
 const EXECUTION_LABELS: Record<Execution, string> = { local: "This Mac", modal: "Cloud" };
+
+const T3_DEFAULT = "t3-default";
+const EFFORT_ITEMS = [{ value: T3_DEFAULT, label: "T3 default" }, ...EFFORTS.map((e) => ({ value: e, label: EFFORT_LABELS[e] }))];
 
 type Check = { tone: "ok" | "warn" | "missing"; label: ReactNode; howTo?: ReactNode };
 
@@ -213,11 +216,18 @@ function Current({ saved, harnesses }: { saved: SettingsRow | null; harnesses: r
     <div className="flex flex-col gap-1 text-sm">
       <div>
         New threads start on <span className="font-medium">{current.harness}</span> with{" "}
-        <span className="font-medium">{current.model}</span>, on{" "}
-        <span className="font-medium">{EXECUTION_LABELS[saved?.execution ?? DEFAULT_EXECUTION]}</span>
+        <span className="font-medium">{current.model}</span>
+        {saved?.effort && (
+          <>
+            {" "}
+            at <span className="font-medium">{EFFORT_LABELS[saved.effort].toLowerCase()}</span> effort
+          </>
+        )}
+        , on <span className="font-medium">{EXECUTION_LABELS[saved?.execution ?? DEFAULT_EXECUTION]}</span>
         <span className="font-mono text-xs text-muted-foreground">
           {" "}
-          ({provider} · {model})
+          ({provider} · {model}
+          {saved?.effort && ` · ${saved.effort}`})
         </span>
       </div>
       <div className="text-muted-foreground">
@@ -247,6 +257,7 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
 
   const [provider, setProvider] = useState(saved?.provider ?? DEFAULT_PROVIDER);
   const [model, setModel] = useState(saved?.model ?? DEFAULT_MODEL);
+  const [effort, setEffort] = useState<Effort | null>(saved?.effort ?? null);
   const [execution, setExecution] = useState<Execution>(saved?.execution ?? DEFAULT_EXECUTION);
   const [failure, setFailure] = useState<string | null>(null);
   const [savedNow, setSavedNow] = useState(false);
@@ -254,7 +265,8 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
 
   const harness = harnesses.find((h) => h.id === provider);
   const modelKnown = harness?.models.some((m) => m.slug === model) ?? false;
-  const unchanged = saved !== null && saved.provider === provider && saved.model === model && saved.execution === execution;
+  const takesEffort = harness ? supportsEffort(harness.driver) : false;
+  const unchanged = saved !== null && saved.provider === provider && saved.model === model && saved.effort === effort && saved.execution === execution;
   const chosen = describe(harnesses, provider, model);
 
   const pickHarness = (id: string | null) => {
@@ -262,13 +274,14 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
     const next = harnesses.find((h) => h.id === id);
     setProvider(id);
     if (!next?.models.some((m) => m.slug === model)) setModel(next?.models[0]?.slug ?? "");
+    if (!next || !supportsEffort(next.driver)) setEffort(null);
     setSavedNow(false);
   };
 
   const submit = () => {
     setFailure(null);
     startTransition(async () => {
-      const outcome = await saveSettings({ provider, model, execution });
+      const outcome = await saveSettings({ provider, model, effort, execution });
       if (!outcome.ok) {
         setFailure(outcome.message);
         return;
@@ -353,6 +366,33 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
                             ))}
                           </SelectPopup>
                         </Select>
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="settings-effort">Effort</FieldLabel>
+                        <Select
+                          items={EFFORT_ITEMS}
+                          value={effort ?? T3_DEFAULT}
+                          onValueChange={(value) => {
+                            if (value === null) return;
+                            setEffort(value === T3_DEFAULT ? null : (value as Effort));
+                            setSavedNow(false);
+                          }}
+                          disabled={!takesEffort}
+                        >
+                          <SelectTrigger id="settings-effort" className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectPopup>
+                            {EFFORT_ITEMS.map((item) => (
+                              <SelectItem key={item.value} value={item.value}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectPopup>
+                        </Select>
+                        <FieldDescription>
+                          {takesEffort || !harness ? "How hard the model reasons before it acts. T3 default leaves it to the model." : `${chosen.harness} takes no reasoning effort.`}
+                        </FieldDescription>
                       </Field>
                     </div>
                     {harness && chosen.tracking !== "full" && <UntrackedWarning name={chosen.harness} tracking={chosen.tracking} />}

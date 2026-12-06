@@ -282,7 +282,7 @@ export function RunDetail({
         <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground [&>*+*]:before:me-2 [&>*+*]:before:text-faint [&>*+*]:before:content-['·']">
           {run.model && (
             <span className="flex items-center">
-              <ModelChip model={run.model} />
+              <ModelChip model={run.model} effort={job?.effort} />
             </span>
           )}
           {run.repo && <span className="min-w-0 truncate">{run.repo}</span>}
