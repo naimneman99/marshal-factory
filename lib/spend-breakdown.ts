@@ -79,8 +79,6 @@ export function groupSpend(items: readonly PricedSlice[], key: (item: PricedSlic
 }
 
 const byTotal = (a: SpendGroup, b: SpendGroup) => b.spend.total - a.spend.total;
-/** The lead's group first, then the costliest. */
-const leadFirst = (a: SpendGroup, b: SpendGroup) => Number(b.key === LEAD) - Number(a.key === LEAD) || byTotal(a, b);
 
 export type WhoRow = { key: string; who: string; agentId: string; model: string; effort: string; spend: Spend };
 export type StageRow = { stage: string; lead: Spend; subagents: Spend; total: Spend };
@@ -103,7 +101,7 @@ export function spendBreakdown(slices: readonly SliceInput[], agents: readonly A
     .sort((a, b) => Number(b.items[0]!.agentId === "") - Number(a.items[0]!.agentId === "") || byTotal(a, b))
     .map(({ key, items: [first], spend }) => ({ key, who: first!.who, agentId: first!.agentId, model: first!.model, effort: first!.effort, spend }));
   const roles: FactoryRoleRow[] = groupSpend(priced, (s) => s.factoryRole)
-    .sort(leadFirst)
+    .sort((a, b) => Number(b.key === LEAD) - Number(a.key === LEAD) || byTotal(a, b))
     .map(({ items: [first], spend }) => ({ role: first!.factoryRole, spend }));
   const stages: StageRow[] = groupSpend(priced, (s) => s.stage)
     .sort((a, b) => stageRank(a.key) - stageRank(b.key))
