@@ -27,11 +27,30 @@ export function ensureStableRoot(checkout: string, home = homedir()): "created" 
     throw new Error(`${link} exists and is not a link; move it away so it can point at ${target}`);
   }
   if (stat && readlinkSync(link) === target) return "unchanged";
+  swapLink(link, target);
+  return stat ? "relinked" : "created";
+}
+
+/** A new link renamed over the old one swaps it in one step, so a hook firing meanwhile still finds its target. */
+function swapLink(link: string, target: string) {
   mkdirSync(dirname(link), { recursive: true });
-  // A new link renamed over the old one swaps it in one step, so a hook firing meanwhile still finds a root.
   const temp = `${link}.${process.pid}`;
   rmSync(temp, { force: true });
   symlinkSync(target, temp);
   renameSync(temp, link);
+}
+
+/**
+ * Links a skill the factory ships (skills/<name>) into the user's Claude Code skills, through the
+ * stable root so it follows the checkout. A link elsewhere is repointed; anything there that is not
+ * a link is the user's own skill and is kept.
+ */
+export function linkSkill(name: string, home = homedir()): "created" | "relinked" | "unchanged" | "kept" {
+  const link = join(home, ".claude/skills", name);
+  const target = join(stableRoot(home), "skills", name);
+  const stat = lstatSync(link, { throwIfNoEntry: false });
+  if (stat && !stat.isSymbolicLink()) return "kept";
+  if (stat && readlinkSync(link) === target) return "unchanged";
+  swapLink(link, target);
   return stat ? "relinked" : "created";
 }
