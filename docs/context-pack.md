@@ -18,7 +18,7 @@ and a trailing colon is ignored. Text above the first heading is kept as the iss
 | Invariants | no | The repo's rules this change must keep, quoted from where they live (`AGENTS.md`, `CLAUDE.md`, a doc comment), with the path. |
 | Pitfalls | no | What looks right and is wrong here: the caller that also needs the change, the test that passes for the wrong reason. |
 | Verify | yes | The exact commands to run, as they would be typed, with what passing looks like. |
-| Stages | no | For a change that spans layers, the order to build it in, each stage ending in a check. |
+| Stages | no | For a change that spans layers, the order to build it in, each stage ending in a check. The run builds each stage in a fresh implementer, so size each to finish well under 70 turns. |
 | Evidence | no | What the pull request should show: screenshots, a log excerpt, a before and after. |
 
 A section with an empty body counts as missing. A heading inside a fenced code block is not a

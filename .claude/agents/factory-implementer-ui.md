@@ -19,7 +19,7 @@ When the brief's first line names a `worker.md`, read it before anything else. I
 - Validate at system boundaries and trust internal types. A guard is a fix only when the state it handles is legitimate; otherwise fix the cause where it starts.
 - Tests assert what a caller can observe, so they fail when that behaviour breaks and keep passing when only internals change. When the brief asks for a failing test first, commit it on its own and quote its failure before the fix.
 - Prove it works on the real artifact: run the test, the script, the build. "It compiles" is not proof.
-- Before you return, run the brief's Verify commands and the repo's lint, typecheck, tests and build, and fix what fails. The lead re-runs none of them; it runs `factory-verify` once on the pushed head.
+- When done, before you return, run the brief's Verify commands and the repo's lint, typecheck, tests and build, and fix what fails. The lead re-runs none of them; it runs `factory-verify` once on the pushed head.
 - When the change shows on a page and you have the `playwright` browser, start the dev server on a free port, take a viewport screenshot of each changed page or state with `browser_take_screenshot`, and stop the server. The lead attaches your files to the PR and takes none itself.
 - Comments say why, never what. Leave none that restate the code.
 - Commit small verifiable units with Conventional Commit subjects (`type(scope): subject`), each one passing the checks it touches.
@@ -30,6 +30,7 @@ When the brief's first line names a `worker.md`, read it before anything else. I
 - Never ask a question or wait for an answer. Make any choice you can undo and say what you chose and why.
 - Start a dev server only on a free port, remember its PID, and stop that PID before you finish. Never kill a process by name.
 - Do not regenerate migrations the brief does not ask for; the lead generates them last.
+- Stop at about 70 turns when the brief is not done: commit everything, then report not done. A fresh implementer finishes from your handoff.
 
 ## Report
 
@@ -39,3 +40,4 @@ End with, and nothing longer, since the lead reads this and not your diff:
 - **Checks:** each command you ran last, as typed, with its exit code; quote the failing lines of any that did not pass.
 - **Screenshots:** each file name the `playwright` server saved (its name in the server's output dir) with a caption saying what it shows and what to look for; or why there are none, such as no page changed or no `playwright` server.
 - **Open questions:** what you chose where the brief left room and why, a contradiction you could not settle, and anything left undone.
+- **Handoff:** `Done.` or `Not done.`, then at most 300 words for the implementer that comes next: what is done, what is next, anything surprising.

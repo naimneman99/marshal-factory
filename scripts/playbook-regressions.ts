@@ -94,6 +94,29 @@ assert.ok(!playbook.includes("Run the repo's lint, typecheck, tests and build lo
 assert.ok(playbook.includes("you do not retake them") && playbook.includes("the `file` the implementer returned"), "screenshots come from the implementer");
 assert.ok(playbook.includes("goes to a fresh implementer as a fix round"), "a failure is fixed by a fresh implementer, not the lead");
 
+// Long work splits into fresh implementers that start from a short handoff, never a transcript.
+assert.ok(playbook.includes("Make one fresh Agent call per stage of the pack's `<stages>`"), "one fresh implementer per stage");
+assert.ok(playbook.includes("reaches about 70 turns before its brief is done") && playbook.includes("stops at a clean commit"), "an implementer stops near 70 turns");
+assert.ok(playbook.includes("After three not-done handoffs in a row, or one with no new commits, report `failed`"), "not-done handoffs cannot loop forever");
+assert.ok(playbook.includes("spawn a fresh implementer with the pack and the handoff for the rest"), "the rest goes to a fresh implementer");
+assert.ok(playbook.includes("`git diff --stat $(git merge-base origin/main HEAD)`") && playbook.includes("`git log --oneline origin/main..HEAD`"), "the handoff carries the diff stat and the commit list");
+assert.ok(playbook.includes("handoff notes of at most 300 words"), "the handoff notes are capped at 300 words");
+assert.ok(playbook.includes("Never its transcript or its full report"), "the handoff never carries the earlier session");
+assert.ok(readFileSync(join(root, "docs/context-pack.md"), "utf8").includes("size each to finish well under 70 turns"), "the pack sizes each stage for one fresh implementer");
+for (const file of ["agents/factory-implementer.md", ".claude/agents/factory-implementer.md", ".claude/agents/factory-implementer-ui.md"]) {
+  const implementer = readFileSync(join(root, file), "utf8");
+  for (const [field, why] of [
+    ["**Commits:**", "its commits"],
+    ["with its exit code", "each check's exit code"],
+    ["**Screenshots:**", "its screenshot files"],
+    ["**Open questions:**", "its open questions"],
+    ["**Handoff:** `Done.` or `Not done.`, then at most 300 words", "its handoff notes"],
+  ] as const) {
+    assert.ok(implementer.includes(field), `${file} reports ${why}, which the lead consumes`);
+  }
+  assert.ok(implementer.includes("Stop at about 70 turns when the brief is not done"), `${file} stops near 70 turns`);
+}
+
 // The merge gate: a reviewer that sees the diff, Acceptance, Invariants and factory-verify's result, two rounds at most.
 const gate = playbook.match(/^- \*\*Gate the PR on a reviewer\.\*\*.*$/m)?.[0] ?? "";
 assert.ok(gate.includes("After `factory-verify` passes") && gate.includes("before you open the PR or report `pr`"), "the review gate sits between verifying and pr");
@@ -105,15 +128,10 @@ assert.ok(gate.includes("`git diff <reviewed head>..HEAD`"), "the second review 
 assert.ok(gate.includes("At most two rounds") && gate.includes("make the recommendation `handover`"), "two rounds at most, then handover");
 assert.ok(playbook.includes('**Before** "Run **Opening a PR**." run the review gate'), "the bundled playbooks run the gate before opening the PR");
 assert.ok(playbook.includes("Pass `review`: the reviewer's last verdict quoted verbatim"), "the merge assessment quotes the reviewer's verdict");
-const implementer = readFileSync(join(root, "agents/factory-implementer.md"), "utf8");
-for (const [field, why] of [
-  ["**Commits:**", "its commits"],
-  ["with its exit code", "each check's exit code"],
-  ["**Screenshots:**", "its screenshot files"],
-  ["**Open questions:**", "its open questions"],
-] as const) {
-  assert.ok(implementer.includes(field), `the implementer reports ${why}, which the lead consumes`);
-}
+
+const issueSkill = readFileSync(join(root, "skills/factory-issue/SKILL.md"), "utf8");
+assert.ok(issueSkill.includes("schema, service, handler and view") && issueSkill.includes("propose Stages"), "the issue skill proposes Stages for a ticket that spans layers");
+assert.ok(issueSkill.includes("sized to finish well under 70 implementer turns"), "each proposed stage fits one fresh implementer");
 
 console.log("playbook regressions passed");
 process.exit(0);

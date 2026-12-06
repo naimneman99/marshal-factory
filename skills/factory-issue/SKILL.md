@@ -34,9 +34,13 @@ changes`. Verify is commands as typed. Leave out an optional section rather than
 
 ## 4. Size it
 
-When Files spans more than two layers (say schema, runner and panel) or about six files, either add
-Stages (each stage a build order step ending in a check) or split it into issues that each ship on
-their own. Prefer splitting when a stage would be worth merging alone.
+When Files spans more than two layers (say schema, service, handler and view) or about six files,
+propose Stages or split it into issues that each ship on their own.
+Prefer splitting when a stage would be worth merging alone.
+
+The factory builds each stage in a fresh implementer that starts from the pack and a short handoff,
+so a stage is a build order step ending in a check, sized to finish well under 70 implementer turns:
+one layer, or a few files that only make sense together. A stage that would not is two stages.
 
 ## 5. File it
 
