@@ -96,10 +96,13 @@ export function readT3Runtime(userdataDir = t3UserdataDir()) {
 }
 
 const settingsFile = z.looseObject({
-  providerInstances: z.record(
-    z.string(),
-    z.looseObject({ driver: z.string(), enabled: z.boolean().default(true), displayName: z.string().nullish() }),
-  ),
+  /** T3 writes this only once someone customises providers; without it every driver runs as its default instance. */
+  providerInstances: z
+    .record(
+      z.string(),
+      z.looseObject({ driver: z.string(), enabled: z.boolean().default(true), displayName: z.string().nullish() }),
+    )
+    .optional(),
 });
 
 const manifestModel = z.looseObject({ slug: z.string(), name: z.string().optional() });
@@ -117,16 +120,20 @@ const readJson = (path: string) => JSON.parse(readFileSync(path, "utf8")) as unk
 /**
  * T3's provider instances with the models its manifest lists as current for each driver. A driver
  * the manifest does not cover, or a missing manifest, gives no models; a missing or unreadable
- * settings file throws.
+ * settings file throws. A settings file with no providerInstances means T3's defaults: one instance per
+ * driver the manifest lists.
  */
 export function readHarnesses(userdataDir = t3UserdataDir()): Harness[] {
-  const { providerInstances } = settingsFile.parse(readJson(join(userdataDir, "settings.json")));
+  const parsed = settingsFile.parse(readJson(join(userdataDir, "settings.json")));
   let manifest: z.infer<typeof manifestFile>["manifest"] = { currentModels: {}, providers: {} };
   try {
     manifest = manifestFile.parse(readJson(join(userdataDir, "model-manifest.json"))).manifest;
   } catch {
     // Harnesses without models still show which providers exist.
   }
+  // T3's default instances are named for their driver, and the manifest lists the drivers it knows.
+  const providerInstances =
+    parsed.providerInstances ?? Object.fromEntries(Object.keys(manifest.currentModels).map((driver) => [driver, { driver, enabled: true, displayName: null }]));
   return Object.entries(providerInstances).map(([id, instance]) => {
     const known = Object.values(manifest.providers[instance.driver]?.models ?? []);
     const nameOf = new Map(known.map((m) => [m.slug, m.name]));

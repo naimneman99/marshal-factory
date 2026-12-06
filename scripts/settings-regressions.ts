@@ -55,6 +55,11 @@ assert.deepEqual(
   [{ id: "codex", driver: "codex", name: "Codex", enabled: true, models: [] }],
   "without a manifest the harnesses still show, with no models",
 );
+assert.deepEqual(
+  readHarnesses(join(fixtures, "defaults")).map((h) => [h.id, h.driver, h.enabled, h.models.length]),
+  [["claudeAgent", "claudeAgent", true, 2], ["codex", "codex", true, 2], ["antigravity", "antigravity", true, 1]],
+  "settings with no providerInstances mean T3's defaults: one instance per driver the manifest lists",
+);
 assert.throws(() => readHarnesses(join(fixtures, "broken")), "a settings file of the wrong shape throws, so the inventory says unknown");
 assert.throws(() => readHarnesses(join(fixtures, "missing")), "a missing settings file throws");
 
