@@ -35,7 +35,7 @@ import { readHarnesses } from "../lib/t3-state";
 import { PAIRING_TTL_MINUTES, pairingSchema, type T3Pairing } from "../lib/t3-pairing";
 import { codexReportEnv } from "../lib/report-identity";
 import { inTestMode } from "../lib/test-mode";
-import { json, reportServer, wiredRoots, withHooks, withServer, type Json } from "../lib/target-wiring";
+import { implementerAgents, implementerSource, json, reportServer, wiredRoots, withHooks, withServer, type Json } from "../lib/target-wiring";
 import { stableRoot } from "../lib/factory-root";
 
 // A job's Modal sandbox: what it is created with and how it is set up before its thread starts.
@@ -286,6 +286,8 @@ async function wire(host: JobHost) {
   const config = withServer(parse(await host.readFile(userConfig)), FACTORY_ROOT);
   const mcpServers = { ...(config.mcpServers as Json), [BROWSER_SERVER]: browserServer };
   await host.writeFile(userConfig, json({ ...config, mcpServers, hasCompletedOnboarding: true }));
+  const agents = implementerAgents(readFileSync(implementerSource(resolve(import.meta.dirname, "..")), "utf8"));
+  for (const [path, text] of Object.entries(agents)) await host.writeFile(`${SANDBOX_HOME}/.claude/${path}`, text);
 }
 
 const T3_RUNTIME = `${T3_USERDATA}/server-runtime.json`;

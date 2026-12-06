@@ -234,6 +234,8 @@ try {
   assert.deepEqual(JSON.parse(sbA.files.get("/root/.config/marshal-factory/config.json")!), { ingestUrl: config.ingestUrl, secret: config.secret });
   assert.match(sbA.files.get("/root/.claude/settings.json")!, /bun \\"\/opt\/marshal-factory\/hooks\/report\.ts\\"/, "user-level hooks point at the sandbox's factory");
   assert.doesNotMatch(sbA.files.get("/root/.claude/settings.json")!, /hooks\/budget\.ts/, "and wire no budget hook");
+  assert.match(sbA.files.get("/root/.claude/agents/factory-implementer.md") ?? "", /^name: factory-implementer$/m, "the implementer agents are installed at user level");
+  assert.match(sbA.files.get("/root/.claude/agents/factory-implementer-ui.md") ?? "", /^name: factory-implementer-ui$/m);
   assert.equal(JSON.parse(sbA.files.get("/root/.claude.json")!).mcpServers["factory-report"].args[0], "/opt/marshal-factory/mcp/factory-report.ts");
   assert.deepEqual(JSON.parse(sbA.files.get("/root/.claude.json")!).mcpServers["factory-report"].env, { FACTORY_REPORTER: "hook" }, "Claude Code's hooks report its stages, so its server only validates");
   assert.deepEqual(JSON.parse(sbA.files.get("/root/.claude.json")!).mcpServers.playwright, browserServer, "Claude Code gets the headless browser server");
