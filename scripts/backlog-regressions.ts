@@ -273,6 +273,7 @@ const repo = (name: string, over: Partial<RepoSettingsRow> = {}): RepoSettingsRo
   require_bugbot: true,
   key_prefix: null,
   queue_when_unblocked: false,
+  require_brief: false,
   onboarding_state: null,
   onboarding_detail: null,
   onboarding_started_at: null,

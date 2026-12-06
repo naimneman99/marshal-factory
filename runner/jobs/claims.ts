@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import { jobs, people } from "../../db/schema";
+import { briefMissing } from "../../lib/context-pack";
 import { isJobKey } from "../../lib/factory";
 import { matchPerson, mayLaunch, mayLaunchSql } from "../../lib/people";
 import { readRegistry, registerRepos, routeRepo, type Registry } from "../../lib/repositories";
@@ -36,7 +37,9 @@ export async function registerCheckouts() {
  * advisory lock serializes claimers. Each job goes to the repo its Repository label names, else to
  * the default repo (see lib/repositories.ts); with an empty registry, to this machine's first checkout.
  * A retry routes again from the labels the issue has now. A ticket assigned to another person is
- * left for their runner to claim under its own capacity (lib/people.ts).
+ * left for their runner to claim under its own capacity (lib/people.ts). A job whose repo requires a
+ * brief and whose issue lacks part of it is held (lib/context-pack.ts): claimed whatever the room,
+ * so Needs you shows it, but it holds no slot and launches once the issue is complete.
  */
 export async function claim({
   sources = allSources(),
@@ -87,6 +90,26 @@ async function reassignQueued(tx: Tx, responsible: ReadonlyMap<JobId, string | n
   return moved.rows.map((row) => row.key);
 }
 
+type Refresh = { id: JobId; title: string; description: string | null; missing: string[] | null };
+
+/**
+ * A queued job no machine has launched follows its issue's text, as its source offers it on every
+ * pass: an edit to the issue, or its repo no longer requiring a brief, is how a held job is released
+ * and how one becomes held. `missing` is what the issue lacks were a brief required; the job's own
+ * repo decides whether it is. Returns the keys it changed.
+ */
+async function refreshQueued(tx: Tx, drafts: readonly Refresh[], requiring: readonly string[], now: Date) {
+  if (drafts.length === 0) return [];
+  const brief = sql`case when ${jobs.repo} in (select jsonb_array_elements_text(${JSON.stringify(requiring)}::jsonb)) then v.missing end`;
+  const refreshed = await tx.execute<{ key: string }>(sql`
+    update ${jobs} set title = v.title, description = v.description, brief_missing = ${brief}, updated_at = ${now}
+    from jsonb_to_recordset(${JSON.stringify(drafts)}::jsonb) as v(id text, title text, description text, missing jsonb)
+    where ${jobs.id} = v.id and ${jobs.stage} = 'queued' and ${jobs.machine_id} is null and ${jobs.t3_thread_id} is null
+      and (${jobs.title} is distinct from v.title or ${jobs.description} is distinct from v.description or ${jobs.brief_missing} is distinct from ${brief})
+    returning ${jobs.key}`);
+  return refreshed.rows.map((row) => row.key);
+}
+
 async function claimDrafts(
   ready: readonly { source: SourceAdapter<JobSource>; draft: JobDraft }[],
   repos: () => Promise<string[]>,
@@ -97,6 +120,7 @@ async function claimDrafts(
   const targets = [...new Set([...checkouts, ...known.filter((r) => r.enabled).map((r) => r.repo)])];
   if (targets.length === 0) throw new Error("no repository is registered and factory.repos is empty, so there is no repository to claim work for");
   const targetOf = (source: SourceAdapter<JobSource>, draft: JobDraft) => routeRepo(source.overrides(draft.sourceState), known).repo ?? checkouts[0] ?? targets[0]!;
+  const requiring = known.filter((r) => r.require_brief).map((r) => r.repo);
   const me = await mine();
   return db.transaction(async (tx) => {
     // The lock's name predates other sources; runners on older code take the same one.
@@ -105,6 +129,13 @@ async function claimDrafts(
     const responsible = new Map(ready.map(({ source, draft }) => [jobId(source.source, draft.externalId), matchPerson(everyone, draft.assignee)] as const));
     // Before the count, so a job just assigned to another person no longer holds a slot here.
     const reassigned = await reassignQueued(tx, responsible);
+    // Before the count too, so a job an edit released holds its slot and one held since does not.
+    const refreshed = await refreshQueued(
+      tx,
+      ready.map(({ source, draft }) => ({ id: jobId(source.source, draft.externalId), title: draft.title, description: draft.description, missing: briefMissing(draft.description, true) })),
+      requiring,
+      new Date(),
+    );
     // Only the queued jobs this machine could launch count: another person's backlog must not keep it from its own tickets.
     const [{ count }] = await tx
       .select({ count: sql<number>`count(*)::int` })
@@ -112,12 +143,13 @@ async function claimDrafts(
       .where(
         or(
           and(me, or(inArray(jobs.stage, IN_FLIGHT), stoppingSql)),
-          and(isNull(jobs.machine_id), eq(jobs.stage, "queued"), inArray(jobs.repo, targets), mayLaunchSql(myPerson)),
+          and(isNull(jobs.machine_id), eq(jobs.stage, "queued"), isNull(jobs.brief_missing), inArray(jobs.repo, targets), mayLaunchSql(myPerson)),
         ),
       );
     let inFlight = count;
     const claimed: string[] = [];
     const elsewhere: string[] = [];
+    const held: string[] = [];
     for (const { source, draft } of ready) {
       const id = jobId(source.source, draft.externalId);
       const owner = responsible.get(id) ?? null;
@@ -125,9 +157,10 @@ async function claimDrafts(
         elsewhere.push(draft.key);
         continue;
       }
-      if (inFlight >= config.factory.maxInFlight) break;
-      const now = new Date();
       const target = targetOf(source, draft);
+      const brief_missing = briefMissing(draft.description, requiring.includes(target));
+      if (!brief_missing && inFlight >= config.factory.maxInFlight) continue;
+      const now = new Date();
       const inserted = await tx
         .insert(jobs)
         .values({
@@ -142,6 +175,7 @@ async function claimDrafts(
           writeback: draft.writeback,
           source_state: draft.sourceState,
           responsible_id: owner,
+          brief_missing,
           // Unused, but NOT NULL without a default until migration 0034 has run.
           budget_usd: 5,
           claimed_at: now,
@@ -187,6 +221,7 @@ async function claimDrafts(
             writeback: draft.writeback,
             source_state: sql`${jobs.source_state} || excluded.source_state`,
             responsible_id: owner,
+            brief_missing,
             claimed_at: now,
             updated_at: now,
           },
@@ -195,19 +230,30 @@ async function claimDrafts(
         })
         .returning({ key: jobs.key });
       if (inserted.length === 0) continue;
+      if (brief_missing) {
+        held.push(draft.key);
+        continue;
+      }
       inFlight++;
       claimed.push(draft.key);
     }
-    return { claimed, inFlight, ...(reassigned.length > 0 && { reassigned }), ...(elsewhere.length > 0 && { elsewhere }) };
+    return {
+      claimed,
+      inFlight,
+      ...(held.length > 0 && { held }),
+      ...(refreshed.length > 0 && { refreshed }),
+      ...(reassigned.length > 0 && { reassigned }),
+      ...(elsewhere.length > 0 && { elsewhere }),
+    };
   });
 }
 
-/** Tells each queued job's source it was picked up; the adapter skips jobs it already announced. */
+/** Tells each queued job's source it was picked up; the adapter skips jobs it already announced. A held job is never announced. */
 export async function announceClaims() {
   const queued = await db
     .select()
     .from(jobs)
-    .where(and(await mine(), eq(jobs.stage, "queued")))
+    .where(and(await mine(), eq(jobs.stage, "queued"), isNull(jobs.brief_missing)))
     .orderBy(asc(jobs.claimed_at), asc(jobs.key));
   const failed = await eachJob(parseJobs(queued), (job) => sourceFor(job.source).announceClaim(job));
   // Thrown so the intent is retried and the timer reports it.

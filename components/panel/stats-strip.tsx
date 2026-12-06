@@ -18,6 +18,7 @@ const KIND_WORDS: Record<InboxKind, [string, string]> = {
   revert_failed: ["failed revert", "failed reverts"],
   stop_unconfirmed: ["unconfirmed stop", "unconfirmed stops"],
   handover: ["review", "reviews"],
+  brief: ["incomplete brief", "incomplete briefs"],
   failed: ["failure", "failures"],
   ready: ["issue ready to start", "issues ready to start"],
   needs_you: ["issue blocked on you", "issues blocked on you"],

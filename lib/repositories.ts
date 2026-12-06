@@ -188,6 +188,8 @@ export const repositoryInputSchema = z.object({
     .pipe(z.string().regex(KEY_PREFIX, "A key prefix is a letter and up to 9 more letters or digits, such as CMP.").nullable())
     .nullish(),
   queueWhenUnblocked: z.boolean({ error: "Say whether backlog issues queue themselves once unblocked." }),
+  /** Hold issues whose context pack lacks a required section (lib/context-pack.ts); absent leaves it as it is. */
+  requireBrief: z.boolean().optional(),
 });
 export type RepositoryInput = z.input<typeof repositoryInputSchema>;
 export type RepositoryChoice = z.output<typeof repositoryInputSchema>;
@@ -208,6 +210,7 @@ export async function writeRepository(database: Db, choice: RepositoryChoice, by
       require_bugbot: choice.requireBugbot,
       ...(choice.keyPrefix !== undefined && { key_prefix: choice.keyPrefix }),
       queue_when_unblocked: choice.queueWhenUnblocked,
+      ...(choice.requireBrief !== undefined && { require_brief: choice.requireBrief }),
       updated_at: at,
       updated_by: by,
     })

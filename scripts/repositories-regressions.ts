@@ -38,6 +38,7 @@ const row = (repo: string, over: Partial<RepoRow> = {}): RepoRow => ({
   require_bugbot: true,
   key_prefix: null,
   queue_when_unblocked: false,
+  require_brief: false,
   onboarding_state: null,
   onboarding_detail: null,
   onboarding_started_at: null,
@@ -286,6 +287,15 @@ try {
     [null, "modal", "trial", false, true],
     "a display name equal to the repo name stores as the default",
   );
+  const shopInput = { repo: B, displayName: "shop", enabled: true, provider: null, execution: "modal" as const, autonomy: "trial" as const, requireBugbot: false, queueWhenUnblocked: true };
+  const requireBriefOf = async () => (await db.select().from(repoSettings).where(eq(repoSettings.repo, B)))[0]!.require_brief;
+  assert.equal(shopRow!.require_brief, false, "a repo does not require a brief until told to");
+  await repos.writeRepository(db, { ...shopInput, requireBrief: true }, OWNER, new Date());
+  assert.equal(await requireBriefOf(), true);
+  await repos.writeRepository(db, shopInput, OWNER, new Date());
+  assert.equal(await requireBriefOf(), true, "a caller that sends no requireBrief leaves it as it is");
+  await repos.writeRepository(db, { ...shopInput, requireBrief: false }, OWNER, new Date());
+  assert.equal(await requireBriefOf(), false);
 
   // Claim: each job goes to its labeled repo, else the default; a retry routes again from the labels it has now.
   ops.config.factory.maxInFlight = 1000;

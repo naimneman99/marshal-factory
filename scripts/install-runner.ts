@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { ensureStableRoot, stableRoot } from "../lib/factory-root";
+import { ensureStableRoot, linkSkill, stableRoot } from "../lib/factory-root";
 import { LAUNCHD_LABEL, LAUNCHD_LOG, launchdPlist, lingerOn, servicePath, SYSTEMD_UNIT, systemdUnit, type ServiceSpec } from "../lib/runner-service";
 
 // Installs the runner as a service, started at login and restarted when it exits: a launchd
@@ -110,5 +110,9 @@ else {
   // Target repos' committed hooks reach the factory through the stable root, so it follows the checkout the runner runs from.
   const linked = ensureStableRoot(root);
   console.log(`${linked.padEnd(9)} ${stableRoot()} -> ${root}`);
+  // The issue-writing skill, for the interactive sessions that file the factory's issues.
+  const skill = linkSkill("factory-issue");
+  const skillPath = join(homedir(), ".claude/skills/factory-issue");
+  console.log(skill === "kept" ? `kept      ${skillPath}: not a link, so it is left alone; remove it to use the factory's skill` : `${skill.padEnd(9)} ${skillPath}`);
   console.log(service.install());
 }

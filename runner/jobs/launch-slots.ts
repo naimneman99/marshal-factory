@@ -41,7 +41,7 @@ export async function launchSettings() {
 /**
  * Marks a queued job as being launched by this machine, as one compare-and-set: false when another
  * launch or machine holds the job, the machine has no checkout of its repo, the job is another
- * person's (lib/people.ts), or the machine is full.
+ * person's (lib/people.ts), the job is held for its brief (lib/context-pack.ts), or the machine is full.
  * The capacity count is read in the same statement, which holds because one machine runs one
  * runner and its launches run one at a time. The harness, where it runs, the ticket's overrides and
  * the role routing are recorded with the marker, so a launch that launch recovery binds later still
@@ -70,6 +70,7 @@ export async function claimLaunch(
         isNull(jobs.t3_thread_id),
         isNull(jobs.session_id),
         isNull(jobs.machine_id),
+        isNull(jobs.brief_missing),
         inArray(jobs.repo, [...machine.repos]),
         mayLaunchSql(machine.person),
         sql`(select count(*) from jobs held where held.machine_id = ${machine.id} and (held.stage in (${working}) or ${heldStoppingSql})) < ${machine.maxInFlight}`,
@@ -142,6 +143,8 @@ export async function toLaunch(routing: Routing) {
         isNull(jobs.t3_thread_id),
         isNull(jobs.session_id),
         isNull(jobs.machine_id),
+        // Held until its issue has the context pack its repo requires.
+        isNull(jobs.brief_missing),
         // An earlier attempt's sandbox still holds its login until teardown hands it back.
         isNull(jobs.sandbox_id),
         isNull(jobs.sandbox_snapshot),

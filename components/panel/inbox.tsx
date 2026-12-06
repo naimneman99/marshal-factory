@@ -33,6 +33,7 @@ const KIND_DOT: Record<InboxKind, string> = {
   question: "bg-warning",
   revert_failed: "bg-destructive",
   handover: "bg-primary",
+  brief: "bg-warning",
   failed: "bg-destructive",
   stop_unconfirmed: "bg-warning",
   ready: "bg-success",
@@ -102,6 +103,8 @@ function Why({ item }: { item: JobEntry }) {
   switch (kind) {
     case "question":
       return <p className="whitespace-pre-wrap">{job.question ?? job.stage_summary}</p>;
+    case "brief":
+      return <p>{inboxReason(item)}</p>;
     case "failed": {
       const stop = stopView(job.stop, job.execution === "modal");
       return (

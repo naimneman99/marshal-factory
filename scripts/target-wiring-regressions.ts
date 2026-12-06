@@ -1,10 +1,10 @@
 import "./test-guard";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMMITTED_ROOT, ensureStableRoot, stableRoot } from "../lib/factory-root";
+import { COMMITTED_ROOT, ensureStableRoot, linkSkill, stableRoot } from "../lib/factory-root";
 import { implementerAgents, implementerSource, json, wiredRoots, withHooks, withServer, type Json } from "../lib/target-wiring";
 
 // Committed wiring names the stable root, so it works on every machine; re-running install-target
@@ -66,6 +66,22 @@ try {
   mkdirSync(stableRoot(blocked), { recursive: true });
   assert.throws(() => ensureStableRoot(checkout, blocked), /is not a link/);
   assert.equal(ensureStableRoot(stableRoot(blocked), blocked), "unchanged", "a checkout cloned at the stable root is fine");
+
+  // linkSkill links a shipped skill into Claude Code's skills through the stable root; a real directory is the user's.
+  const skill = join(home, ".claude/skills/factory-issue");
+  const skillTarget = join(stableRoot(home), "skills/factory-issue");
+  assert.equal(linkSkill("factory-issue", home), "created");
+  assert.equal(readlinkSync(skill), skillTarget);
+  assert.equal(linkSkill("factory-issue", home), "unchanged");
+  rmSync(skill);
+  symlinkSync(join(temp, "old-checkout/skills/factory-issue"), skill);
+  assert.equal(linkSkill("factory-issue", home), "relinked", "a stale link is replaced");
+  assert.equal(readlinkSync(skill), skillTarget);
+  rmSync(skill);
+  mkdirSync(skill);
+  assert.equal(linkSkill("factory-issue", home), "kept");
+  assert.ok(!lstatSync(skill).isSymbolicLink(), "and left alone");
+  rmSync(skill, { recursive: true });
 
   // A shell expands the committed hook command to the checkout the stable root names.
   ensureStableRoot(checkout, home);

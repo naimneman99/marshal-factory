@@ -243,9 +243,11 @@ function CloseButton({ job, kind, disabled, loading, onClose }: { job: JobRow; k
         <AlertDialogHeader>
           <AlertDialogTitle>Close {job.key}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {failing
-              ? "Closes the pull request without merging, stops the agent and marks the job failed. Adding the factory label again retries it as a new attempt."
-              : "Closes the pull request if it is still open and takes the job out of the inbox."}
+            {kind === "brief"
+              ? "Marks the job failed without launching it. Adding the factory label again retries it as a new attempt."
+              : failing
+                ? "Closes the pull request without merging, stops the agent and marks the job failed. Adding the factory label again retries it as a new attempt."
+                : "Closes the pull request if it is still open and takes the job out of the inbox."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="px-6 pb-6">

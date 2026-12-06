@@ -24,7 +24,7 @@ const { ingest } = await import("../lib/ingest");
 const { hosts, localHost } = await import("../lib/host");
 const { github, pullsClient } = await import("../lib/github/pulls");
 const { writeRepoAutonomy } = await import("../lib/settings");
-const { allows, approveDetailSchema, changesMessage, feedbackDetailSchema, followUpHint, followUpIssue, inboxItems, inboxKind, isDismissed } = await import("../lib/inbox");
+const { allows, approveDetailSchema, changesMessage, feedbackDetailSchema, followUpHint, followUpIssue, inboxItems, inboxKind, inboxReason, isDismissed } = await import("../lib/inbox");
 const { approvalBlockers, reviewSummary } = await import("../lib/merge-decision");
 const { githubIntent } = await import("../lib/webhooks");
 const inbox = await import("../lib/inbox-actions");
@@ -95,6 +95,22 @@ assert.ok(!allows("handover", "follow_up") && !allows("failed", "follow_up"));
 assert.ok(allows("failed", "dismiss") && allows("failed", "close") && !allows("failed", "request_changes"));
 assert.ok(allows("failed", "retry") && !allows("handover", "retry") && !allows("stop_unconfirmed", "retry") && !allows(null, "retry"), "only a failed job offers Retry");
 assert.ok(allows("question", "answer") && !allows("question", "approve") && !allows(null, "dismiss"));
+
+// A job held for its brief: queued with required context-pack sections missing (lib/context-pack.ts).
+const briefJob = fake("BRIEF", { stage: "queued", stage_at: null, updated_at: T(5), brief_missing: ["Verify"] });
+assert.equal(inboxKind(briefJob), "brief");
+assert.equal(inboxKind(fake("QUEUED", { stage: "queued", brief_missing: null })), null, "a queued job with its brief is the factory's");
+assert.equal(inboxKind(fake("EMPTY", { stage: "queued", brief_missing: [] })), null, "and so is one missing nothing");
+assert.deepEqual(
+  inboxItems([briefJob, ...pool.filter((j) => ["Q-NEW", "UNDECIDED", "FAILED"].includes(j.key))]).map((i) => `${i.kind}:${i.job.key}`),
+  ["question:Q-NEW", "brief:BRIEF", "handover:UNDECIDED", "failed:FAILED"],
+  "ranked with handovers, newest first",
+);
+assert.equal(
+  inboxReason(inboxItems([briefJob])[0]!),
+  "The issue's context pack is missing Verify. Add it to the issue (see docs/context-pack.md) and it launches on the next pass.",
+);
+assert.ok(allows("brief", "close") && !allows("brief", "retry") && !allows("brief", "dismiss"), "a held job can only be closed; editing the issue releases it");
 
 assert.deepEqual(approvalBlockers({ checks: "success", mergeable: "mergeable" }), [], "green and clean: nothing blocks");
 assert.deepEqual(approvalBlockers({ checks: "failure", mergeable: "conflicting" }), ["A check failed on the latest commit.", "The pull request conflicts with its base branch."]);
