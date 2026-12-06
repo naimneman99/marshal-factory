@@ -29,6 +29,7 @@ import {
   type SandboxImage,
   type SlotHealth,
 } from "../lib/sandbox";
+import { effortOf } from "../lib/harness";
 import type { HarnessChoice } from "../lib/settings";
 import { readHarnesses } from "../lib/t3-state";
 import { PAIRING_TTL_MINUTES, pairingSchema, type T3Pairing } from "../lib/t3-pairing";
@@ -103,10 +104,11 @@ export class CodexLoginError extends Error {
 /**
  * The sandbox has one Claude Code and one Codex instance, so a harness maps by driver. A Claude
  * Code job on a runner without a Claude token, or one on any other driver, falls back to Codex.
+ * Only Claude Code keeps the effort; Codex takes none (lib/harness.ts).
  */
 export function sandboxHarness(harness: HarnessChoice, driver: string, hasClaude: boolean, codexModel: string): { choice: HarnessChoice; fallback?: string } {
   if (driver === CODEX) return { choice: { provider: CODEX, model: harness.model } };
-  if (driver === CLAUDE && hasClaude) return { choice: { provider: CLAUDE, model: harness.model } };
+  if (driver === CLAUDE && hasClaude) return { choice: { provider: CLAUDE, model: harness.model, ...effortOf(harness.effort) } };
   const why = driver === CLAUDE ? "this runner has no CLAUDE_CODE_OAUTH_TOKEN" : `sandboxes have no ${driver} harness`;
   return { choice: { provider: CODEX, model: codexModel }, fallback: `${harness.provider} / ${harness.model} cannot run in a sandbox (${why}); launching on ${CODEX} / ${codexModel}` };
 }

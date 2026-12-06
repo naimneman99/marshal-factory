@@ -18,7 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import type { JobRow, MachineRow, RepoSettingsRow } from "@/db/schema";
 import { EXECUTIONS, type Execution } from "@/lib/execution";
 import { forRepo, type MainHead, type PullRequest } from "@/lib/github-activity";
-import type { Harness } from "@/lib/harness";
+import { EFFORT_LABELS, EFFORTS, supportsEffort, type Effort, type Harness } from "@/lib/harness";
 import { parseInventory, rebuildText, reportedDrift, reportedHarnesses, reportedSandbox, sandboxLogin, UNKNOWN } from "@/lib/machine";
 import { AUTONOMY_LABELS, AUTONOMY_LEVELS, type Autonomy } from "@/lib/merge-decision";
 import { repoImage } from "@/lib/onboarding";
@@ -172,6 +172,7 @@ function Detail({
   const [enabled, setEnabled] = useState(row.enabled);
   const [provider, setProvider] = useState(row.provider ?? SETTINGS_DEFAULT);
   const [execution, setExecution] = useState<Execution | typeof SETTINGS_DEFAULT>(row.execution ?? SETTINGS_DEFAULT);
+  const [effort, setEffort] = useState<Effort | typeof SETTINGS_DEFAULT>(row.effort ?? SETTINGS_DEFAULT);
   const [autonomy, setAutonomy] = useState<Autonomy>(row.autonomy);
   const [requireBugbot, setRequireBugbot] = useState(row.require_bugbot);
   const [keyPrefix, setKeyPrefix] = useState(row.key_prefix ?? "");
@@ -188,6 +189,15 @@ function Detail({
     ...(row.provider && !harnesses.some((h) => h.id === row.provider) ? [{ value: row.provider, label: `${row.provider} (not reported by any runner)` }] : []),
   ];
   const runsOnItems = [{ value: SETTINGS_DEFAULT, label: "Settings default" }, ...EXECUTIONS.map((e) => ({ value: e, label: RUNS_ON_LABELS[e] }))];
+  const effortItems = [{ value: SETTINGS_DEFAULT, label: "Settings default" }, ...EFFORTS.map((e) => ({ value: e, label: EFFORT_LABELS[e] }))];
+  // With Settings' harness the runner decides; a repo harness that no runner reports keeps what it has.
+  const chosenHarness = harnesses.find((h) => h.id === provider);
+  const takesEffort = !chosenHarness || supportsEffort(chosenHarness.driver);
+  const pickHarness = (value: string) => {
+    setProvider(value);
+    const next = harnesses.find((h) => h.id === value);
+    if (next && !supportsEffort(next.driver)) setEffort(SETTINGS_DEFAULT);
+  };
   const autonomyItems = AUTONOMY_LEVELS.map((level) => ({ value: level, label: AUTONOMY_LABELS[level] }));
 
   const run = (action: () => Promise<{ ok: true } | { ok: false; message: string }>) => {
@@ -211,6 +221,7 @@ function Detail({
         displayName: name,
         enabled,
         provider: provider === SETTINGS_DEFAULT ? null : provider,
+        effort: effort === SETTINGS_DEFAULT ? null : effort,
         execution: execution === SETTINGS_DEFAULT ? null : execution,
         autonomy,
         requireBugbot,
@@ -295,7 +306,7 @@ function Detail({
           <div className="grid w-full grid-cols-2 gap-4">
             <Field>
               <FieldLabel htmlFor={id("harness")}>Default harness</FieldLabel>
-              <Select items={harnessItems} value={provider} onValueChange={(value) => value !== null && setProvider(value)}>
+              <Select items={harnessItems} value={provider} onValueChange={(value) => value !== null && pickHarness(value)}>
                 <SelectTrigger id={id("harness")} className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -327,7 +338,29 @@ function Detail({
                 </SelectPopup>
               </Select>
             </Field>
+            <Field>
+              <FieldLabel htmlFor={id("effort")}>Default effort</FieldLabel>
+              <Select
+                items={effortItems}
+                value={effort}
+                onValueChange={(value) => value !== null && setEffort(value === SETTINGS_DEFAULT ? SETTINGS_DEFAULT : (value as Effort))}
+                disabled={!takesEffort}
+              >
+                <SelectTrigger id={id("effort")} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  {effortItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              {!takesEffort && <FieldDescription>{chosenHarness?.name} takes no reasoning effort.</FieldDescription>}
+            </Field>
             <p className="col-span-2 text-sm text-muted-foreground">
+              A ticket&apos;s Harness label starts on T3&apos;s default effort, and a default harness other than Settings&apos; on this effort alone.
               A ticket&apos;s Harness or Runs on label beats these, and these beat Settings. A local run needs a runner&apos;s checkout of the repo;
               without one the job runs in a cloud sandbox, or waits until it can.
             </p>

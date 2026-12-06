@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, inArray } from "drizzle-orm";
 import type { ExecError } from "../lib/exec";
+import type { HarnessChoice } from "../lib/settings";
 import { fake, fakeModal, FakeSandbox, sandboxes, type Reply } from "./fake-modal";
 
 const { db } = await import("../db/client");
@@ -19,7 +20,7 @@ const { config, launchSettings, threads, wireHosts } = await import("../runner/o
 // Sandboxed jobs reach Modal through the host runner/index.ts registers at startup.
 wireHosts();
 const { launchInSandboxes, maybeStarted, recoverPending } = await import("../runner/launch");
-const { sandboxRuntime } = await import("../runner/sandbox");
+const { sandboxHarness, sandboxRuntime } = await import("../runner/sandbox");
 const { COMMITTED_ROOT } = await import("../lib/factory-root");
 const { withHooks } = await import("../lib/target-wiring");
 const { readSettings, SETTINGS_ID, writeSettings } = await import("../lib/settings");
@@ -139,7 +140,13 @@ Object.assign(sandboxRuntime, {
   log: (event: string, detail: Record<string, unknown>) => void events.push({ event, detail }),
   slotHealthPath: join(mkdtempSync(join(tmpdir(), "slot-health-")), "codex-slots.json"),
 });
-const claudeCode = { provider: "claudeAgent", model: "claude-opus-5-5" };
+const claudeCode: HarnessChoice = { provider: "claudeAgent", model: "claude-opus-5-5" };
+
+// In a sandbox only Claude Code keeps the effort; Codex, and the fallback to it, take none.
+const highClaude = { ...claudeCode, effort: "high" as const };
+assert.deepEqual(sandboxHarness(highClaude, "claudeAgent", true, "gpt-6-astra"), { choice: highClaude }, "Claude Code keeps its effort");
+assert.deepEqual(sandboxHarness({ provider: "codex", model: "gpt-6", effort: "high" }, "codex", true, "gpt-6-astra"), { choice: { provider: "codex", model: "gpt-6" } }, "Codex drops it");
+assert.deepEqual(sandboxHarness(highClaude, "claudeAgent", false, "gpt-6-astra").choice, { provider: "codex", model: "gpt-6-astra" }, "and so does the fallback to Codex");
 const entry = (key: string, harness = claudeCode) => ({ key, sandbox_id: null, attempt: 1, source: "linear" as const, repo: "ski043/factory-demo", branch: `factory/${key}`, threadTitle: `${key} t`, message: `Work ${key}`, harness, ticket: null });
 const row = async (key: string) => (await db.select().from(jobs).where(eq(jobs.key, key)))[0]!;
 const ids = keys.map((k) => `sandbox-regress-${k}`);
@@ -191,13 +198,13 @@ try {
   // No Claude token: the Claude Code job runs on Codex, recorded on the job.
   const announced: string[] = [];
   const ticket = { execution: "modal" as const, notes: [] };
-  const [first] = await launchInSandboxes([{ ...entry(keys[0]!), ticket }], slot, async (e) => void announced.push(e.key));
+  const [first] = await launchInSandboxes([{ ...entry(keys[0]!, highClaude), ticket }], slot, async (e) => void announced.push(e.key));
   assert.equal(first!.threadId, "thread-1", JSON.stringify(first));
   assert.deepEqual(announced, [keys[0]], "a launch that holds its job and slot announces the ticket's fallbacks");
   const a = await row(keys[0]!);
   assert.deepEqual([a.execution, a.ticket_overrides], ["modal", ticket], "the job records where it runs and its ticket's overrides");
   const sbA = sandboxes.get(a.sandbox_id!)!;
-  assert.deepEqual([a.t3_thread_id, a.codex_slot, a.provider, a.model], ["thread-1", slotA, "codex", "gpt-6-astra"]);
+  assert.deepEqual([a.t3_thread_id, a.codex_slot, a.provider, a.model, a.effort], ["thread-1", slotA, "codex", "gpt-6-astra", null], "the fallback drops the effort");
   assert.ok(events.some((e) => e.event === "sandbox:harness-fallback" && e.detail.key === keys[0]), "the fallback is logged");
   assert.deepEqual(seenAtFirstExec[0], { sandbox_id: sbA.sandboxId, codex_slot: slotA }, "the sandbox and the slot are on the job before anything runs in it");
   assert.deepEqual(sbA.spec!.tags, { job: keys[0], attempt: "1", label: config.factory.label, machine: TEST_MACHINE_ID });
@@ -263,11 +270,12 @@ try {
   const pstackWarnings = () => events.filter((e) => e.event === "sandbox:no-pstack").length;
   const warned = pstackWarnings();
   committedWiring = JSON.stringify(withHooks({}, COMMITTED_ROOT));
-  await launchInSandboxes([entry(keys[1]!)], slot);
+  await launchInSandboxes([entry(keys[1]!, highClaude)], slot);
   assert.equal(pstackWarnings(), warned, "a sandbox with PStack enabled launches without a warning");
   const b = await row(keys[1]!);
   const sbB = sandboxes.get(b.sandbox_id!)!;
-  assert.deepEqual([b.t3_thread_id, b.codex_slot, b.provider, b.model], ["thread-1", null, "claudeAgent", "claude-opus-5-5"], "no slot is leased");
+  assert.deepEqual([b.t3_thread_id, b.codex_slot, b.provider, b.model, b.effort], ["thread-1", null, "claudeAgent", "claude-opus-5-5", "high"], "no slot is leased, and the effort is recorded");
+  assert.deepEqual(sbB.execs.find((e) => e.argv[2] === "start")!.argv.slice(-3), ["--option", "effort=high", "--json"], "the thread starts with its effort");
   assert.ok(!sbB.files.has("/root/.codex/auth.json") && !sbB.execs.some((e) => e.argv.join(" ") === "codex login status"), "and no Codex login goes in");
   assert.deepEqual(sbB.spec!.secrets, { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-fake" });
   assert.equal(JSON.parse(sbB.files.get("/root/.t3/userdata/settings.json")!).providerInstances.claudeAgent.enabled, true);

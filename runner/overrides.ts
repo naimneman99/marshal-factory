@@ -1,7 +1,7 @@
 import { db } from "../db/client";
 import { auditLog, machines } from "../db/schema";
 import type { Execution } from "../lib/execution";
-import { harnessLabel, type Harness } from "../lib/harness";
+import { effortOf, harnessLabel, supportsEffort, type Harness } from "../lib/harness";
 import { reportedHarnesses } from "../lib/machine";
 import { imageProblem } from "../lib/sandbox";
 import type { EffectiveHarness, HarnessChoice } from "../lib/settings";
@@ -40,7 +40,8 @@ export type LaunchPlan =
  * `settings` are the Settings with the job's repo defaults over them (lib/repositories.ts), so a
  * ticket label beats the repo default, which beats Settings. The ticket's harness replaces the
  * default one with its first current model, since the lead agent fans out to other models itself;
- * the default model applies only to the default harness. A local launch needs this machine's T3 up
+ * the default model and effort apply only to the default harness. An effort reaching a driver that
+ * takes none, as a repo's over a Settings harness that changed since, is dropped. A local launch needs this machine's T3 up
  * and a checkout of the repo. A ticket asking for Modal where it cannot launch runs locally if it
  * can, and one asking for Local where it cannot runs on Modal if Modal can launch; otherwise it
  * waits queued. Without a Runs on label, a repo with no checkout here runs on Modal, or waits.
@@ -55,12 +56,13 @@ export function planLaunch(
   const nameOf = (provider: string) => harnesses?.find((h) => h.id === provider)?.name ?? harnessLabel(provider);
   const notes = [...asked.problems];
 
-  let harness: HarnessChoice = { provider: settings.harness.provider, model: settings.harness.model };
+  let harness: HarnessChoice = { provider: settings.harness.provider, model: settings.harness.model, ...effortOf(settings.harness.effort) };
   if (asked.provider && asked.provider !== harness.provider) {
     const model = harnesses?.find((h) => h.id === asked.provider)?.models[0]?.slug;
     if (model) harness = { provider: asked.provider, model };
     else notes.push(`${nameOf(asked.provider)} reports no current model, so it runs on the Settings harness ${nameOf(harness.provider)}.`);
   }
+  if (harness.effort && !supportsEffort(can.driverOf(harness.provider))) harness = { provider: harness.provider, model: harness.model };
 
   const inSandbox = sandboxHarness(harness, can.driverOf(harness.provider), can.claude, can.codexModel);
   const modal = can.modal ?? (needsCodexSlot(inSandbox.choice.provider) && !can.codexSlot ? "no Codex login slot is usable" : null);

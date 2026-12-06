@@ -30,6 +30,7 @@ const row = (repo: string, over: Partial<RepoRow> = {}): RepoRow => ({
   is_default: false,
   enabled: true,
   provider: null,
+  effort: null,
   execution: null,
   autonomy: "off",
   protected_paths: null,
@@ -95,6 +96,15 @@ assert.equal(repos.withRepoDefaults(settings, row(B, { provider: "codex" }), har
 const skipped = repos.withRepoDefaults(settings, row(B, { provider: "off" }), harnesses);
 assert.deepEqual([skipped.defaults.harness.provider, skipped.problems.length], ["claudeAgent", 1], "a disabled default harness falls back to Settings, with a problem to log");
 
+// Effort: the repo's wins; a repo harness other than Settings' never takes Settings' effort.
+const highSettings = { ...settings, harness: { ...settings.harness, effort: "high" as const } };
+const repoHarness = (over: Partial<RepoRow>) => repos.withRepoDefaults(highSettings, row(B, over), harnesses).defaults.harness;
+assert.deepEqual(repoHarness({}), { provider: "claudeAgent", model: "claude-opus-5-5", effort: "high", from: "settings" }, "a repo without an effort keeps Settings'");
+assert.deepEqual(repoHarness({ effort: "low" }), { provider: "claudeAgent", model: "claude-opus-5-5", effort: "low", from: "settings" }, "the repo's effort wins over Settings'");
+assert.deepEqual(repoHarness({ provider: "claudeAgent", effort: "max" }), { provider: "claudeAgent", model: "claude-opus-5-5", effort: "max", from: "settings" }, "also when it names the Settings harness");
+assert.deepEqual(repoHarness({ provider: "codex" }), { provider: "codex", model: "gpt-6-astra", from: "repo" }, "a repo switching harness without an effort drops Settings'");
+assert.deepEqual(repoHarness({ provider: "off", effort: "low" }), { provider: "claudeAgent", model: "claude-opus-5-5", effort: "high", from: "settings" }, "a repo harness that cannot apply takes Settings whole");
+
 // A local launch needs a checkout of the repo; without one the job runs on Modal if it can, else waits.
 assert.deepEqual(picked(launch([], undefined, { checkout: false })), ["claudeAgent", "modal"], "no checkout: Modal, without a note");
 const silent = launch([], undefined, { checkout: false });
@@ -149,6 +159,8 @@ assert.equal(await refused({ repo: A, displayName: "factory-demo", enabled: fals
 assert.equal(await refused({ displayName: "Factory-Demo" }), `400 ${A} is already named Factory-Demo.`, "display names stay unique, since labels match by them");
 assert.equal(await refused({ displayName: "a, b" }), "400 The name can't contain commas or line breaks.");
 assert.equal(await refused({ provider: "off" }), "400 No machine reports an enabled harness off.");
+assert.equal(await refused({ effort: "high" }), "400 Codex takes no reasoning effort. Leave it to Settings.", "an effort is checked against the repo's harness");
+assert.match(await refused({ provider: "claudeAgent", effort: "extreme" }), /^400 /, "an unknown effort is refused");
 for (const bad of [{ execution: "cloud" }, { autonomy: "always" }, { enabled: "yes" }]) assert.match(await refused(bad), /^400 /, `${JSON.stringify(bad)} is refused`);
 assert.equal(await refused({ requireBugbot: "no" }), "400 Say whether pull requests wait for Bugbot.", "Require Bugbot review is a yes or no");
 assert.equal(await refused({ requireBugbot: undefined }), "400 Say whether pull requests wait for Bugbot.", "and must be sent");
@@ -160,6 +172,9 @@ assert.equal((await repos.saveRepository(kept, { ...input, provider: "off" })).o
 saved.length = 0;
 assert.equal(await refused({}), "saved");
 assert.equal(await refused({ provider: null, execution: null }), "saved", "null means Settings");
+assert.equal(await refused({ provider: "claudeAgent", effort: "high" }), "saved", "Claude Code takes an effort");
+assert.equal((saved.at(-1) as { effort?: string }).effort, "high");
+assert.equal(await refused({ provider: null, effort: "high" }), "saved", "an effort over Settings' harness saves; the runner drops it where that harness takes none");
 assert.equal(await refused({ protectedPaths: [" "], maxChangedLines: 0 }), "saved", "a form from before protected paths and the size limit went away still saves");
 assert.ok(!("protectedPaths" in (saved.at(-1) as object)) && !("maxChangedLines" in (saved.at(-1) as object)), "without them");
 assert.equal(await refused({ requireBugbot: false }), "saved");

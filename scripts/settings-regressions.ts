@@ -2,7 +2,7 @@ import "./test-guard";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import type { RepoSettingsRow } from "../db/schema";
+import type { RepoSettingsRow, SettingsRow } from "../db/schema";
 import type { Harness } from "../lib/harness";
 
 const OWNER = "owner@example.com";
@@ -12,7 +12,7 @@ const { db } = await import("../db/client");
 const { jobs, settings } = await import("../db/schema");
 const { DEFAULT_MODEL, DEFAULT_PROVIDER } = await import("../lib/harness");
 const { imageOutdated, rebuildText, reportedDrift, reportedHarnesses, reportedSandbox, sandboxLogin } = await import("../lib/machine");
-const { readSettings, saveSettings, SETTINGS_ID, writeSettings } = await import("../lib/settings");
+const { readSettings, resolveHarness, saveSettings, SETTINGS_ID, writeSettings } = await import("../lib/settings");
 const { readHarnesses } = await import("../lib/t3-state");
 const { withRepoDefaults } = await import("../lib/repositories");
 const { claimLaunch, config, effectiveHarness, releaseLaunch } = await import("../runner/ops");
@@ -148,11 +148,11 @@ assert.deepEqual(
 
 const owner = { email: OWNER, emailVerified: true };
 const reported = [harness("claudeAgent", true, ["model-a"]), harness("codex", true, ["codex-one"]), harness("cursor", false)];
-const choices: { provider: string; model: string; execution: string; by: string }[] = [];
+const choices: { provider: string; model: string; effort: string | null; execution: string; by: string }[] = [];
 const deps = (user: { email: string; emailVerified: boolean } | null, harnesses: Harness[] | null = reported) => ({
   user: async () => user,
   harnesses: async () => harnesses,
-  save: async (choice: { provider: string; model: string; execution: string }, by: string) => void choices.push({ ...choice, by }),
+  save: async (choice: { provider: string; model: string; effort: string | null; execution: string }, by: string) => void choices.push({ ...choice, by }),
 });
 
 for (const user of [null, { email: "someone@example.com", emailVerified: true }, { email: OWNER, emailVerified: false }]) {
@@ -167,6 +167,8 @@ for (const [input, why] of [
   [{ provider: "cursor", model: "m1" }, "a disabled harness"],
   [{ provider: "codex", model: "model-a" }, "another harness's model"],
   [{ provider: "codex", model: "codex-one", execution: "cloud" }, "an unknown execution"],
+  [{ provider: "codex", model: "codex-one", effort: "high" }, "an effort on a harness whose driver takes none"],
+  [{ provider: "claudeAgent", model: "model-a", effort: "extreme" }, "an unknown effort"],
 ] as const) {
   const outcome = await saveSettings(deps(owner), input);
   assert.equal(!outcome.ok && outcome.status, 400, `${why} is refused`);
@@ -175,17 +177,42 @@ assert.deepEqual(choices, [], "and nothing is saved");
 assert.deepEqual(await saveSettings(deps(owner), { provider: " codex ", model: "codex-one" }), { ok: true }, "the owner saves a reported pair");
 assert.deepEqual(await saveSettings(deps(owner, null), { provider: "anything", model: "goes" }), { ok: true }, "before any machine reports harnesses, any pair is taken");
 assert.deepEqual(await saveSettings(deps(owner), { provider: "codex", model: "codex-one", execution: "modal" }), { ok: true }, "the owner moves jobs to Modal");
+assert.deepEqual(await saveSettings(deps(owner), { provider: "claudeAgent", model: "model-a", effort: "high" }), { ok: true }, "Claude Code takes an effort");
+assert.deepEqual(await saveSettings(deps(owner), { provider: "codex", model: "codex-one", effort: null }), { ok: true }, "a null effort leaves it to T3");
 assert.deepEqual(
   choices,
   [
-    { provider: "codex", model: "codex-one", execution: "local", by: OWNER },
-    { provider: "anything", model: "goes", execution: "local", by: OWNER },
-    { provider: "codex", model: "codex-one", execution: "modal", by: OWNER },
+    { provider: "codex", model: "codex-one", effort: null, execution: "local", by: OWNER },
+    { provider: "anything", model: "goes", effort: null, execution: "local", by: OWNER },
+    { provider: "codex", model: "codex-one", effort: null, execution: "modal", by: OWNER },
+    { provider: "claudeAgent", model: "model-a", effort: "high", execution: "local", by: OWNER },
+    { provider: "codex", model: "codex-one", effort: null, execution: "local", by: OWNER },
   ],
-  "trimmed, local unless chosen, and recorded under the owner's email",
+  "trimmed, local unless chosen, no effort unless chosen, and recorded under the owner's email",
 );
 const failing = await saveSettings({ ...deps(owner), save: async () => Promise.reject(new Error("db down")) }, { provider: "codex", model: "codex-one" });
 assert.equal(!failing.ok && failing.status, 502, "a failed write is reported");
+
+// The effort comes from whichever source the harness came from.
+const savedRow = (effort: SettingsRow["effort"]) => ({ provider: "claudeAgent", model: "model-a", effort }) as SettingsRow;
+const configured = { provider: "codex", model: "codex-one" };
+assert.deepEqual(resolveHarness(savedRow("high"), configured), { provider: "claudeAgent", model: "model-a", effort: "high", from: "settings" }, "Settings carry their effort");
+assert.deepEqual(resolveHarness(savedRow(null), configured), { provider: "claudeAgent", model: "model-a", from: "settings" }, "Settings without one have none");
+assert.deepEqual(
+  resolveHarness(null, { provider: "claudeAgent", model: "model-a", effort: "low" }),
+  { provider: "claudeAgent", model: "model-a", effort: "low", from: "config" },
+  "the config's effort applies with the config's harness",
+);
+assert.deepEqual(
+  resolveHarness(savedRow("high"), { ...configured, harness: { provider: "claudeAgent", model: "model-b", effort: "max" } }),
+  { provider: "claudeAgent", model: "model-b", effort: "max", from: "machine" },
+  "a machine pin carries its own effort",
+);
+assert.deepEqual(
+  resolveHarness(savedRow("high"), { ...configured, harness: { provider: "claudeAgent", model: "model-b" } }),
+  { provider: "claudeAgent", model: "model-b", from: "machine" },
+  "and a pin without one does not take Settings'",
+);
 
 const original = await readSettings(db);
 const key = `SETTINGS-${Date.now()}`;
@@ -205,29 +232,44 @@ try {
   assert.equal(rows.length, 1, "saving again updates the one row");
   assert.deepEqual(
     { ...rows[0]!, updated_at: rows[0]!.updated_at.toISOString() },
-    { id: SETTINGS_ID, provider: "antigravity", model: "grav-1", execution: "local", updated_by: "second@example.com", updated_at: "2026-10-26T11:00:00.000Z" },
+    { id: SETTINGS_ID, provider: "antigravity", model: "grav-1", effort: null, execution: "local", updated_by: "second@example.com", updated_at: "2026-10-26T11:00:00.000Z" },
   );
   assert.deepEqual(await effectiveHarness(), { provider: "antigravity", model: "grav-1", from: "settings" }, "a saved choice wins over the config");
+  await writeSettings(db, { provider: "claudeAgent", model: "model-a", effort: "high" }, OWNER, first);
+  assert.deepEqual(await effectiveHarness(), { provider: "claudeAgent", model: "model-a", effort: "high", from: "settings" }, "a saved effort reaches the runner");
+  await writeSettings(db, { provider: "claudeAgent", model: "model-a" }, OWNER, first);
+  assert.equal((await readSettings(db))?.effort, "high", "a write without an effort keeps the saved one");
+  await writeSettings(db, { provider: "antigravity", model: "grav-1", effort: null }, "second@example.com", new Date("2026-10-26T11:00:00Z"));
+  assert.equal((await readSettings(db))?.effort, null, "a null effort clears it");
   config.factory.harness = { provider: "codex", model: "codex-one" };
   try {
     assert.deepEqual(await effectiveHarness(), { provider: "codex", model: "codex-one", from: "machine" }, "this machine's pinned harness wins over Settings");
     const pinned = { harness: await effectiveHarness(), execution: "local" as const };
-    const repo = (provider: string | null) => ({ repo: "ski043/factory-demo", provider }) as RepoSettingsRow;
+    const repo = (provider: string | null, effort: RepoSettingsRow["effort"] = null) => ({ repo: "ski043/factory-demo", provider, effort }) as RepoSettingsRow;
     const reported = [{ id: "claudeAgent", driver: "claudeAgent", name: "Claude Code", enabled: true, models: [{ slug: "model-a", name: "Model A" }] }];
     assert.deepEqual(withRepoDefaults(pinned, repo("claudeAgent"), reported).defaults.harness, { provider: "claudeAgent", model: "model-a", from: "repo" }, "a repo default wins over the pin");
     assert.equal(withRepoDefaults(pinned, repo(null), reported).defaults.harness.from, "machine", "a repo without a default keeps the pin");
+    assert.deepEqual(
+      withRepoDefaults(pinned, repo("claudeAgent", "xhigh"), reported).defaults.harness,
+      { provider: "claudeAgent", model: "model-a", effort: "xhigh", from: "repo" },
+      "a repo default harness carries the repo's effort",
+    );
   } finally {
     delete config.factory.harness;
   }
 
   await db.insert(jobs).values(linearJob(externalId, key));
   const slot = { id: "test-machine", repos: ["ski043/factory-demo"], maxInFlight: 1000 };
-  assert.equal(await claimLaunch(key, "pending:1", slot, { provider: "antigravity", model: "grav-1" }), true);
+  assert.equal(await claimLaunch(key, "pending:1", slot, { provider: "claudeAgent", model: "model-a", effort: "high" }), true);
   const [claimed] = await db.select().from(jobs).where(eq(jobs.key, key));
-  assert.deepEqual([claimed!.provider, claimed!.model], ["antigravity", "grav-1"], "a launch records its harness with the pending marker");
+  assert.deepEqual([claimed!.provider, claimed!.model, claimed!.effort], ["claudeAgent", "model-a", "high"], "a launch records its harness and effort with the pending marker");
   await releaseLaunch(key, "pending:1");
   const [released] = await db.select().from(jobs).where(eq(jobs.key, key));
-  assert.deepEqual([released!.t3_thread_id, released!.provider, released!.model], [null, null, null], "a released launch clears it again");
+  assert.deepEqual([released!.t3_thread_id, released!.provider, released!.model, released!.effort], [null, null, null, null], "a released launch clears it again");
+  assert.equal(await claimLaunch(key, "pending:2", slot, { provider: "antigravity", model: "grav-1" }), true);
+  const [plain] = await db.select().from(jobs).where(eq(jobs.key, key));
+  assert.deepEqual([plain!.provider, plain!.model, plain!.effort], ["antigravity", "grav-1", null], "a launch without an effort records none");
+  await releaseLaunch(key, "pending:2");
 } finally {
   await db.delete(jobs).where(eq(jobs.key, key));
   await db.delete(settings).where(eq(settings.id, SETTINGS_ID));
