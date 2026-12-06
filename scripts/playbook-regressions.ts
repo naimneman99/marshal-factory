@@ -95,12 +95,14 @@ assert.ok(playbook.includes("you do not retake them") && playbook.includes("the 
 assert.ok(playbook.includes("goes to a fresh implementer as a fix round"), "a failure is fixed by a fresh implementer, not the lead");
 
 // Long work splits into fresh implementers that start from a short handoff, never a transcript.
-assert.ok(playbook.includes("Each stage of the pack's `<stages>` is its own fresh Agent call"), "one fresh implementer per stage");
-assert.ok(playbook.includes("reaches about 70 turns before its brief is done") && playbook.includes("stops at a clean commit"), "an implementer without stages stops near 70 turns");
+assert.ok(playbook.includes("Make one fresh Agent call per stage of the pack's `<stages>`"), "one fresh implementer per stage");
+assert.ok(playbook.includes("reaches about 70 turns before its brief is done") && playbook.includes("stops at a clean commit"), "an implementer stops near 70 turns");
+assert.ok(playbook.includes("After three not-done handoffs in a row, or one with no new commits, report `failed`"), "not-done handoffs cannot loop forever");
 assert.ok(playbook.includes("spawn a fresh implementer with the pack and the handoff for the rest"), "the rest goes to a fresh implementer");
 assert.ok(playbook.includes("`git diff --stat $(git merge-base origin/main HEAD)`") && playbook.includes("`git log --oneline origin/main..HEAD`"), "the handoff carries the diff stat and the commit list");
 assert.ok(playbook.includes("handoff notes of at most 300 words"), "the handoff notes are capped at 300 words");
 assert.ok(playbook.includes("Never its transcript or its full report"), "the handoff never carries the earlier session");
+assert.ok(readFileSync(join(root, "docs/context-pack.md"), "utf8").includes("size each to finish well under 70 turns"), "the pack sizes each stage for one fresh implementer");
 for (const file of ["agents/factory-implementer.md", ".claude/agents/factory-implementer.md", ".claude/agents/factory-implementer-ui.md"]) {
   const implementer = readFileSync(join(root, file), "utf8");
   for (const [field, why] of [
