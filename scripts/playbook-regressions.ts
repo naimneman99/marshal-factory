@@ -117,6 +117,18 @@ for (const file of ["agents/factory-implementer.md", ".claude/agents/factory-imp
   assert.ok(implementer.includes("Stop at about 70 turns when the brief is not done"), `${file} stops near 70 turns`);
 }
 
+// The merge gate: a reviewer that sees the diff, Acceptance, Invariants and factory-verify's result, two rounds at most.
+const gate = playbook.match(/^- \*\*Gate the PR on a reviewer\.\*\*.*$/m)?.[0] ?? "";
+assert.ok(gate.includes("After `factory-verify` passes") && gate.includes("before you open the PR or report `pr`"), "the review gate sits between verifying and pr");
+assert.ok(gate.includes("on the `reviewer` route") && gate.includes("`reviewer:`"), "the reviewer runs on the reviewer route and is grouped as one");
+assert.ok(gate.includes("`git diff origin/main...HEAD`"), "the reviewer reviews the branch's whole diff");
+assert.ok(gate.includes("`<acceptance>` and `<invariants>` blocks verbatim") && gate.includes("`factory-verify`'s exit codes"), "it sees Acceptance, Invariants and factory-verify's result");
+assert.ok(gate.includes("reads only the files the diff touches") && gate.includes("`file:line`"), "it reads only the diff's files and cites file:line");
+assert.ok(gate.includes("`git diff <reviewed head>..HEAD`"), "the second review sees only the fix diff");
+assert.ok(gate.includes("At most two rounds") && gate.includes("make the recommendation `handover`"), "two rounds at most, then handover");
+assert.ok(playbook.includes('**Before** "Run **Opening a PR**." run the review gate'), "the bundled playbooks run the gate before opening the PR");
+assert.ok(playbook.includes("Pass `review`: the reviewer's last verdict quoted verbatim"), "the merge assessment quotes the reviewer's verdict");
+
 const issueSkill = readFileSync(join(root, "skills/factory-issue/SKILL.md"), "utf8");
 assert.ok(issueSkill.includes("schema, service, handler and view") && issueSkill.includes("propose Stages"), "the issue skill proposes Stages for a ticket that spans layers");
 assert.ok(issueSkill.includes("sized to finish well under 70 implementer turns"), "each proposed stage fits one fresh implementer");
