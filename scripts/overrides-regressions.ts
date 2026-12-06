@@ -104,13 +104,18 @@ assert.deepEqual(
 );
 // The Settings effort, like its model, applies only to the Settings harness.
 const highSettings = { ...settings, harness: { ...settings.harness, effort: "high" as const } };
-const plannedHarness = (labels: ReturnType<typeof L>[], s: Parameters<typeof planLaunch>[1] = highSettings) => {
-  const planned = planLaunch(asked(labels), s, harnesses, can);
+const plannedHarness = (labels: ReturnType<typeof L>[], s: Parameters<typeof planLaunch>[1] = highSettings, list = harnesses) => {
+  const planned = planLaunch(asked(labels), s, list, { ...can, driverOf: (p: string) => list.find((h) => h.id === p)?.driver ?? p });
   return planned.kind === "launch" ? planned.harness : planned;
 };
 assert.deepEqual(plannedHarness([L("factory")]), { provider: "claudeAgent", model: "claude-sonnet-5-5", effort: "high" }, "the Settings harness keeps the Settings effort");
 assert.deepEqual(plannedHarness([L("Claude Code", "Harness")]), { provider: "claudeAgent", model: "claude-sonnet-5-5", effort: "high" }, "and so does a Harness label naming it");
 assert.deepEqual(plannedHarness([L("Codex", "Harness")]), { provider: "codex", model: "gpt-6-astra" }, "a Harness label switching harness drops it");
+assert.deepEqual(
+  plannedHarness([L("Claude Work", "Harness")], highSettings, [...harnesses, harness("claudeWork", "Claude Work", "claudeAgent", ["claude-haiku-5"])]),
+  { provider: "claudeWork", model: "claude-haiku-5" },
+  "even when the other harness is a Claude Code instance that takes one",
+);
 assert.deepEqual(
   plannedHarness([], { harness: { provider: "codex", model: "gpt-6-astra", effort: "high", from: "repo" }, execution: "local" }),
   { provider: "codex", model: "gpt-6-astra" },
