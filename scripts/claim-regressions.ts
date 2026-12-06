@@ -1,10 +1,12 @@
 import "./test-guard";
 import assert from "node:assert/strict";
 import { eq, like, sql } from "drizzle-orm";
+import type { JobRow, RepoSettingsRow } from "../db/schema";
 
 const { db } = await import("../db/client");
 const { intentReceipts, intents, jobs, machines, people } = await import("../db/schema");
-const { announceClaims, checkPullRequests, claim, claimLaunch, deliverStops, threads, writeBack } = await import("../runner/ops");
+const { announceClaims, checkPullRequests, claim, claimLaunch, deliverStops, threads, toLaunch, writeBack } = await import("../runner/ops");
+const { inboxKind, inboxReason } = await import("../lib/inbox");
 const { registerPerson, thisPerson } = await import("../runner/person");
 const { matchPerson } = await import("../lib/people");
 const { TEST_MACHINE_ID } = await import("../lib/config");
@@ -245,6 +247,101 @@ try {
   assert.equal(await claimLaunch(`${prefix}-bob-1`, "pending:b", route("bob-mac", bob)), true, "bob's machine launches it");
   await db.insert(jobs).values(linearJob(`${prefix}-free`, `${prefix}-free`));
   assert.equal(await claimLaunch(`${prefix}-free`, "pending:n", route("nobody-mac", null)), true, "any machine launches an unassigned job");
+
+  // --- the brief gate: a repo that requires a context pack holds an issue without one (lib/context-pack.ts)
+  await db.delete(jobs).where(eq(jobs.repo, REPO));
+  const PACK = "## Goal\nG\n## Acceptance\nA\n## Files\n- a.ts:1 — x\n## Verify\n`bun test`";
+  const briefDraft = (d: string, description: string | null) => ({
+    externalId: `${prefix}-brief-${d}`,
+    key: `${prefix}-brief-${d}`,
+    title: `brief ${d}`,
+    url: "u",
+    description,
+    writeback: { kind: "linear" as const, issueId: `${prefix}-brief-${d}` },
+    sourceState: { state: "Todo", labels: [] },
+  });
+  let briefDrafts = [briefDraft("legacy", "Fix the login page.")];
+  const briefSource = { source: "linear", ready: async () => briefDrafts, overrides: () => NO_OVERRIDES } as unknown as Adapter;
+  const repoRow = (require_brief: boolean): RepoSettingsRow => ({
+    repo: REPO,
+    display_name: null,
+    is_default: true,
+    enabled: true,
+    provider: null,
+    effort: null,
+    execution: null,
+    autonomy: "off",
+    protected_paths: null,
+    max_changed_lines: null,
+    require_bugbot: false,
+    key_prefix: null,
+    queue_when_unblocked: false,
+    require_brief,
+    onboarding_state: null,
+    onboarding_detail: null,
+    onboarding_started_at: null,
+    onboarding_at: null,
+    updated_at: new Date(),
+    updated_by: "test",
+  });
+  const claimBriefs = async (requireBrief: boolean, room = 1) => {
+    config.factory.maxInFlight = room;
+    return claim({ sources: [briefSource], repos: async () => [REPO], registry: async () => [repoRow(requireBrief)], person: async () => null }).finally(
+      () => (config.factory.maxInFlight = maxInFlight),
+    );
+  };
+  const jobOf = async (key: string) => (await db.select().from(jobs).where(eq(jobs.key, key)))[0]!;
+  const briefItem = (job: JobRow) => ({ kind: inboxKind(job)!, job, decision: null, at: job.updated_at });
+  const launchable = async () => (await toLaunch()).map((l) => l.key).filter((key) => key.startsWith(`${prefix}-brief-`));
+  const legacyKey = `${prefix}-brief-legacy`;
+
+  const here = { id: TEST_MACHINE_ID, repos: [REPO], maxInFlight: 10, person: null };
+  const off = await claimBriefs(false);
+  assert.deepEqual([off.claimed, off.held], [[legacyKey], undefined], "off: a legacy issue is claimed as before");
+  assert.equal((await jobOf(legacyKey)).brief_missing, null);
+  assert.equal(inboxKind(await jobOf(legacyKey)), null, "and is not in Needs you");
+  assert.deepEqual(await launchable(), [legacyKey], "and launches");
+  assert.equal(await claimLaunch(legacyKey, "pending:legacy", here), true);
+
+  const heldKey = `${prefix}-brief-held`;
+  const readyKey = `${prefix}-brief-ready`;
+  briefDrafts = [briefDraft("held", "Fix the login page.\n\n## Goal\nG"), briefDraft("ready", PACK)];
+  const on = await claimBriefs(true, 2);
+  assert.deepEqual([on.held, on.claimed], [[heldKey], [readyKey]], "on: the issue lacking a brief is held, and the complete one is claimed");
+  assert.equal(on.inFlight, 2, "the held job takes no slot: the launching legacy job and the complete one fill the two");
+  const held = await jobOf(heldKey);
+  assert.deepEqual([held.stage, held.brief_missing, held.machine_id], ["queued", ["Acceptance", "Files", "Verify"], null]);
+  assert.equal(inboxKind(held), "brief", "Needs you shows it");
+  assert.equal(
+    inboxReason(briefItem(held)),
+    "The issue's context pack is missing Acceptance, Files and Verify. Add them to the issue (see docs/context-pack.md) and it launches on the next pass.",
+  );
+  assert.deepEqual(await launchable(), [readyKey], "only the complete one is offered to launch");
+  assert.equal(await claimLaunch(heldKey, "pending:held", here), false, "and a held job cannot be claimed for a launch");
+  const announcedBriefs: string[] = [];
+  linear.announceClaim = async (job) => void announcedBriefs.push(job.key);
+  await db.update(jobs).set({ machine_id: TEST_MACHINE_ID }).where(eq(jobs.key, heldKey));
+  await announceClaims();
+  await db.update(jobs).set({ machine_id: null }).where(eq(jobs.key, heldKey));
+  assert.deepEqual([announcedBriefs.includes(legacyKey), announcedBriefs.includes(heldKey)], [true, false], "a held job is never announced");
+
+  const atCapacity = await claimBriefs(true, 2);
+  assert.deepEqual([atCapacity.claimed, atCapacity.held, atCapacity.refreshed], [[], undefined, undefined], "a full machine still sees nothing new, and an unchanged issue rewrites nothing");
+
+  briefDrafts = [briefDraft("held", `Fix the login page.\n\n${PACK}`), briefDraft("ready", PACK)];
+  const edited = await claimBriefs(true, 3);
+  assert.deepEqual(edited.refreshed, [heldKey], "editing the issue refreshes the queued job");
+  const released = await jobOf(heldKey);
+  assert.deepEqual([released.brief_missing, released.description, inboxKind(released)], [null, `Fix the login page.\n\n${PACK}`, null], "and releases it");
+  assert.equal(edited.inFlight, 3, "a released job holds its slot");
+  assert.deepEqual((await launchable()).sort(), [heldKey, readyKey].sort(), "it launches on this pass");
+
+  briefDrafts = [briefDraft("held", "Fix the login page.")];
+  assert.deepEqual((await claimBriefs(true, 3)).refreshed, [heldKey], "an issue that loses its pack before launch is held again");
+  assert.deepEqual((await jobOf(heldKey)).brief_missing, ["Goal", "Acceptance", "Files", "Verify"]);
+  const relaxed = await claimBriefs(false, 3);
+  assert.deepEqual(relaxed.refreshed, [heldKey], "turning the setting off releases it");
+  assert.equal((await jobOf(heldKey)).brief_missing, null);
 
   // --- the runner's person: recorded at startup, with the source id only when the key is theirs
   const carolMachine = `${prefix}-carol-mac`;
