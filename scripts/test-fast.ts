@@ -10,6 +10,7 @@ import { join } from "node:path";
 const DB_FREE = [
   "context-pack-regressions.ts",
   "github-source-regressions.ts",
+  "job-files-regressions.ts",
   "local-browser-regressions.ts",
   "migrations-regressions.ts",
 ];

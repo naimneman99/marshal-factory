@@ -3,13 +3,14 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { CONFIG_PATH } from "./config";
 
-// What scripts/rollout.ts reads besides git: the commit it last rolled out, and the runner log
-// after a restart.
+// What scripts/rollout.ts reads besides git: the commit it last rolled out, the CI verdict on the
+// commit it is about to pull, and the runner log after a restart.
 
 /** The last commit a rollout finished with, next to the config. */
 export const ROLLOUT_PATH = join(dirname(CONFIG_PATH), "rollout.json");
 
-export const rolloutSchema = z.object({ commit: z.string().min(1), at: z.string() });
+/** `skippedChecks` marks a rollout made with --skip-checks, past the CI gate. */
+export const rolloutSchema = z.object({ commit: z.string().min(1), at: z.string(), skippedChecks: z.literal(true).optional() });
 export type Rollout = z.infer<typeof rolloutSchema>;
 
 /** The recorded rollout, or null when none finished yet or the record is unreadable. */
@@ -30,6 +31,49 @@ export function touchedInputs(changed: readonly string[], inputs: readonly strin
   const watched = new Set(inputs.filter((p) => !p.includes("node_modules/")));
   if (inputs.some((p) => p.includes("node_modules/"))) for (const p of ["bun.lock", "package.json"]) watched.add(p);
   return changed.filter((p) => watched.has(p));
+}
+
+/** The check .github/workflows/factory-checks.yml reports: the recipe's checks, run on GitHub's machines. */
+export const CHECK_NAME = "factory-checks";
+
+export type CheckState =
+  | { state: "passed" }
+  | { state: "failed"; conclusion: string; url: string }
+  | { state: "pending"; status: string }
+  | { state: "absent" };
+
+const checkRunsSchema = z.object({
+  check_runs: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable(), html_url: z.string() })),
+});
+
+/**
+ * The factory-checks verdict on a commit, from GitHub's check-runs response for it. Only `success`
+ * passes: a skipped or cancelled run checked nothing. With several runs, one still going makes it
+ * pending and any that did not succeed makes it failed.
+ */
+export function checkState(response: unknown): CheckState {
+  const runs = checkRunsSchema.parse(response).check_runs.filter((r) => r.name === CHECK_NAME);
+  if (runs.length === 0) return { state: "absent" };
+  const going = runs.find((r) => r.status !== "completed");
+  if (going) return { state: "pending", status: going.status };
+  const bad = runs.find((r) => r.conclusion !== "success");
+  if (bad) return { state: "failed", conclusion: bad.conclusion ?? "none", url: bad.html_url };
+  return { state: "passed" };
+}
+
+/** Why a rollout of this commit stops at the CI gate, or null when it may go on. */
+export function checkRefusal(sha: string, check: CheckState): string | null {
+  const commit = sha.slice(0, 7);
+  switch (check.state) {
+    case "passed":
+      return null;
+    case "failed":
+      return `${commit}'s ${CHECK_NAME} run concluded ${check.conclusion}: ${check.url}`;
+    case "pending":
+      return `${commit}'s ${CHECK_NAME} run is ${check.status}; rerun the rollout once it passed`;
+    case "absent":
+      return `${commit} has no ${CHECK_NAME} run, so nothing witnessed its checks`;
+  }
 }
 
 export type StartupVerdict = { state: "waiting" } | { state: "clean"; at: string } | { state: "failed"; why: string };

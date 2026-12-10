@@ -17,10 +17,10 @@ const custom: Routing = {
 };
 
 for (const [name, routing] of [["the defaults", DEFAULT_ROUTING], ["a custom routing", custom]] as const) {
-  const message = launchMessage(job, routing);
+  const message = launchMessage(job, routing, "/jobs/MSG-1/a1");
   const section = message.slice(message.indexOf("## Model routing"));
   assert.ok(message.includes("\n\n## Model routing\n"), `${name}: the message ends with a Model routing section`);
-  assert.ok(message.indexOf("## Issue") < message.indexOf("## Model routing"), `${name}: after the issue`);
+  assert.ok(message.indexOf("## Job directory") < message.indexOf("## Model routing"), `${name}: after the job directory`);
   for (const role of ROLES) {
     const line = section.split("\n").find((l) => l.startsWith(`- ${role} `));
     assert.ok(line, `${name}: a line for ${role}`);
