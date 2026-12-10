@@ -46,10 +46,10 @@ Everything a thread reads, runs or emits. "In" is factory to thread; "out" is th
 | `report_stage` | out | MCP tool `mcp/factory-report.ts:50` (`registerTool`); under Claude Code the hook sends it, `hooks/report.ts:184` (`PostToolUse`) | Executable `factory-report` (INS-87); the MCP tool becomes an adapter over it |
 | `report_stage` reply, naming `factory-verify` at `verifying` and `pr` | in | Tool result, `mcp/factory-report.ts:17` (`VERIFY_HINT`) | The executable's stdout and exit code |
 | `factory-verify` | out | Executable `hooks/verify.ts:83` (`main`); a sandbox has it on `PATH` from `lib/sandbox-image-build.ts:54` (`verifyWrapper`) | Unchanged executable; the evidence it recorded is readable as `evidence/<sha>.json` |
-| `FACTORY_*` environment: `FACTORY_REPORTER`, `FACTORY_JOB_KEY`, `FACTORY_ATTEMPT`, `FACTORY_REPO`, set by `lib/report-identity.ts:37` (`codexReportEnv`), `FACTORY_SESSION_ID`, `FACTORY_STATE_DIR`, read by `lib/outbox.ts:16` (`stateDir`) | in | The MCP server's and the scripts' environment; without them, the branch name | One variable, `FACTORY_JOB_DIR`; the job's identity is a file in it |
+| `FACTORY_*` environment: `FACTORY_REPORTER`, `FACTORY_JOB_KEY`, `FACTORY_ATTEMPT`, `FACTORY_REPO`, and an optional `FACTORY_SESSION_ID` | in | The report server's environment. A sandbox job gets all but the last from `lib/report-identity.ts:37` (`codexReportEnv`); under Claude Code only `FACTORY_REPORTER`, from `lib/target-wiring.ts:51` (`FACTORY_REPORTER`). Read by `lib/report-identity.ts:10` (`mcpPosts`) and `lib/report-identity.ts:28` (`mcpIdentity`), in the server and in `factory-verify`; without a job key, the checked-out branch names the job | One variable, `FACTORY_JOB_DIR`; the job's identity is a file in it |
 | Hooks: session start and end, subagent start and stop, usage, turn stop | out | Claude Code hooks running `hooks/report.ts`, wired in `lib/target-wiring.ts:16` (`hooksFor`) | Unchanged executable `hooks/report.ts`, run by the harness |
 
-What a thread must never do is part of the interface, and the factory holds it on its side too: it never merges, arms auto-merge, pushes to `main` or force-pushes, since a merge is the runner's alone (contract 4); and it never asks in the thread and waits, since nobody reads the thread, so a question travels only as `waiting` (contract 2).
+Two of the interface's limits are contracts, not steps: only the runner merges (contract 4), and a question travels only as a `waiting` report (contract 2).
 
 ## What an mcpfs mount must provide
 
@@ -57,6 +57,5 @@ To replace the job directory and the executables, a per-job mount at `$FACTORY_J
 
 - Serve every "in" file in the table, read-only, for this job alone: `issue.md`, `pack/`, `attempt.md`, `routing.json`, `images/`, `playbook.md`, `worker.md`, `messages/` and `evidence/`.
 - Expose `factory-report` as an executable with `stageReportSchema` as its arguments, the reply on stdout, and a nonzero exit for a refused report; it must answer within mcpfs's 5 s, so it validates and queues, and the outbox delivers.
-- Keep writes in executables, since the mount is read-only.
 - Leave `factory-verify` and `hooks/report.ts` as plain executables outside the mount: a verify runs up to 20 minutes, and hooks belong to the harness.
 - Need nothing else from the environment: the path is the job.
