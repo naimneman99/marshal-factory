@@ -1,5 +1,6 @@
 ---
 extends: bug-fix, feature, opening-a-pr, babysit
+pstack: 0.15.46
 when: Resolving one issue (Linear or GitHub) unattended on a `factory/<KEY>` branch that marshal-factory started, where the first message carries the issue.
 ---
 

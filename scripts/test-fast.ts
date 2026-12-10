@@ -12,6 +12,7 @@ const DB_FREE = [
   "github-source-regressions.ts",
   "local-browser-regressions.ts",
   "migrations-regressions.ts",
+  "playbook-anchors-regressions.ts",
 ];
 
 const env = { ...process.env };
