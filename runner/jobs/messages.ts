@@ -2,6 +2,7 @@ import { PACK_SECTIONS, parseContextPack } from "../../lib/context-pack";
 import { ownerNoteSection } from "../../lib/inbox";
 import { routingSection, type Routing } from "../../lib/routing";
 import { sourceFor } from "../../lib/sources";
+import { errorDetail } from "../queue";
 import type { Job, JobSource } from "../../lib/sources/types";
 
 // The text a job's thread gets at launch, and the source's private images saved next to it.
@@ -66,7 +67,7 @@ export async function withLocalImages(source: JobSource, key: string, text: stri
   try {
     return (await sourceFor(source).localizeImages?.({ key }, text)) ?? text;
   } catch (error) {
-    console.log(JSON.stringify({ at: new Date().toISOString(), event: "images:error", key, error: error instanceof Error ? error.message : String(error) }));
+    console.log(JSON.stringify({ at: new Date().toISOString(), event: "images:error", key, ...errorDetail(error) }));
     return text;
   }
 }
