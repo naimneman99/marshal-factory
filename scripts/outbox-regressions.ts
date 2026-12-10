@@ -51,13 +51,13 @@ const stageEvent = (k: string, eventId: string, over: Record<string, unknown> = 
 // A local stand-in for the deployed ingest function: same auth, same body schema, same projection.
 const SECRET = "test-secret";
 let ingestDown = false;
-const received: string[][] = [];
+const received: FactoryEvent[][] = [];
 const server = await serve(0, async (request) => {
   if (request.headers.get("authorization") !== `Bearer ${SECRET}`) return Response.json({ error: "unauthorized" }, { status: 401 });
   if (ingestDown) return Response.json({ error: "down" }, { status: 503 });
   const parsed = ingestBodySchema.safeParse(await request.json());
   if (!parsed.success) return Response.json({ error: "invalid body" }, { status: 400 });
-  received.push(parsed.data.map((e) => e.eventId));
+  received.push(parsed.data);
   return Response.json(await ingest(db, parsed.data));
 });
 const configPath = join(dir, "config.json");
@@ -90,6 +90,19 @@ const runHook = (input: Record<string, unknown>) =>
     child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`the hook exited ${code}`))));
     child.stdin.end(JSON.stringify(input));
   });
+
+// A call may outlast its flush budget when ingest is slow, so both replies are correct; delivery is checked below it.
+const recorded = (stage: string) => new RegExp(`^Recorded stage ${stage}(\\.|; ingest did not answer, so it is queued and will be delivered later\\.)`);
+// What a call left queued goes with the next report, here a hook call that sends no event of its own.
+// The deadline is far above any ingest latency, so only a backlog that never drains fails it.
+const DELIVERY_DEADLINE_MS = 60_000;
+async function drained() {
+  const deadline = Date.now() + DELIVERY_DEADLINE_MS;
+  while (pending(state).length > 0) {
+    if (Date.now() > deadline) assert.fail(`the outbox still holds ${pending(state).length} events after ${DELIVERY_DEADLINE_MS / 1000} s of reports`);
+    await runHook({ hook_event_name: "PreToolUse", session_id: "outbox-drain", tool_name: "Bash", tool_input: {} });
+  }
+}
 
 function gitRepo(branch: string) {
   const repo = mkdtempSync(join(dir, "repo-"));
@@ -178,10 +191,12 @@ try {
   assert.equal((await row(CODEX)).stage, "queued", "nothing reached ingest");
   ingestDown = false;
   received.length = 0;
-  assert.equal(await first.report({ stage: "implementing", summary: "Adding the flag." }), "Recorded stage implementing.");
-  assert.equal(pending(state).length, 0, "the next call delivered the backlog and its own event");
-  assert.equal(received.length, 1, "in one batch");
-  assert.deepEqual(received[0]!.slice(0, 1), [`mcp-start:${session}`], "oldest first: the opening, then triage, then implementing");
+  assert.match(await first.report({ stage: "implementing", summary: "Adding the flag." }), recorded("implementing"));
+  await drained();
+  const backlog = received[0]!.map((e) => e.eventId);
+  assert.deepEqual(received[0]!.map((e) => (e.kind === "stage" ? e.stage : e.kind)), ["session_start", "triage", "implementing"], "the next call sends the backlog and its own event in one batch, oldest first");
+  assert.equal(backlog[0], `mcp-start:${session}`);
+  assert.ok(received.flat().every((e) => backlog.includes(e.eventId)), "a late answer resends only that batch");
   let job = await row(CODEX);
   assert.deepEqual([job.stage, job.stage_summary, job.session_id], ["implementing", "Adding the flag.", session], "the job moves and links the server's session");
   const stagesOf = async (k: string) => (await db.select().from(events).where(eq(events.job_key, k))).filter((e) => e.kind === "stage").map((e) => (e.payload as { stage: string }).stage);
@@ -191,7 +206,9 @@ try {
 
   const prUrl = `https://github.com/ski043/factory-demo/pull/${stamp}`;
   const prReply = await first.report({ stage: "pr", summary: "PR is up.", prUrl, assessment });
-  assert.match(prReply, /^Recorded stage pr\. Prove the pushed commit with `bun \/\S+\/hooks\/verify\.ts` \(factory-verify\)/, "pr and verifying name this checkout's factory-verify");
+  assert.match(prReply, recorded("pr"));
+  assert.match(prReply, / Prove the pushed commit with `bun \/\S+\/hooks\/verify\.ts` \(factory-verify\)/, "pr and verifying name this checkout's factory-verify");
+  await drained();
   job = await row(CODEX);
   assert.deepEqual([job.stage, job.pr_url, job.merge_assessment?.recommendation], ["pr", prUrl, "handover"], "the PR URL and the merge assessment land like Claude's");
   assert.deepEqual(job.merge_assessment?.confidence, { confident: false, reason: "Proven: n" }, "stored in the current shape");
@@ -201,8 +218,9 @@ try {
 
   // A restarted server opens the same run once and goes on.
   const second = await mcp(codexEnv);
-  assert.equal(await second.report({ stage: "waiting", summary: "Need a decision.", question: "Which API version?" }), "Recorded stage waiting.");
+  assert.match(await second.report({ stage: "waiting", summary: "Need a decision.", question: "Which API version?" }), recorded("waiting"));
   await second.close();
+  await drained();
   job = await row(CODEX);
   assert.deepEqual([job.stage, job.question], ["waiting", "Which API version?"]);
   const opened = await db.select().from(events).where(eq(events.event_id, `mcp-start:${session}`));
@@ -230,6 +248,7 @@ try {
   const post = { hook_event_name: "PostToolUse", session_id: `claude-${CLAUDE}`, cwd: repo, tool_name: REPORT_STAGE_TOOL, tool_use_id: "tu-1", tool_input: { stage: "triage", summary: "Reading." } };
   await runHook(post);
   await runHook(post);
+  await drained();
   assert.deepEqual(await stagesOf(CLAUDE), ["triage"], "the hook's report lands once, however often it fires");
   assert.deepEqual((await db.select().from(runs).where(eq(runs.job_key, CLAUDE))).map((r) => r.session_id), [`claude-${CLAUDE}`], "no second run from the MCP server");
 
@@ -240,7 +259,7 @@ try {
   assert.equal((await row(CLAUDE)).stage, "triage");
   ingestDown = false;
   await runHook({ hook_event_name: "PreToolUse", session_id: `claude-${CLAUDE}`, cwd: repo, tool_name: "Bash", tool_input: {} });
-  assert.equal(pending(state).length, 0);
+  await drained();
   assert.equal((await row(CLAUDE)).stage, "implementing", "delivered by the next hook");
 
   // The runner flushes a sandbox's outbox through its host before hibernating or ending it, and on wake.
