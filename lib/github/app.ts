@@ -33,7 +33,7 @@ export function readAppFile(path = GITHUB_APP_PATH): AppFile {
 }
 
 /**
- * What signs the app's JWT. Vercel has no app file, so it sets GITHUB_APP_ID and
+ * What signs the app's JWT. A panel host without the app file sets GITHUB_APP_ID and
  * GITHUB_APP_PRIVATE_KEY; GitHub takes the app id as the JWT issuer as well as the client id.
  */
 export function appCredentials(env: Record<string, string | undefined> = process.env): Pick<AppFile, "client_id" | "pem"> {

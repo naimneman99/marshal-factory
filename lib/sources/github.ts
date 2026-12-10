@@ -584,7 +584,7 @@ async function liveDeps(label: string): Promise<GithubDeps> {
 }
 
 const runner = createGithubAdapter(() => liveDeps(loadConfig().factory.label));
-// The panel runs on Vercel, with no config file: the App's credentials and the label come from its env.
+// The panel reads its env, not a runner's config: the App's credentials and the label come from there.
 const panel = createGithubAdapter(() => liveDeps(process.env.FACTORY_LABEL ?? "factory"));
 
 export const github: SourceAdapter<"github"> = {

@@ -11,7 +11,7 @@ When the PR is ready, the agent reports whether it is confident it built what th
 The pieces:
 
 - **Core** ([docs/core.md](docs/core.md)): the five contracts the rest serves (job state machine, stage protocol, evidence at head, merge decision, context pack) and the agent interface, each anchored to the line that defines it. Read it first.
-- **Panel** (`app/`, `components/`): a Next.js app on Vercel. Its **Jobs** page shows every job as a board or a list (the header's Board/List switch; the panel remembers your pick), with each run's timeline and cost in a side panel you can expand to full view. **Inbox** lists what needs you: questions, PRs to review, failures. The panel files jobs and approves merges, and installs as an app that receives the factory's notifications. Only the owners can sign in.
+- **Panel** (`app/`, `components/`): a Next.js app served from the live checkout and reached over your tailnet through `tailscale serve`. Its **Jobs** page shows every job as a board or a list (the header's Board/List switch; the panel remembers your pick), with each run's timeline and cost in a side panel you can expand to full view. **Inbox** lists what needs you: questions, PRs to review, failures. The panel files jobs and approves merges, and installs as an app that receives the factory's notifications. Only the owners can sign in.
 - **Ingest Function** (`functions/ingest/`): a Neon Function that receives the Linear and GitHub webhooks and the reporter's events, and writes them to Postgres.
 - **Runner** (`runner/`): a Bun daemon on your Mac, run by launchd (or on Linux, by systemd). It is the only part that touches T3, git and the GitHub API, starts and hibernates the Modal sandboxes, makes every merge, and sends the Web Push notifications.
 - **Reporter** (`hooks/`, `mcp/`): Claude Code hooks and a small MCP server, installed into each target repo. They send the run's progress to the ingest Function.
@@ -24,7 +24,7 @@ Accounts:
 - **Linear**, with a team for factory work and a personal API key.
 - **GitHub**, for the target repo and a GitHub App the setup creates for you.
 - **Neon**, for Postgres, Auth, Realtime and the ingest Function.
-- **Vercel**, for the panel.
+- **Tailscale**, to put the panel on HTTPS for your devices only.
 - Optional: **Modal**, to run jobs in cloud sandboxes ([Running jobs in Modal sandboxes](#running-jobs-in-modal-sandboxes)).
 
 Notifications need nothing more than the panel on HTTPS ([Notifications](#notifications)).
@@ -35,7 +35,7 @@ On the machine that runs the factory:
 - [Bun](https://bun.sh), git, and the [GitHub CLI](https://cli.github.com) signed in (`gh auth login`). Threads push branches and open PRs with your own git and `gh` credentials.
 - Claude Code with the PStack plugin installed.
 - T3 Code, running, with its `t3` command line tool. The installer looks for it at `~/.t3/bin/t3`, then on your `PATH`; `--t3 <path>` names another. It ignores `T3CODE_CLI_PATH`, which a shell inside the T3 desktop app sets to the desktop's own instance.
-- The `neon` CLI, signed in, and the `vercel` CLI.
+- The `neon` CLI, signed in, and the `tailscale` CLI, signed in to your tailnet.
 - `jq` and `openssl`, used by a few commands below.
 
 ## Install
@@ -50,12 +50,11 @@ cd ~/code/marshal-factory
 bun install
 ```
 
-Fork the repo first if you want Vercel to deploy your copy. This checkout is the **live checkout**. The runner, and the hooks installed into your target repos, run code straight from this path. Keep it on `main` and don't move it. Do development work in a separate clone or worktree.
+This checkout is the **live checkout**. The runner, and the hooks installed into your target repos, run code straight from this path. Keep it on `main` and don't move it. Do development work in a separate clone or worktree.
 
-### 2. Change the two values tied to the original setup
+### 2. Change the value tied to the original setup
 
 - `scripts/setup-github-app.ts`: the manifest uses this fork's name (`Instelit Factory (naimneman99)`) and URL. GitHub App names are unique across GitHub, so change the name if GitHub reports it is taken.
-- `lib/migrate-guard.ts`: `PRODUCTION_ENDPOINTS` names the production database endpoint, so a preview build can never migrate production. You fill it in at step 4.
 
 ### 3. Prepare Linear
 
@@ -112,8 +111,6 @@ bun run db:migrate
 
 `.env.local` now also holds `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `NEON_AUTH_BASE_URL`, `NEON_REALTIME_URL`, `NEON_REALTIME_SECRET` and `NEON_FUNCTION_INGEST_BASE_URL`.
 
-Finally, put the production endpoint id into `PRODUCTION_ENDPOINTS` in `lib/migrate-guard.ts`. It is the `ep-…` part of the host in `DATABASE_URL`, without `-pooler`.
-
 ### 5. Write the runner's config
 
 The runner and the reporter read `~/.config/marshal-factory/config.json`:
@@ -154,39 +151,14 @@ bun scripts/install-webhooks.ts
 
 This registers a webhook on your team (Issue and Comment events) that points at the ingest Function, and records its id in the config. Running it again reuses the existing webhook.
 
-### 8. Deploy the panel
-
-Import the repo into Vercel as a Next.js project. `vercel.json` already sets the build command (migration guard, then migrations, then build) and the region. Then:
-
-- Add these environment variables for Production. Mark the secrets as Sensitive.
-  - `DATABASE_URL`, `DATABASE_URL_UNPOOLED`
-  - `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`
-  - `NEON_REALTIME_URL`, `NEXT_PUBLIC_NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`
-  - `FACTORY_OWNER_EMAILS`
-  - `LINEAR_API_KEY`, used by the New job form
-  - `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`, from `~/.config/marshal-factory/github-app.json`, so **Add repository** can list the repos the App reaches
-  - `FACTORY_TEAM_KEY` and `FACTORY_LABEL`, if they differ from `FAC` and `factory`
-  - Optional: `FACTORY_PANEL_SOURCE=github`, so **New job** files GitHub issues through the App instead of Linear issues
-  - Optional: `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, so you can paste a repo's secrets in the panel instead of running a command on the Mac
-  - `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, from `.env.local`, so browsers can subscribe to [notifications](#notifications)
-- Set the Ignored Build Step to `[ -z "$DATABASE_URL" ]`, so previews without a database are skipped. To get previews with their own Neon branch, connect Neon's Vercel integration. Each preview then migrates its own branch, and the migration guard stops any preview that points at production.
-
-Deploy, then add the panel's production URL to Neon Auth's trusted domains; the example uses `https://marshal-factory.vercel.app`, so put your own domain in its place. A new branch has none, and without this sign-up fails with "Create account failed: Invalid origin.":
-
-```sh
-neon neon-auth domain add https://marshal-factory.vercel.app --branch main
-```
-
-Then create your owner account. Sign-up is off by default. The [owner account steps](docs/operations.md#panel-access-and-deploys) turn it on briefly, so you can register with an address from `FACTORY_OWNER_EMAILS` and confirm it with the emailed code.
-
-### 9. Start the runner
+### 8. Start the runner
 
 ```sh
 bun scripts/install-runner.ts
 tail -f ~/Library/Logs/marshal-factory/runner.log
 ```
 
-This installs the LaunchAgent `com.marshal-factory.runner`. It starts at login and restarts if it exits. Within a minute the log shows `realtime` `live` and a `heartbeat`, and your Mac appears under **Machines** in the panel. The runner still needs a repo to work in, which the next section adds.
+This installs the LaunchAgent `com.marshal-factory.runner`. It starts at login and restarts if it exits. Within a minute the log shows `realtime` `live` and a `heartbeat`, and once the panel is up (next step) your Mac shows under **Machines**. The runner still needs a repo to work in, which the next section adds.
 
 On Linux the same command installs the systemd user unit `marshal-factory-runner.service`, and the log is the journal:
 
@@ -197,6 +169,51 @@ loginctl enable-linger $USER
 ```
 
 Without linger, the runner stops when you log out and waits for a login after a reboot; the installer reminds you while it is off.
+
+### 9. Serve the panel
+
+The panel runs from the live checkout, on the machine that runs the runner, and reads the same `.env.local`. `tailscale serve` puts it on HTTPS for the devices on your tailnet and nobody else; sign-in and [notifications](#notifications) both need HTTPS.
+
+```sh
+bun run build
+bun run start -H 127.0.0.1 -p 3000
+tailscale serve --bg 3000
+```
+
+`tailscale serve` prints the panel's address, `https://<machine>.<tailnet>.ts.net`. To keep the panel running on Linux, make it the systemd user unit `marshal-factory-panel.service` instead of the `bun run start` above; [Updating](#updating) rebuilds and restarts that unit after every merge. Save this as `~/.config/systemd/user/marshal-factory-panel.service`, with your checkout's path:
+
+```ini
+[Unit]
+Description=Instelit (marshal-factory) panel
+
+[Service]
+WorkingDirectory=%h/code/marshal-factory
+ExecStart=%h/.bun/bin/bun run start -H 127.0.0.1 -p 3000
+Environment=PATH=%h/.bun/bin:/usr/bin:/bin
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now marshal-factory-panel
+```
+
+On macOS, keep `bun run start` running yourself and rebuild it after each rollout.
+
+Add the panel's address to Neon Auth's trusted domains. A new branch has none, and without this sign-up fails with "Create account failed: Invalid origin.":
+
+```sh
+neon neon-auth domain add https://<machine>.<tailnet>.ts.net --branch main
+```
+
+Then create your owner account. Sign-up is off by default. The [owner account steps](docs/operations.md#panel-access-and-deploys) turn it on briefly, so you can register with an address from `FACTORY_OWNER_EMAILS` and confirm it with the emailed code.
+
+The panel is a plain Next.js app, so another host works too: give it the variables in `.env.local`, plus `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` from `~/.config/marshal-factory/github-app.json` since it has no app file, run `bun run db:migrate` before each build, and add its origin to the trusted domains.
 
 ## Add your repo
 
@@ -287,7 +304,7 @@ The optional `factory` object in `~/.config/marshal-factory/config.json` overrid
 
 [docs/operations.md](docs/operations.md) lists the rest.
 
-If you change the team key or label, also change them in the ingest Function (`FACTORY_TEAM_KEY` and `FACTORY_LABEL`, with the `neon functions deploy` command from step 6) and in Vercel. Then rerun `bun scripts/install-webhooks.ts` for a new team.
+If you change the team key or label, also change them in the ingest Function (`FACTORY_TEAM_KEY` and `FACTORY_LABEL`, with the `neon functions deploy` command from step 6) and in `.env.local`, then rebuild the panel. Then rerun `bun scripts/install-webhooks.ts` for a new team.
 
 ## Running jobs in Modal sandboxes
 
@@ -308,7 +325,7 @@ Then set **Run jobs on** to Modal in the panel's Settings, which shows anything 
 The panel notifies your phone and desktop when a job needs you, and when the factory merges or reverts on its own. It uses Web Push: you install the panel as an app on each device, and a runner sends the notifications. A notification only tells you; tapping it opens the job's item in the panel, where you act.
 
 1. **Keys.** Step 4 put a VAPID key pair in `.env.local` (`bun scripts/vapid-keys.ts mailto:you@example.com` prints a new one). Every runner's `.env.local` needs the same `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`, so copy them to your partner's checkout, and the panel needs the public key as `NEXT_PUBLIC_VAPID_PUBLIC_KEY`. Restart each runner after adding them. Any runner with the keys sends, and two runners never send the same notification twice.
-2. **HTTPS.** Browsers only subscribe on a secure origin. Vercel's URL is one; to serve the panel from your own machine instead, run it with `bun run build && bun run start` and put `tailscale serve --bg 3000` in front, which serves it at `https://<machine>.<tailnet>.ts.net` to your tailnet. Add that origin to Neon Auth's trusted domains as in step 8.
+2. **HTTPS.** Browsers only subscribe on a secure origin. The panel behind `tailscale serve` ([step 9](#9-serve-the-panel)) is one; `localhost` works while developing.
 3. **Install.** On each device, open the panel and install it: on an iPhone or iPad, **Share** → **Add to Home Screen**, then open it from the Home Screen (iOS delivers web notifications only to Home Screen apps); on Android, **Install app** in Chrome's menu; on a desktop, the install button in Chrome's or Edge's address bar, or **File** → **Add to Dock** in Safari. Desktop browsers also notify without installing.
 4. **Enable.** In **Settings** → **Notifications**, turn on **This device** and allow notifications. Choose what it hears about: **My jobs and unassigned ones**, or **All jobs**, to back up your partner. Pick your events and optional quiet hours, **Save**, then **Send test**.
 
@@ -322,7 +339,7 @@ After a merge to `main`, update the live checkout with:
 bun scripts/rollout.ts
 ```
 
-It waits for Vercel's production deploy (which runs the migrations), stops the runner, pulls, migrates, redeploys the ingest Function and rebuilds the sandbox image when they changed, and starts the runner again. [docs/operations.md](docs/operations.md#rolling-out-a-merge) has the steps and the opt-in canary.
+It stops the runner, pulls, migrates, rebuilds and restarts the panel when this machine serves it, redeploys the ingest Function and rebuilds the sandbox image when they changed, and starts the runner again. [docs/operations.md](docs/operations.md#rolling-out-a-merge) has the steps and the opt-in canary.
 
 With runners on several machines, roll out on each. A runner whose database has a migration its checkout lacks claims and launches nothing new until it is rolled out; it still watches and stops the jobs it holds, logs `version:behind`, and **Machines** shows it in red.
 
@@ -332,7 +349,7 @@ With runners on several machines, roll out on each. A runner whose database has 
 - **An issue isn't picked up.** Check that it is in your team (`teamKey`), has the label, and is in an unstarted state such as Todo. Also check that **Repositories** lists at least one repo or `factory.repos` isn't empty, and that the Linear webhook exists under Linear → Settings → API. The runner also polls every 90 seconds, so a missed webhook only delays the job.
 - **Machine shows offline.** The runner isn't sending heartbeats. Check `launchctl list | grep marshal-factory` (Linux: `systemctl --user status marshal-factory-runner`), then the log. Run `bun runner/index.ts --once` in the live checkout to do one pass by hand and see its output.
 - **Sign-up fails with "Invalid origin."** Neon Auth only accepts sign-ups from its trusted domains, and the panel's domain isn't one of them. Run `neon neon-auth domain add https://<your panel domain> --branch main`, then sign up again. See [the owner account steps](docs/operations.md#panel-access-and-deploys).
-- **The board has no live updates.** Check the three Realtime variables in Vercel. Previews never subscribe to live updates; only production does.
+- **The board has no live updates.** Check the three Realtime variables in `.env.local`, then rebuild the panel: `NEXT_PUBLIC_NEON_REALTIME_URL` is fixed at build time.
 - **No notifications arrive.** **Settings** → **Notifications** says when no runner has the VAPID keys, when one sends with another key than the panel's, and when a device is paused after repeated failures. On an iPhone, the panel must be opened from the Home Screen. A runner logs each pass as its `notify` step, with any push service's refusal.
 - **A run has no stages or costs.** The target repo's hooks aren't reaching ingest. Check that the files from `install-target` are on the repo's `main`, and that `secret` in your config equals `FACTORY_INGEST_SECRET` in the Function.
 - **You moved the live checkout.** `~/.local/share/marshal-factory` and the LaunchAgent or systemd unit hold its old path. Run `install-runner` again, which relinks it.
