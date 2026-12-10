@@ -1,0 +1,37 @@
+# The independent run of the repo's checks: the same planner factory-verify uses, on GitHub's
+# machines, so a merge needs the agent's evidence and this check to agree. The recipe
+# (.factory/setup.json) is the only list of checks; this file holds none of its own.
+name: factory-checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-checks-${{ github.ref }}
+  # A newer push supersedes a PR's run; every commit on main keeps its verdict for the post-merge watch.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  factory-checks:
+    name: factory-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # Toolchain: the one step another repo replaces. hooks/verify.ts runs on bun with this repo's
+      # dependencies, and the frozen lockfile keeps the install from touching tracked files, which
+      # would mark the run dirty.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+
+      # Recipe: the checks factory-verify plans, nothing reported. Exits non-zero on any failed
+      # check or a dirty tree.
+      - run: bun hooks/verify.ts --no-post
