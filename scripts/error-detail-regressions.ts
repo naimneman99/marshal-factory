@@ -4,6 +4,9 @@ import type { RunnerContext } from "../runner/context";
 // Runs with no database: the intents query goes to a closed port and fails the way a dropped Neon
 // connection does, as Drizzle's "Failed query: ..." with pg's reason only in `cause`.
 process.env.DATABASE_URL = "postgres://runner:x@127.0.0.1:1/factory";
+// Test mode gives loadConfig its fixed test config, so the suite needs no config file, and a call
+// that slips past to a live service throws.
+process.env.FACTORY_TEST_BRANCH_ID ??= "error-detail-standalone";
 
 const { log } = await import("../runner/context");
 const { serialQueue } = await import("../runner/queue");
