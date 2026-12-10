@@ -1,7 +1,7 @@
 import "./test-guard";
 import assert from "node:assert/strict";
 import { costSplit, knownCostUsd } from "../lib/pricing";
-import { LEAD, OTHER, priceSlices, spendBreakdown, spendTotals, UNSLICED, unslicedRun, type SliceInput } from "../lib/spend-breakdown";
+import { LEAD, OTHER, priceSlices, runSlices, spendBreakdown, spendTotals, sumSpend, UNSLICED, unslicedRun, type SliceInput } from "../lib/spend-breakdown";
 
 const M = 1_000_000;
 const tokens = (t: { input?: number; output?: number; read?: number; write?: number; hour?: number }) => ({
@@ -132,5 +132,17 @@ assert.deepEqual(
   "an unsliced run counts its lead and each launched agent at their totals",
 );
 assert.ok(unsliced.every((s) => s.stage === UNSLICED), "under a stage that says it was not sliced");
+
+// --- a report's runs: sliced ones price from their slices, the rest from their totals
+const mixed = runSlices(
+  [
+    { session_id: "sliced", model: "claude-opus-5-5", ...tokens({ output: 9 * M }) },
+    { session_id: "old", model: "claude-opus-5-5", ...tokens({ output: M }) },
+  ],
+  [],
+  [{ session_id: "sliced", agent_id: "", stage: "pr", model: "claude-opus-5-5", effort: "", turns: 1, ...tokens({ output: 2 * M }) }],
+);
+assert.deepEqual(mixed.unsliced.map((r) => r.session_id), ["old"], "only the run without slices is unsliced");
+assert.equal(sumSpend(priceSlices(mixed.slices, [])).total, 60, "a sliced run counts its slices, not its totals");
 
 console.log("spend regressions passed");

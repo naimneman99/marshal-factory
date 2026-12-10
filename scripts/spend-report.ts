@@ -20,7 +20,7 @@ if (Number.isNaN(since.getTime())) {
 process.loadEnvFile(".env.local");
 const { db } = await import("../db/client");
 const { agents, runs, spendSlices } = await import("../db/schema");
-const { groupSpend, LEAD, priceSlices, spendTotals, sumSpend, unslicedRun } = await import("../lib/spend-breakdown");
+const { groupSpend, LEAD, priceSlices, runSlices, spendTotals, sumSpend } = await import("../lib/spend-breakdown");
 type Spend = import("../lib/spend-breakdown").Spend;
 type SpendGroup = import("../lib/spend-breakdown").SpendGroup;
 
@@ -38,9 +38,7 @@ try {
       ])
     : [[], []];
 
-  const sliced = new Set(sliceRows.map((s) => s.session_id));
-  const unsliced = jobRuns.filter((r) => !sliced.has(r.session_id));
-  const slices = [...sliceRows, ...unsliced.flatMap((r) => unslicedRun(r, agentRows.filter((a) => a.session_id === r.session_id)))];
+  const { slices, unsliced } = runSlices(jobRuns, agentRows, sliceRows);
   const priced = priceSlices(slices, agentRows);
 
   const jobOf = new Map(jobRuns.map((r) => [r.session_id, r.job_key!]));
