@@ -16,10 +16,10 @@ const VERIFY_HINT = `Prove the pushed commit with \`${VERIFY_COMMAND}\` (factory
 const VERIFY_STAGES = new Set<StageReport["stage"]>(["verifying", "pr"]);
 
 /**
- * The stage event and its screenshots, opened by a session_start when `opening`. The ids depend only
- * on the session, the time and the report, so the tool and the executable can't fork one report.
+ * The stage event and its screenshots, opened by a session_start when `opening`. The stage id hashes
+ * the time, so one report sent twice, through either path, makes two stage events.
  */
-export function stageEvents(identity: McpIdentity, report: StageReport, at: number, opening: boolean, cwd: string): FactoryEvent[] {
+function stageEvents(identity: McpIdentity, report: StageReport, at: number, opening: boolean, cwd: string): FactoryEvent[] {
   const { jobKey, branch, sessionId, repo } = identity;
   const stage: FactoryEvent = {
     eventId: createHash("sha256").update(`mcp\n${sessionId}\n${at}\n${JSON.stringify(report)}`).digest("hex"),
