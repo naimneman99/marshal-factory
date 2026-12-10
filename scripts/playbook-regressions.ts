@@ -133,5 +133,17 @@ const issueSkill = readFileSync(join(root, "skills/factory-issue/SKILL.md"), "ut
 assert.ok(issueSkill.includes("schema, service, handler and view") && issueSkill.includes("propose Stages"), "the issue skill proposes Stages for a ticket that spans layers");
 assert.ok(issueSkill.includes("sized to finish well under 70 implementer turns"), "each proposed stage fits one fresh implementer");
 
+// docs/core.md anchors the contracts by `path:line`; a moved line must fail here, not mislead a reader.
+const anchors = [...readFileSync(join(root, "docs/core.md"), "utf8").matchAll(/`([\w./-]+):(\d+)`(?: \(`([^`]+)`\))?/g)];
+assert.ok(anchors.length >= 20, `docs/core.md anchors its contracts and channels by path:line (found ${anchors.length})`);
+for (const [anchor, path, line, symbol] of anchors) {
+  const file = join(root, path!);
+  assert.ok(existsSync(file), `docs/core.md: ${anchor} names a missing file`);
+  const lines = readFileSync(file, "utf8").split("\n");
+  const n = Number(line);
+  assert.ok(n >= 1 && n <= lines.length, `docs/core.md: ${anchor} is past the end of ${path} (${lines.length} lines)`);
+  if (symbol) assert.ok(lines[n - 1]!.includes(symbol), `docs/core.md: ${path}:${line} no longer holds ${symbol}`);
+}
+
 console.log("playbook regressions passed");
 process.exit(0);

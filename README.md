@@ -10,6 +10,7 @@ When the PR is ready, the agent reports whether it is confident it built what th
 
 The pieces:
 
+- **Core** ([docs/core.md](docs/core.md)): the five contracts the rest serves (job state machine, stage protocol, evidence at head, merge decision, context pack) and the agent interface, each anchored to the line that defines it. Read it first.
 - **Panel** (`app/`, `components/`): a Next.js app on Vercel. Its **Jobs** page shows every job as a board or a list (the header's Board/List switch; the panel remembers your pick), with each run's timeline and cost in a side panel you can expand to full view. **Inbox** lists what needs you: questions, PRs to review, failures. The panel files jobs and approves merges, and installs as an app that receives the factory's notifications. Only the owners can sign in.
 - **Ingest Function** (`functions/ingest/`): a Neon Function that receives the Linear and GitHub webhooks and the reporter's events, and writes them to Postgres.
 - **Runner** (`runner/`): a Bun daemon on your Mac, run by launchd (or on Linux, by systemd). It is the only part that touches T3, git and the GitHub API, starts and hibernates the Modal sandboxes, makes every merge, and sends the Web Push notifications.
