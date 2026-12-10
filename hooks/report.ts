@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { stageReportSchema, type FactoryEvent } from "../lib/events";
 import { parseBranch, REPORT_STAGE_TOOL } from "../lib/factory";
 import { localHost } from "../lib/host";
+import { JOB_ENV_HOOK, jobDirExport } from "../lib/job-dir";
 import { readIngestTarget, reportEvents } from "../lib/outbox";
 import { screenshotEvents, unreadable } from "../lib/screenshot-files";
 import { rememberSessionBranch, sessionBranch } from "../lib/session-branch";
@@ -253,8 +254,16 @@ async function main() {
   if (flushed?.error && process.env.REPORT_DEBUG) console.error(flushed.error);
 }
 
+/** Its own process, so a failed export never costs the session_start event the reporter sends. */
+async function exportJobDir() {
+  const input = JSON.parse(readFileSync(0, "utf8")) as HookInput;
+  const branch = await sh("git", ["-C", str(input.cwd) ?? process.cwd(), "rev-parse", "--abbrev-ref", "HEAD"]);
+  const exported = jobDirExport(process.env, parseBranch(branch), existsSync);
+  if (exported) appendFileSync(process.env.CLAUDE_ENV_FILE!, exported);
+}
+
 // A reporting failure must never disturb the session.
-await main().catch((error) => {
+await (process.argv[2] === JOB_ENV_HOOK ? exportJobDir() : main()).catch((error) => {
   if (process.env.REPORT_DEBUG) console.error(error);
 });
 process.exit(0);

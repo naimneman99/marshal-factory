@@ -194,10 +194,10 @@ export const MAX_RETRY_NOTE_CHARS = 4_000;
 export const retryDetailSchema = z.object({ actor: z.string(), attempt: z.number().int().positive(), note: z.string() });
 export type RetryDetail = z.infer<typeof retryDetailSchema>;
 
-/** The note as the next attempt's launch message gives it; null when the owner left none or it belongs to another attempt. */
-export function ownerNoteSection(job: Pick<JobRow, "attempt" | "attempt_note">): string | null {
+/** The owner's note for this attempt, trimmed; null when the owner left none or it belongs to another attempt. */
+export function ownerNote(job: Pick<JobRow, "attempt" | "attempt_note">): string | null {
   const note = job.attempt_note;
-  return note && note.attempt === job.attempt && note.text.trim() ? `## Owner's note for this attempt\n\n${note.text.trim()}` : null;
+  return note && note.attempt === job.attempt && note.text.trim() ? note.text.trim() : null;
 }
 
 /**
