@@ -67,15 +67,16 @@ export function normalizeAssessment(a: AssessmentInput): MergeAssessment {
 }
 
 /**
- * A stored row without confidence was reported as six checks, which are no longer read: its
- * recommendation stands for confidence, so the panel shows it and the merge decision weighs it.
+ * An assessment as stored, in a job row or a pr event. One without confidence was reported as six
+ * checks, which are no longer read: its recommendation stands for confidence, so the panel shows it
+ * and the merge decision weighs it.
  */
-const storedSchema = z.object({ ...fields, confidence: confidenceSchema.optional() });
+export const storedAssessmentSchema = z.object({ ...fields, confidence: confidenceSchema.optional() });
 const UNSTATED = "Reported in an older shape that gave no reason.";
 
 /** A stored assessment, or null when it isn't one. Never throws. */
 export function parseAssessment(value: unknown): MergeAssessment | null {
-  const parsed = storedSchema.safeParse(value);
+  const parsed = storedAssessmentSchema.safeParse(value);
   if (!parsed.success) return null;
   const { confidence, ...a } = parsed.data;
   const confident = a.recommendation === "merge";

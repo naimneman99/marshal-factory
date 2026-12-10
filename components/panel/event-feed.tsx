@@ -1,11 +1,11 @@
 import type { EventRow } from "@/db/schema";
-import { eventSchema } from "@/lib/events";
+import { storedEventSchema } from "@/lib/events";
 import { shortSha } from "@/lib/evidence";
 import { shortId } from "./format";
 import { Time } from "./time";
 
 function summarize(payload: unknown, kind: string) {
-  const parsed = eventSchema.safeParse(payload);
+  const parsed = storedEventSchema.safeParse(payload);
   if (!parsed.success) return { who: kind, text: "" };
   const e = parsed.data;
   switch (e.kind) {

@@ -1,10 +1,10 @@
 import type { EventRow } from "@/db/schema";
-import { eventSchema, type FactoryEvent, type Stage } from "@/lib/events";
+import { storedEventSchema, type Stage, type StoredEvent } from "@/lib/events";
 import { cn } from "@/lib/utils";
 import { MAIN_PATH, STAGE_META } from "./stages";
 import { Time } from "./time";
 
-type StageEvent = Extract<FactoryEvent, { kind: "stage" }>;
+type StageEvent = Extract<StoredEvent, { kind: "stage" }>;
 type Report = { event: StageEvent; refusal: string | null };
 
 type Step = {
@@ -42,7 +42,7 @@ const SETTLED: readonly Stage[] = ["waiting", "merged", "failed"];
 /** The job's stage reports, newest on top. `live` makes the current stage breathe while its session works. */
 export function StageTimeline({ events, live = false }: { events: readonly EventRow[]; live?: boolean }) {
   const reports = events.flatMap((row) => {
-    const parsed = eventSchema.safeParse(row.payload);
+    const parsed = storedEventSchema.safeParse(row.payload);
     return parsed.success && parsed.data.kind === "stage" ? [{ event: parsed.data, refusal: row.refusal }] : [];
   });
   if (reports.length === 0) {
