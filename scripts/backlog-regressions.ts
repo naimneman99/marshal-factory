@@ -268,8 +268,6 @@ const repo = (name: string, over: Partial<RepoSettingsRow> = {}): RepoSettingsRo
   effort: null,
   execution: null,
   autonomy: "off",
-  protected_paths: null,
-  max_changed_lines: null,
   require_bugbot: true,
   key_prefix: null,
   queue_when_unblocked: false,
