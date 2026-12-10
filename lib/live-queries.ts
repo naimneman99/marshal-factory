@@ -6,19 +6,14 @@ import { agents, auditLog, backlogIssues, events, jobEvidence, jobs, machines, r
 import { isJobKey } from "@/lib/factory";
 import type { JobId } from "@/lib/sources/shapes";
 import { assertOwner } from "@/lib/auth/server";
-import { liveUpdates } from "@/lib/live-mode";
 
-const createPanelRealtime = () =>
-  createRealtime({
-    secret: process.env.NEON_REALTIME_SECRET!,
-    db: new URL(process.env.DATABASE_URL!).pathname.slice(1),
-    adapter: drizzleAdapter(),
-  });
+const realtime = createRealtime({
+  secret: process.env.NEON_REALTIME_SECRET!,
+  db: new URL(process.env.DATABASE_URL!).pathname.slice(1),
+  adapter: drizzleAdapter(),
+});
 
-type SealableQuery = Parameters<ReturnType<typeof createPanelRealtime>["seal"]>[0]["query"];
-
-// A preview build has no Realtime secret, and createRealtime rejects a missing one.
-const realtime = liveUpdates ? createPanelRealtime() : null;
+type SealableQuery = Parameters<typeof realtime.seal>[0]["query"];
 
 export const RUN_LIMIT = 200;
 export const AGENT_OVERVIEW_LIMIT = 1000;
@@ -153,17 +148,13 @@ export async function load<Q extends SealableQuery>(
   query: Q,
 ) {
   await assertOwner();
-  const [initialData, sealedQuery] = await Promise.all([
-    query,
-    realtime ? realtime.seal({ query }) : null,
-  ]);
+  const [initialData, sealedQuery] = await Promise.all([query, realtime.seal({ query })]);
   return { initialData, sealedQuery };
 }
 
 /** Answers a live route's renewal with a fresh seal of the same query. */
 export async function sealedResponse(query: SealableQuery) {
   await assertOwner();
-  if (!realtime) return Response.json({ error: "Live updates are off" }, { status: 404 });
   return Response.json(await realtime.seal({ query }), {
     headers: { "Cache-Control": "no-store" },
   });

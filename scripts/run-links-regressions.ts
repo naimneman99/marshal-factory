@@ -7,8 +7,8 @@ const OWNER = "owner@example.com";
 process.env.FACTORY_OWNER_EMAILS = OWNER;
 process.env.NEON_AUTH_BASE_URL ??= "https://auth.invalid/neondb/auth";
 process.env.NEON_AUTH_COOKIE_SECRET ??= "x".repeat(32);
-process.env.NEXT_PUBLIC_LIVE_UPDATES = "off";
-delete process.env.NEON_REALTIME_SECRET;
+// Sealing a query needs a well-formed Realtime secret, not a real one: nothing here subscribes.
+process.env.NEON_REALTIME_SECRET ??= `nrt_live_1${Buffer.alloc(32, 7).toString("base64url")}`;
 
 const CODEX = "mcp:factory/FAC-61";
 for (const id of [CODEX, "mcp:factory/FAC-10-a2", "evidence:factory/FAC-10-a2", "5f0c1e2a-9b7d-4c3e-8a1f-2d6b7c8e9f01", "mcp:factory/FAC-7"]) {
@@ -49,10 +49,8 @@ const routes = {
 };
 for (const [feed, route] of Object.entries(routes)) {
   const call = (path: string) => route.POST(new Request(new URL(path, "http://localhost:3007"), { method: "POST" }));
-  // With live updates off, getting past the id check ends at the seal, which answers 404.
   const resolved = await call(runFeedPath(feed as keyof typeof routes, CODEX));
-  assert.equal(resolved.status, 404, `the ${feed} route accepts ${CODEX}`);
-  assert.deepEqual(await resolved.json(), { error: "Live updates are off" });
+  assert.equal(resolved.status, 200, `the ${feed} route accepts ${CODEX}`);
   for (const bad of [`/api/live/runs/${feed}`, `/api/live/runs/${feed}?session=a%20b`]) {
     const rejected = await call(bad);
     assert.equal(rejected.status, 400, `the ${feed} route refuses ${bad}`);

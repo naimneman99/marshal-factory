@@ -3,8 +3,8 @@ import { readAppFile } from "./lib/github/app";
 
 export default defineConfig({
   auth: true,
-  // Browsers may only open live feeds from the panel itself; sealed queries are still owner-only.
-  preview: { realtime: { allowedOrigins: ["https://marshal-factory.vercel.app", "http://localhost:3007"] } },
+  // The panel's tailnet address differs per machine; the sealed query is the credential, and only the owner gets one.
+  preview: { realtime: { allowedOrigins: ["*"] } },
   functions: {
     ingest: {
       name: "factory ingest",

@@ -6,7 +6,7 @@ You label an issue in Linear, or file one from the panel. A runner on your Mac p
 
 When the PR is ready, the agent reports whether it is confident it built what the issue asked for. In repos you switch to **Merge when confident**, the factory merges every PR the agent is confident about and that clears the hard limits (green checks, no conflicts, no open Bugbot findings, checks verified at the PR head), and reverts a merge that turns main red. Everything else is handed to you to review and merge from the panel or GitHub ([Merge decisions](docs/operations.md#merge-decisions)).
 
-![The whole factory: sources, Neon, your Mac, Modal, Vercel and GitHub, with the numbered path one ticket takes](docs/images/factory-diagram.jpg)
+![The whole factory: sources, Neon, your Mac, Modal and GitHub, with the numbered path one ticket takes](docs/images/factory-diagram.jpg)
 
 The pieces:
 
