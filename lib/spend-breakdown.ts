@@ -150,3 +150,16 @@ export function unslicedRun(run: RunTokens, agents: readonly AgentTokens[]): Sli
   // An agent with no id never launched, so it has no tokens either.
   return [slice("", run, ""), ...agents.flatMap((a) => (a.agent_id ? [slice(a.agent_id, a, a.effort ?? "")] : []))];
 }
+
+/**
+ * Every run's slices to price: its spend_slices rows, or, for a run recorded before slices existed,
+ * its runs/agents totals (unslicedRun). Returns the runs priced that way too, so a report can mark them.
+ */
+export function runSlices<R extends RunTokens>(runs: readonly R[], agents: readonly AgentTokens[], slices: readonly SliceInput[]) {
+  const sliced = new Set(slices.map((s) => s.session_id));
+  const unsliced = runs.filter((r) => !sliced.has(r.session_id));
+  return {
+    slices: [...slices, ...unsliced.flatMap((r) => unslicedRun(r, agents.filter((a) => a.session_id === r.session_id)))],
+    unsliced,
+  };
+}
