@@ -38,9 +38,3 @@ export async function branchCosts(db: Reader, branches: readonly string[], overr
   for (const [branch, cost] of Object.entries(costs)) if (!recorded.has(branch)) cost.known = false;
   return costs;
 }
-
-/** USD per factory branch, counting unpriced tokens as 0. */
-export async function branchSpend(db: Reader, branches: readonly string[], overrides?: PricingOverrides) {
-  const costs = await branchCosts(db, branches, overrides);
-  return Object.fromEntries(Object.entries(costs).map(([branch, { usd }]) => [branch, usd]));
-}

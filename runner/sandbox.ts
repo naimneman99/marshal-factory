@@ -35,7 +35,7 @@ import { readHarnesses } from "../lib/t3-state";
 import { PAIRING_TTL_MINUTES, pairingSchema, type T3Pairing } from "../lib/t3-pairing";
 import { codexReportEnv } from "../lib/report-identity";
 import { inTestMode } from "../lib/test-mode";
-import { implementerAgents, implementerSource, json, reportServer, wiredRoots, withHooks, withServer, type Json } from "../lib/target-wiring";
+import { implementerAgents, implementerSource, json, reportServer, withHooks, withServer, type Json } from "../lib/target-wiring";
 import { stableRoot } from "../lib/factory-root";
 
 // A job's Modal sandbox: what it is created with and how it is set up before its thread starts.
@@ -266,19 +266,13 @@ export async function setupSandbox(host: JobHost, setup: SandboxSetup, codexMode
 
 /**
  * T3 cuts each thread's worktree from origin/main, so the repo's committed wiring is what the
- * thread sees. It names the stable root, linked here to the sandbox's copy as on every machine;
- * a repo wired before that names some runner's checkout instead, and each such path becomes a link
- * too. User-level wiring covers a repo that commits none.
+ * thread sees. It names the stable root, linked here to the sandbox's copy as on every machine.
+ * User-level wiring covers a repo that commits none.
  */
 async function wire(host: JobHost) {
   const stable = stableRoot(SANDBOX_HOME);
   await host.run("mkdir", ["-p", dirname(stable)], { timeoutMs: 30_000 });
   await host.run("ln", ["-sfn", FACTORY_ROOT, stable], { timeoutMs: 30_000 });
-  const committed = wiredRoots(await host.readFile(`${REPO_DIR}/.claude/settings.json`), await host.readFile(`${REPO_DIR}/.mcp.json`));
-  for (const root of committed.filter((r) => r.startsWith("/") && r !== FACTORY_ROOT)) {
-    await host.run("mkdir", ["-p", root.slice(0, root.lastIndexOf("/")) || "/"], { timeoutMs: 30_000 });
-    await host.run("ln", ["-sfn", FACTORY_ROOT, root], { timeoutMs: 30_000 });
-  }
   const parse = (text: string | null): Json => (text ? (JSON.parse(text) as Json) : {});
   const userSettings = `${SANDBOX_HOME}/.claude/settings.json`;
   const userConfig = `${SANDBOX_HOME}/.claude.json`;

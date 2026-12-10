@@ -90,7 +90,7 @@ export function appendEvent(
   return { file: name, pending: names.length - dropped.length, dropped };
 }
 
-export type Delivery = { kind: "delivered"; spend?: Record<string, number> } | { kind: "rejected"; reason: string } | { kind: "failed"; reason: string };
+export type Delivery = { kind: "delivered" } | { kind: "rejected"; reason: string } | { kind: "failed"; reason: string };
 export type Send = (events: FactoryEvent[], timeoutMs: number) => Promise<Delivery>;
 
 const TEST_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -107,7 +107,9 @@ export const httpSend =
         body: JSON.stringify(events),
         signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
       });
-      if (res.ok) return { kind: "delivered", spend: ((await res.json()) as { spend?: Record<string, number> }).spend };
+      // Nothing in the reply is read; cancelling the body frees the connection.
+      await res.body?.cancel();
+      if (res.ok) return { kind: "delivered" };
       const reason = `ingest answered ${res.status}`;
       return res.status === 400 ? { kind: "rejected", reason } : { kind: "failed", reason };
     } catch (error) {
@@ -123,8 +125,6 @@ export type FlushResult = {
   left: number;
   /** Event ids ingest refused that could not be moved aside; they stay queued and the flush goes on. */
   stuck: string[];
-  /** Ingest's spend per branch, merged over the batches. */
-  spend: Record<string, number>;
   error?: string;
 };
 
@@ -138,16 +138,15 @@ type Queued = { name: string; event: FactoryEvent };
 export async function flushOutbox(fs: OutboxFs, state: string, send: Send, { budgetMs, batchSize = 50, maxChars = MAX_BATCH_CHARS }: { budgetMs: number; batchSize?: number; maxChars?: number }): Promise<FlushResult> {
   const deadline = Date.now() + budgetMs;
   const dir = outboxDir(state);
-  const result: FlushResult = { delivered: 0, rejected: [], left: 0, stuck: [], spend: {} };
+  const result: FlushResult = { delivered: 0, rejected: [], left: 0, stuck: [] };
   if (!(await fs.exists(dir))) return result;
   const names = (await fs.list(dir)).filter((name) => name.endsWith(".json")).sort();
   result.left = names.length;
 
-  const settle = async (batch: Queued[], delivery: Extract<Delivery, { kind: "delivered" }>) => {
+  const settle = async (batch: Queued[]) => {
     for (const { name } of batch) await fs.remove(join(dir, name));
     result.delivered += batch.length;
     result.left -= batch.length;
-    Object.assign(result.spend, delivery.spend);
   };
   // A refused event never delivers, so one that cannot be moved aside stays queued without holding back the events after it.
   const setAside = async ({ name, event }: Queued) => {
@@ -183,7 +182,7 @@ export async function flushOutbox(fs: OutboxFs, state: string, send: Send, { bud
     const delivery = await send(batch.map((q) => q.event), deadline - Date.now());
     switch (delivery.kind) {
       case "delivered":
-        await settle(batch, delivery);
+        await settle(batch);
         break;
       case "rejected":
         if (batch.length === 1) {
@@ -192,7 +191,7 @@ export async function flushOutbox(fs: OutboxFs, state: string, send: Send, { bud
         }
         for (const one of batch) {
           const alone = await send([one.event], deadline - Date.now());
-          if (alone.kind === "delivered") await settle([one], alone);
+          if (alone.kind === "delivered") await settle([one]);
           else if (alone.kind === "rejected") await setAside(one);
           else return { ...result, error: alone.reason };
         }

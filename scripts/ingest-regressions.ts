@@ -5,6 +5,7 @@ import { eq, inArray } from "drizzle-orm";
 const { db } = await import("../db/client");
 const { agents, events, jobs, runs, spendSlices } = await import("../db/schema");
 const { ingest } = await import("../lib/ingest");
+const { branchCosts } = await import("../lib/spend");
 const { eventSchema } = await import("../lib/events");
 const { linearJob } = await import("./fixtures");
 
@@ -64,25 +65,27 @@ try {
   assert.equal(s.status, "idle", "stage reports leave the status alone");
 
   const bigUsage = { ...usage, input: 1_000_000, output: 2 };
-  const result = await ingest(db, [ev(20, { kind: "usage", at: t0 + 42_000, usage: bigUsage })]);
+  await ingest(db, [ev(20, { kind: "usage", at: t0 + 42_000, usage: bigUsage })]);
+  const spent = async () => (await branchCosts(db, [`factory/${key}`]))[`factory/${key}`]?.usd ?? 0;
   const [u] = await db.select().from(runs).where(eq(runs.session_id, run));
   assert.equal(u.input_tokens, 1_000_000, "a usage snapshot raises the run's tokens mid-turn");
   assert.equal(u.status, "idle", "a usage snapshot leaves the status alone");
-  assert.ok((result.spend[`factory/${key}`] ?? 0) >= 2, "ingest answers with the spend of the branch, one attempt at the job");
+  assert.ok((await spent()) >= 2, "the snapshot counts toward the branch's spend, one attempt at the job");
 
   const subUsage = { ...usage, input: 500_000, model: "claude-sonnet-5-5" };
-  const before = result.spend[`factory/${key}`]!;
-  const running = await ingest(db, [
+  const before = await spent();
+  await ingest(db, [
     ev(21, { kind: "usage", at: t0 + 43_000, usage: bigUsage, agents: [{ agentId: `${run}-sub`, toolUseId: `${run}-tu-sub`, usage: subUsage }] }),
   ]);
   const [sub] = await db.select().from(agents).where(eq(agents.agent_id, `${run}-sub`));
   assert.equal(sub.status, "running", "a subagent seen only in a usage snapshot stays running");
   assert.equal(sub.tool_use_id, `${run}-tu-sub`, "the snapshot links the agent to its Agent tool call");
-  assert.ok(running.spend[`factory/${key}`]! > before + 0.9, "a running subagent counts toward the job's spend");
-  const stopped = await ingest(db, [
+  const running = await spent();
+  assert.ok(running > before + 0.9, "a running subagent counts toward the job's spend");
+  await ingest(db, [
     ev(22, { kind: "agent_stop", at: t0 + 44_000, agentId: `${run}-sub`, status: "completed", usage: subUsage }),
   ]);
-  assert.equal(stopped.spend[`factory/${key}`], running.spend[`factory/${key}`], "its SubagentStop does not count it twice");
+  assert.equal(await spent(), running, "its SubagentStop does not count it twice");
 
   await ingest(db, [
     ev(11, { kind: "stage", at: t0 + 50_000, stage: "waiting", summary: "blocked", question: "Which breakpoint?" }),

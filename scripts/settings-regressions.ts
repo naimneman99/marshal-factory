@@ -108,11 +108,11 @@ const sandbox = (t3Version: string, claude: boolean) => ({
   codexSlots: 1,
   image: true,
   imageInfo: { t3Version, builtAt: "2026-10-26T10:00:00.000Z", factoryCommit: "abc1234" },
-  pinnedT3Version: "0.1.4",
+  pinnedVersions: { t3: "0.1.4" },
 });
 const outdatedImage = sandbox("0.1.3", true);
 const currentImage = sandbox("0.1.4", false);
-assert.equal(imageOutdated(outdatedImage), true, "an older runner that reports only T3 is compared on T3");
+assert.equal(imageOutdated(outdatedImage), true, "an image on another T3 version is outdated");
 assert.equal(imageOutdated(currentImage), false);
 const pinned = { t3: "0.1.4", claudeCode: "2.1.310", codex: "0.164.0", playwrightMcp: "0.0.83", pstack: "0.9.69@614d2f9791dd" };
 const pinnedRunner = (versions: Record<string, string> | undefined) => ({

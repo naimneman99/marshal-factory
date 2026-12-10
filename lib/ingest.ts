@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema";
 import { agents, events, jobEvidence, jobs, jobScreenshots, runs, spendSlices } from "../db/schema";
@@ -7,7 +7,6 @@ import { summarize } from "./evidence";
 import { normalizeAssessment } from "./assessment";
 import { attemptBranchSql } from "./branch-sql";
 import { parseBranch } from "./factory";
-import { branchSpend } from "./spend";
 import { decideStage, type StageVerdict } from "./stages";
 
 type Db = NodePgDatabase<typeof schema>;
@@ -506,8 +505,6 @@ async function applyAgentEvent(tx: Tx, event: FactoryEvent) {
 export type IngestResult = {
   received: number;
   inserted: number;
-  /** USD spent so far per factory branch (one attempt at a job) touched by the batch; reporters from before the budget cap was removed still cache it. */
-  spend: Record<string, number>;
   /** Stage events the transition table refused; stored, but neither the job nor the run moved. */
   refused: StageRefusal[];
 };
@@ -549,11 +546,6 @@ export async function ingest(
       const refusal = await project(tx, event);
       if (refusal) refused.push(refusal);
     }
-    const branches = await tx
-      .selectDistinct({ branch: runs.branch })
-      .from(runs)
-      .where(and(inArray(runs.session_id, sessionIds), isNotNull(runs.job_key), isNotNull(runs.branch)));
-    const spend = await branchSpend(tx, branches.map((b) => b.branch!));
-    return { received: batch.length, inserted: stored.length, spend, refused };
+    return { received: batch.length, inserted: stored.length, refused };
   });
 }

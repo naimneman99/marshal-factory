@@ -111,12 +111,11 @@ function gitRepo(branch: string) {
   return repo;
 }
 
-// The six-check shape agents reported before confidence replaced it; ingest still takes it.
 const assessment = {
   recommendation: "handover",
   interpretation: "Added the flag.",
   assumptions: [],
-  checks: Object.fromEntries(["interpretation", "proven", "contained", "reversible", "noTasteCalls", "noSurprises"].map((c) => [c, { ok: c !== "proven", note: "n" }])),
+  confidence: { confident: false, reason: "n" },
 };
 
 try {
@@ -130,7 +129,7 @@ try {
       // Every event of the batch is on disk before the POST.
       assert.equal(pending(unit).length >= batch.length, true, "appended before sent");
       if (batch.some((e) => e.eventId === "bad")) return { kind: "rejected" as const, reason: "ingest answered 400" };
-      return answer === "delivered" ? { kind: "delivered" as const, spend: { "factory/X-1": 1 } } : { kind: "failed" as const, reason: "ingest answered 503" };
+      return answer === "delivered" ? { kind: "delivered" as const } : { kind: "failed" as const, reason: "ingest answered 503" };
     };
     for (const id of ["e1", "e2", "e3"]) appendEvent(unit, stageEvent("X-1", id));
     const failed = await flushOutbox(localFs, unit, send, { budgetMs: 5_000 });
@@ -142,7 +141,6 @@ try {
     const flushed = await flushOutbox(localFs, unit, send, { budgetMs: 5_000 });
     assert.deepEqual(sent[1], ["e1", "e2", "e3", "bad", "e5"], "oldest first, in append order");
     assert.deepEqual([flushed.delivered, flushed.rejected, flushed.left], [4, ["bad"], 0], "a refused batch is retried one by one; only the refused event is set aside");
-    assert.deepEqual(flushed.spend, { "factory/X-1": 1 });
     assert.equal(pending(unit).length, 0, "delivered events leave the outbox");
     assert.equal(readdirSync(rejectedDir(unit)).length, 1, "the refused one waits in outbox-rejected");
     const empty = await flushOutbox(localFs, unit, send, { budgetMs: 0 });
@@ -153,7 +151,7 @@ try {
     for (const id of ["bad", "j2", "j3"]) appendEvent(jammed, stageEvent("X-1", id));
     const noRejectedDir = { ...localFs, writeFile: async (path: string, text: string) => (path.startsWith(rejectedDir(jammed)) ? Promise.reject(new Error("no such directory")) : localFs.writeFile(path, text)) };
     const sendJammed = async (batch: FactoryEvent[]) =>
-      batch.some((e) => e.eventId === "bad") ? { kind: "rejected" as const, reason: "ingest answered 400" } : { kind: "delivered" as const, spend: {} };
+      batch.some((e) => e.eventId === "bad") ? { kind: "rejected" as const, reason: "ingest answered 400" } : { kind: "delivered" as const };
     const past = await flushOutbox(noRejectedDir, jammed, sendJammed, { budgetMs: 5_000 });
     assert.deepEqual([past.delivered, past.rejected, past.stuck, past.left, past.error], [2, [], ["bad"], 1, undefined], "the flush goes on past an event it cannot set aside");
     assert.deepEqual(pending(jammed).map((n) => (JSON.parse(readFileSync(join(outboxDir(jammed), n), "utf8")) as FactoryEvent).eventId), ["bad"], "which stays queued for the next flush");
@@ -211,7 +209,7 @@ try {
   await drained();
   job = await row(CODEX);
   assert.deepEqual([job.stage, job.pr_url, job.merge_assessment?.recommendation], ["pr", prUrl, "handover"], "the PR URL and the merge assessment land like Claude's");
-  assert.deepEqual(job.merge_assessment?.confidence, { confident: false, reason: "Proven: n" }, "stored in the current shape");
+  assert.deepEqual(job.merge_assessment?.confidence, { confident: false, reason: "n" }, "with its confidence");
   const runsOf = await db.select().from(runs).where(eq(runs.job_key, CODEX));
   assert.equal(harnessLine(boardCards([job], runsOf)[0]!.harness!), "Codex · cost unknown", "the card shows stages, and no cost before the runner reads its usage");
   await first.close();
@@ -230,7 +228,7 @@ try {
   const before = (await db.select().from(events).where(eq(events.job_key, CODEX))).length;
   const [delivered] = await db.select().from(events).where(eq(events.job_key, CODEX));
   appendEvent(state, delivered!.payload as FactoryEvent);
-  const again = await flushOutbox(localFs, state, async (batch) => ({ kind: "delivered", spend: (await ingest(db, batch)).spend }), { budgetMs: 5_000 });
+  const again = await flushOutbox(localFs, state, async (batch) => (await ingest(db, batch), { kind: "delivered" }), { budgetMs: 5_000 });
   assert.equal(again.delivered, 1);
   assert.equal((await db.select().from(events).where(eq(events.job_key, CODEX))).length, before, "ingest stores each eventId once");
   assert.equal((await row(CODEX)).stage, "waiting");
@@ -284,7 +282,7 @@ try {
     return {};
   };
   let sandboxIngestDown = false;
-  outboxClient.send = async (batch) => (sandboxIngestDown ? { kind: "failed", reason: "ingest answered 503" } : { kind: "delivered", spend: (await ingest(db, batch)).spend });
+  outboxClient.send = async (batch) => (sandboxIngestDown ? { kind: "failed", reason: "ingest answered 503" } : (await ingest(db, batch), { kind: "delivered" }));
   const sandboxFor = async (k: string) =>
     (await fakeModal.create({ name: `job-${k}-a1`, tags: { job: k, attempt: "1", label: config.factory.label, machine: TEST_MACHINE_ID }, imageId: "im-test", secrets: {}, env: {}, encryptedPorts: [], limits: config.factory.sandbox })) as FakeSandbox;
   const queue = (sandbox: FakeSandbox, event: FactoryEvent, n: number) => sandbox.files.set(`${sandboxOutbox}/${String(n).padStart(15, "0")}-1-000000.json`, JSON.stringify(event));
@@ -341,7 +339,7 @@ try {
   queue(sbRefused, { eventId: `abc${stamp}after`, sessionId: `mcp:factory/${REFUSED}`, at: Date.now(), kind: "session_end", reason: "other" }, 2);
   const realSend = outboxClient.send;
   outboxClient.send = async (batch) =>
-    batch.some((e) => e.eventId === `abc${stamp}refused`) ? { kind: "rejected", reason: "ingest answered 400" } : { kind: "delivered", spend: (await ingest(db, batch)).spend };
+    batch.some((e) => e.eventId === `abc${stamp}refused`) ? { kind: "rejected", reason: "ingest answered 400" } : (await ingest(db, batch), { kind: "delivered" as const });
   fake.parentsRequired = true;
   try {
     const refusedFlush = await flushSandboxOutbox(REFUSED, modalHost(sbRefused.sandboxId));

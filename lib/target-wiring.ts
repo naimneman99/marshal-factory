@@ -3,8 +3,7 @@ import { REPORT_SERVER, REPORT_STAGE_TOOL } from "./factory";
 
 // How a target repo reaches a factory checkout: Claude Code hooks, the factory-report MCP server.
 // Pure, so the installer and the sandbox launch wire the same way from different factory roots.
-// The installer commits COMMITTED_ROOT (lib/factory-root.ts); repos wired before it name one
-// machine's checkout by absolute path, which re-running the installer replaces.
+// The installer commits COMMITTED_ROOT (lib/factory-root.ts).
 
 export type Json = Record<string, unknown>;
 type HookEntry = {
@@ -25,8 +24,7 @@ function hooksFor(root: string): Record<string, HookEntry[]> {
   };
 }
 
-/** hooks/budget.ts counts as ours so rewiring a repo from before the cap was removed drops it. */
-const isOurs = (entry: HookEntry) => entry.hooks?.some((hook) => /hooks\/(report|budget)\.ts/.test(hook.command ?? ""));
+const isOurs = (entry: HookEntry) => entry.hooks?.some((hook) => /hooks\/report\.ts/.test(hook.command ?? ""));
 
 export function withHooks(settings: Json, root: string): Json {
   const hooks = { ...((settings.hooks as Record<string, HookEntry[]>) ?? {}) };
@@ -49,18 +47,6 @@ export const reportServer = (root: string) => ({ command: "bun", args: [join(roo
 /** Claude Code's hooks report its stages, so its server only validates. */
 export function withServer(mcp: Json, root: string): Json {
   return { ...mcp, mcpServers: { ...((mcp.mcpServers as Json) ?? {}), [REPORT_SERVER]: { ...reportServer(root), env: { FACTORY_REPORTER: "hook" } } } };
-}
-
-/**
- * The factory roots a repo's committed wiring points at, read from its settings and .mcp.json text:
- * a checkout's absolute path, or a path under $HOME or ${HOME} as written, such as COMMITTED_ROOT.
- */
-export function wiredRoots(...files: (string | null)[]) {
-  const roots = new Set<string>();
-  for (const text of files) {
-    for (const match of (text ?? "").matchAll(/((?:\$HOME|\$\{HOME\})?\/[^"\s]*?)\/(?:hooks\/(?:report|budget)|mcp\/factory-report)\.ts/g)) roots.add(match[1]!);
-  }
-  return [...roots];
 }
 
 /**

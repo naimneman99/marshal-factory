@@ -5,7 +5,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { COMMITTED_ROOT, ensureStableRoot, linkSkill, stableRoot } from "../lib/factory-root";
-import { implementerAgents, implementerSource, json, wiredRoots, withHooks, withServer, type Json } from "../lib/target-wiring";
+import { implementerAgents, implementerSource, json, withHooks, withServer, type Json } from "../lib/target-wiring";
 
 // Committed wiring names the stable root, so it works on every machine; re-running install-target
 // moves a repo wired with one machine's absolute path onto it and keeps the repo's own entries.
@@ -21,7 +21,6 @@ const oldSettings: Json = {
   permissions: { allow: ["Bash(ls:*)"] },
   hooks: {
     PreToolUse: [
-      { hooks: [{ type: "command", command: `bun "${old}/hooks/budget.ts"`, timeout: 10 }] },
       { matcher: "Agent", hooks: [{ type: "command", command: `bun "${old}/hooks/report.ts"`, async: true, timeout: 20 }] },
       { matcher: "Bash", hooks: [{ type: "command", command: "echo theirs" }] },
     ],
@@ -36,19 +35,12 @@ try {
   const mcp = withServer(oldMcp, COMMITTED_ROOT);
   const text = json(settings) + json(mcp);
   assert.ok(!text.includes(old), "no absolute factory path is left");
-  assert.ok(!text.includes("hooks/budget.ts"), "and the old budget hook is gone");
   assert.ok(text.includes("echo theirs") && "theirs" in (mcp.mcpServers as Json), "the repo's own hook and server stay");
   assert.deepEqual((settings.permissions as Json).allow, ["Bash(ls:*)", "mcp__factory-report__report_stage"]);
   const stop = (settings.hooks as Record<string, { hooks: { command: string }[] }[]>).Stop!;
   assert.deepEqual(stop.map((e) => e.hooks[0]!.command), ['bun "${HOME}/.local/share/marshal-factory/hooks/report.ts"'], "one reporter per event, through the stable root");
   assert.deepEqual((mcp.mcpServers as Json)["factory-report"], { command: "bun", args: ["${HOME}/.local/share/marshal-factory/mcp/factory-report.ts"], env: { FACTORY_REPORTER: "hook" } });
   assert.equal(json(withHooks(settings, COMMITTED_ROOT)) + json(withServer(mcp, COMMITTED_ROOT)), text, "rewiring changes nothing");
-
-  // wiredRoots reads both forms, and not the factory's own project-relative hooks.
-  assert.deepEqual(wiredRoots(json(oldSettings), json(oldMcp)), [old]);
-  assert.deepEqual(wiredRoots(json(settings), json(mcp)), [COMMITTED_ROOT]);
-  assert.deepEqual(wiredRoots('bun "$HOME/.local/share/marshal-factory/hooks/report.ts"'), ["$HOME/.local/share/marshal-factory"]);
-  assert.deepEqual(wiredRoots('bun \\"${CLAUDE_PROJECT_DIR}/hooks/report.ts\\"', null), []);
 
   // ensureStableRoot links, repoints and leaves alone; it never replaces what is not a link.
   const home = join(temp, "home");

@@ -15,7 +15,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { STAGES } from "../lib/events";
-import type { AssessmentInput } from "../lib/assessment";
+import type { MergeAssessment } from "../lib/assessment";
 import type { DemoRecord } from "../lib/demo";
 import type { CheckSource, EvidenceCheck, EvidenceSummary, Producer } from "../lib/evidence";
 import type { Effort } from "../lib/harness";
@@ -231,8 +231,8 @@ export const jobs = pgTable(
     sandbox_snapshot: text("sandbox_snapshot"),
     /** The runner-side CODEX_HOME whose ChatGPT login the sandbox holds; one job per slot. */
     codex_slot: text("codex_slot"),
-    /** The agent's assessment from its latest pr report on this attempt; rows from before the six checks were dropped keep that shape, so read it with parseAssessment. */
-    merge_assessment: jsonb("merge_assessment").$type<AssessmentInput>(),
+    /** The agent's assessment from its latest pr report on this attempt; rows from before confidence replaced the six checks lack it, so read it with parseAssessment. */
+    merge_assessment: jsonb("merge_assessment").$type<MergeAssessment>(),
     /** The pr stage event merge_assessment came from; its screenshots are stored under it (job_screenshots). */
     assessment_event_id: text("assessment_event_id"),
     /** The runner's latest merge decision while the job sits in pr; see lib/merge-decision.ts. */

@@ -9,19 +9,18 @@ import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 
 // Rolls merged main out to the live setup, in the order the parts depend on each other, and stops
 // at the first failure:
-//   1. wait for Vercel's production deploy of origin/main, which also migrates the database
-//      (skipped when the panel runs on this machine as the systemd unit marshal-factory-panel.service)
-//   2. refuse while this machine's runner has jobs in flight (--wait waits for them instead)
-//   3. stop the runner, pull main and bun install in the checkout
-//   4. bun run db:migrate, then rebuild and restart a local panel
-//   5. redeploy the ingest Function when its bundle's inputs changed since the last rollout
-//   6. rebuild the sandbox image when its pins drifted or its bundles' inputs changed since it was built
-//   7. reinstall the runner and wait for its first clean tick
+//   1. refuse while this machine's runner has jobs in flight (--wait waits for them instead)
+//   2. stop the runner, pull main and bun install in the checkout
+//   3. bun run db:migrate, then rebuild and restart the panel when this machine serves it
+//      (the systemd user unit marshal-factory-panel.service)
+//   4. redeploy the ingest Function when its bundle's inputs changed since the last rollout
+//   5. rebuild the sandbox image when its pins drifted or its bundles' inputs changed since it was built
+//   6. reinstall the runner and wait for its first clean tick
 // Then it records the commit in ~/.config/marshal-factory/rollout.json for the next run.
 //   bun scripts/rollout.ts [--wait] [--canary] [--force] [--checkout <path>]
 // --canary runs scripts/canary.ts afterwards. --force rolls out even when the commit was rolled out
 // already. --checkout names the live checkout when this script runs from another one.
-// Steps 4 to 7 run in a fresh process from the pulled checkout's script, so they are the new code's.
+// Steps 3 to 6 run in a fresh process from the pulled checkout's script, so they are the new code's.
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
@@ -31,7 +30,7 @@ const option = (name: string) => {
 };
 const checkout = resolve(option("--checkout") ?? join(import.meta.dirname, ".."));
 const ALREADY_STOPPED = "--runner-stopped";
-// A panel served from this checkout instead of Vercel: no Vercel deploy to wait for, and its build must follow the pull.
+// The panel served from this checkout: its build must follow the pull.
 const PANEL_UNIT = "marshal-factory-panel.service";
 const localPanel = process.platform === "linux" && existsSync(join(homedir(), ".config/systemd/user", PANEL_UNIT));
 
@@ -61,22 +60,6 @@ async function waitFor<T>(what: string, timeoutMs: number, everyMs: number, chec
   }
 }
 
-/** The Vercel commit status on main's head is the production deploy; it runs the migrations too. */
-async function waitForVercel(sha: string) {
-  log(`waiting for Vercel's production deploy of ${sha.slice(0, 7)}`);
-  let last = "";
-  await waitFor("the Vercel deploy", 30 * 60_000, 15_000, () => {
-    const statuses = JSON.parse(read("gh", ["api", `repos/{owner}/{repo}/commits/${sha}/statuses`])) as { context: string; state: string; description: string; target_url: string }[];
-    const vercel = statuses.find((s) => s.context === "Vercel");
-    if (!vercel) return undefined;
-    if (vercel.state !== last) log(`Vercel: ${vercel.state}, ${vercel.description}`);
-    last = vercel.state;
-    if (vercel.state === "success") return true;
-    if (vercel.state === "failure" || vercel.state === "error") throw new StepError(`the Vercel deploy of ${sha.slice(0, 7)} failed: ${vercel.target_url}`);
-    return undefined;
-  });
-}
-
 /** This machine's jobs whose thread is working or stopping, counted as the runner counts them. */
 async function inFlight() {
   const { machineInFlight } = await import(join(checkout, "runner/ops.ts"));
@@ -96,8 +79,6 @@ async function beforePull() {
     return false;
   }
   log(`rolling out ${target.slice(0, 7)} to ${checkout}; last rollout ${last ? `${last.commit.slice(0, 7)} at ${last.at}` : "none recorded"}`);
-  if (localPanel) log(`panel: served here by ${PANEL_UNIT}, so there is no Vercel deploy to wait for`);
-  else await waitForVercel(target);
 
   process.chdir(checkout);
   process.loadEnvFile(".env.local");
