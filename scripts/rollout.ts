@@ -3,12 +3,13 @@ import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rea
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { loadLimits } from "../lib/config";
-import { readRollout, ROLLOUT_PATH, startupVerdict, touchedInputs } from "../lib/rollout";
+import { CHECK_NAME, checkRefusal, checkState, readRollout, ROLLOUT_PATH, startupVerdict, touchedInputs } from "../lib/rollout";
 import { journalArgs, LAUNCHD_LOG } from "../lib/runner-service";
 import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 
 // Rolls merged main out to the live setup, in the order the parts depend on each other, and stops
 // at the first failure:
+//   0. refuse a commit whose factory-checks CI run did not pass (--skip-checks rolls it out anyway)
 //   1. wait for Vercel's production deploy of origin/main, which also migrates the database
 //      (skipped when the panel runs on this machine as the systemd unit marshal-factory-panel.service)
 //   2. refuse while this machine's runner has jobs in flight (--wait waits for them instead)
@@ -17,8 +18,9 @@ import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 //   5. redeploy the ingest Function when its bundle's inputs changed since the last rollout
 //   6. rebuild the sandbox image when its pins drifted or its bundles' inputs changed since it was built
 //   7. reinstall the runner and wait for its first clean tick
-// Then it records the commit in ~/.config/marshal-factory/rollout.json for the next run.
-//   bun scripts/rollout.ts [--wait] [--canary] [--force] [--checkout <path>]
+// Then it records the commit in ~/.config/marshal-factory/rollout.json for the next run, and whether
+// it skipped the checks.
+//   bun scripts/rollout.ts [--wait] [--canary] [--force] [--skip-checks] [--checkout <path>]
 // --canary runs scripts/canary.ts afterwards. --force rolls out even when the commit was rolled out
 // already. --checkout names the live checkout when this script runs from another one.
 // Steps 4 to 7 run in a fresh process from the pulled checkout's script, so they are the new code's.
@@ -77,6 +79,17 @@ async function waitForVercel(sha: string) {
   });
 }
 
+/** Stops the rollout unless CI's factory-checks run on this commit passed. */
+function requirePassedChecks(sha: string) {
+  if (flag("--skip-checks")) {
+    log(`checks: --skip-checks, so ${sha.slice(0, 7)} goes live without a passed ${CHECK_NAME} run`);
+    return;
+  }
+  const refusal = checkRefusal(sha, checkState(JSON.parse(read("gh", ["api", `repos/{owner}/{repo}/commits/${sha}/check-runs?check_name=${CHECK_NAME}&per_page=100`]))));
+  if (refusal) throw new StepError(`${refusal}; --skip-checks rolls it out anyway`);
+  log(`checks: ${CHECK_NAME} passed on ${sha.slice(0, 7)}`);
+}
+
 /** This machine's jobs whose thread is working or stopping, counted as the runner counts them. */
 async function inFlight() {
   const { machineInFlight } = await import(join(checkout, "runner/ops.ts"));
@@ -96,6 +109,7 @@ async function beforePull() {
     return false;
   }
   log(`rolling out ${target.slice(0, 7)} to ${checkout}; last rollout ${last ? `${last.commit.slice(0, 7)} at ${last.at}` : "none recorded"}`);
+  requirePassedChecks(target);
   if (localPanel) log(`panel: served here by ${PANEL_UNIT}, so there is no Vercel deploy to wait for`);
   else await waitForVercel(target);
 
@@ -116,7 +130,8 @@ async function beforePull() {
     runnerStopped = false;
     throw new StepError(`a job was claimed while stopping the runner; it runs again, rerun the rollout${flag("--wait") ? "" : " with --wait"}`);
   }
-  run("git", ["pull", "--ff-only", "-q", "origin", "main"]);
+  // The fetched commit, not a fresh pull: main may have moved past the commit whose checks passed.
+  run("git", ["merge", "--ff-only", "-q", target]);
   run("bun", ["install"]);
   return true;
 }
@@ -186,9 +201,9 @@ async function afterPull() {
   log(`runner ticked cleanly at ${verdict.at}`);
 
   mkdirSync(dirname(ROLLOUT_PATH), { recursive: true });
-  writeFileSync(ROLLOUT_PATH, `${JSON.stringify({ commit: head, at: new Date().toISOString() }, null, 2)}\n`);
+  writeFileSync(ROLLOUT_PATH, `${JSON.stringify({ commit: head, at: new Date().toISOString(), ...(flag("--skip-checks") && { skippedChecks: true }) }, null, 2)}\n`);
   chmodSync(ROLLOUT_PATH, 0o600);
-  log(`rolled out ${head.slice(0, 7)}; recorded in ${ROLLOUT_PATH}`);
+  log(`rolled out ${head.slice(0, 7)}${flag("--skip-checks") ? " with its checks skipped" : ""}; recorded in ${ROLLOUT_PATH}`);
 }
 
 /** Reads the runner's log from now on: the journal on Linux, launchd's log file on macOS. */
@@ -221,7 +236,7 @@ try {
     if (await beforePull()) {
       // The pulled checkout's own rollout script does the rest, so a change to it applies at once.
       const next = existsSync(join(checkout, "scripts/rollout.ts")) ? join(checkout, "scripts/rollout.ts") : import.meta.filename;
-      const rest = spawnSync("bun", [next, "--after-pull", ALREADY_STOPPED, "--checkout", checkout], { cwd: checkout, stdio: "inherit" });
+      const rest = spawnSync("bun", [next, "--after-pull", ALREADY_STOPPED, ...(flag("--skip-checks") ? ["--skip-checks"] : []), "--checkout", checkout], { cwd: checkout, stdio: "inherit" });
       if (rest.status !== 0) process.exit(rest.status ?? 1);
       runnerStopped = false;
     }
