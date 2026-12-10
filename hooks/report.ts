@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { stageReportSchema, type FactoryEvent } from "../lib/events";
 import { parseBranch, REPORT_STAGE_TOOL } from "../lib/factory";
 import { localHost } from "../lib/host";
+import { jobDirExport } from "../lib/job-dir";
 import { readIngestTarget, reportEvents } from "../lib/outbox";
 import { screenshotEvents, unreadable } from "../lib/screenshot-files";
 import { rememberSessionBranch, sessionBranch } from "../lib/session-branch";
@@ -153,6 +154,8 @@ async function toEvent(
       const cwd = str(input.cwd) ?? process.cwd();
       const git = await gitContext(cwd);
       if (parseBranch(git.branch)) rememberSessionBranch(base.sessionId, git.branch!);
+      const exported = jobDirExport(process.env, parseBranch(git.branch), existsSync);
+      if (exported) appendFileSync(process.env.CLAUDE_ENV_FILE!, exported);
       const t3 = await findT3Thread(cwd, git);
       const source = str(input.source);
       return {

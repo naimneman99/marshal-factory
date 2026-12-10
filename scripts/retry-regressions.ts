@@ -15,7 +15,7 @@ const { SOURCES, parseJob } = await import("../lib/sources");
 const { allows, inboxItems, inboxKind, INBOX_ACTIONS, MAX_RETRY_NOTE_CHARS } = await import("../lib/inbox");
 const inbox = await import("../lib/inbox-actions");
 const { retryJob } = await import("../runner/inbox");
-const { claim, launchMessage } = await import("../runner/ops");
+const { claim, jobFiles, launchMessage } = await import("../runner/ops");
 const { INTENT_KINDS } = await import("../lib/intent-kinds");
 
 const stamp = Date.now() % 1_000_000;
@@ -101,10 +101,12 @@ try {
   assert.deepEqual(await retryJob(aId, detail, claimReady), { started: 2 }, "a replay after the attempt started finds it");
   assert.deepEqual([requeued, (await row(A)).attempt], [[], 2], "and touches nothing");
 
-  const message = launchMessage(parseJob(await row(A)), DEFAULT_ROUTING);
-  assert.match(message, /The previous attempt failed: The tests never passed\./);
-  assert.match(message, /## Owner's note for this attempt\n\nUse the staging key\./);
-  assert.ok(message.indexOf("previous attempt failed") < message.indexOf("Owner's note"), "after the failure it follows up on");
+  const second = parseJob(await row(A));
+  const message = launchMessage(second, DEFAULT_ROUTING, "/jobs/a2");
+  assert.ok(message.includes("- /jobs/a2/previous-failure.md\n- /jobs/a2/owner-note.md\n"), "the message lists the note after the failure it follows up on");
+  const files = jobFiles(second);
+  assert.match(files["previous-failure.md"]!, /The previous attempt failed: The tests never passed\./);
+  assert.match(files["owner-note.md"]!, /\n\nUse the staging key\.\n$/);
 
   // --- a failure of attempt 2 is not retried by a delivery meant for attempt 1, and its note is not attempt 3's
   await db.update(jobs).set({ stage: "failed", stage_summary: "Failed again.", stop: null }).where(eq(jobs.key, A));
@@ -112,7 +114,7 @@ try {
   assert.equal((await row(A)).stage, "failed");
   assert.deepEqual(await retryJob(aId, { actor: OWNER, attempt: 2, note: "" }, claimReady), { started: 3 });
   const third = await row(A);
-  assert.equal(launchMessage(parseJob(third), DEFAULT_ROUTING).includes("Owner's note"), false, "attempt 2's note is not attempt 3's, and an empty note adds none");
+  assert.equal("owner-note.md" in jobFiles(parseJob(third)), false, "attempt 2's note is not attempt 3's, and an empty note adds none");
   assert.equal(comments.length, comments.filter((c) => c.noteKey === "retry-2").length, "no comment for an empty note");
 
   // --- a job that is not failed is left alone

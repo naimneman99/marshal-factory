@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ExecError } from "../lib/exec";
 import type { RepoName } from "../lib/github/app";
 import { HostGoneError, hosts, localHost, type JobHost } from "../lib/host";
+import { jobDir, writeJobDir } from "../lib/job-dir";
 import { terminateSandbox } from "../lib/modal-host";
 import { withPlaybook } from "../lib/playbook";
 import { builtVersions, imageProblem, REPO_DIR } from "../lib/sandbox";
@@ -36,6 +37,7 @@ import {
   releaseLaunch,
   toLaunch,
   withLocalImages,
+  type JobFiles,
   type LaunchSlot,
 } from "./ops";
 import { loginFailed, noteTokenWritten, retireSandbox, sandboxesInFlight } from "./lifecycle";
@@ -165,7 +167,10 @@ export type LaunchEntry = {
   repo: string;
   branch: string;
   threadTitle: string;
-  message: string;
+  /** The attempt's context, written to its directory on the thread's host. */
+  files: JobFiles;
+  /** The first message, given where that directory is on the host. */
+  message: (dir: string) => string;
   /** The harness this job's plan chose; a sandbox may still map it to one it has. */
   harness: HarnessChoice;
   ticket: TicketRecord | null;
@@ -314,7 +319,10 @@ async function launchLocal(
     start: async (entry) => {
       const host = hosts.forJob(entry);
       const checkout = checkouts.get(entry.repo)!;
-      const message = await withPlaybook(await withLocalImages(entry.source, entry.key, entry.message), "local", host, checkout);
+      const dir = jobDir("local", entry.key, entry.attempt);
+      const files = Object.fromEntries(await Promise.all(Object.entries(entry.files).map(async ([path, text]) => [path, await withLocalImages(entry.source, entry.key, text)])));
+      await writeJobDir(host, dir, files);
+      const message = await withPlaybook(entry.message(dir), "local", host, checkout);
       return startThread(host, checkout, entry.branch, entry.threadTitle, message, entry.harness);
     },
     bind: bindThread,
@@ -447,6 +455,7 @@ export async function launchInSandboxes(pending: readonly LaunchEntry[], slot: L
       const lease = leases.get(entry.key)!;
       const start = starts.get(entry.key)!;
       if ("blocked" in start) throw new SandboxSetupError(start.blocked);
+      const dir = jobDir("modal", entry.key, entry.attempt);
       let host: JobHost;
       let ran: HarnessChoice;
       try {
@@ -490,6 +499,7 @@ export async function launchInSandboxes(pending: readonly LaunchEntry[], slot: L
           await host.run("mkdir", ["-p", dirname(UNMERGED_RECIPE_PATH)], { timeoutMs: 30_000 });
           await host.writeFile(UNMERGED_RECIPE_PATH, JSON.stringify(unmerged));
         }
+        await writeJobDir(host, dir, entry.files);
         ran = outcome.choice;
         if (outcome.fallback) {
           await recordHarness(entry.key, lease.marker, ran);
@@ -499,8 +509,8 @@ export async function launchInSandboxes(pending: readonly LaunchEntry[], slot: L
         if (error instanceof CodexLoginError) await loginFailed(entry.key, error.slot);
         throw new SandboxSetupError(`sandbox setup failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
       }
-      // Images stay on this machine for now; the thread gets the issue text with their links.
-      const message = await withPlaybook(withRecipeNote(entry.message, registry.find((r) => r.repo === entry.repo)), "modal", host, REPO_DIR);
+      // Images stay on this machine for now; the thread's files keep their links.
+      const message = await withPlaybook(withRecipeNote(entry.message(dir), registry.find((r) => r.repo === entry.repo)), "modal", host, REPO_DIR);
       return startThread(host, REPO_DIR, entry.branch, entry.threadTitle, message, ran);
     },
     bind: bindThread,
