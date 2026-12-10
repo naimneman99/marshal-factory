@@ -1,6 +1,9 @@
 import "./test-guard";
 import assert from "node:assert/strict";
 import { eq, inArray, like } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { EventRow } from "../db/schema";
 import type { MergeAssessment } from "../lib/assessment";
 import type { DecisionInput, PrFacts } from "../lib/merge-decision";
 
@@ -23,6 +26,8 @@ const { globToRegExp } = await import("../lib/globs");
 const { readRepoSettings, resolvePolicy, writeRepoAutonomy } = await import("../lib/settings");
 const { decideMerges, RECHECK_MS } = await import("../runner/merge-decision");
 const { serve } = await import("./serve");
+const { StageTimeline } = await import("../components/panel/stage-timeline");
+const { EventFeed } = await import("../components/panel/event-feed");
 
 const assessment = (over: Partial<MergeAssessment> = {}): MergeAssessment => ({
   recommendation: "merge",
@@ -72,6 +77,15 @@ assert.equal(parseAssessment(assessment())?.review, undefined, "an assessment fr
 reject({ ...prReport, assessment: assessment({ review: { verdict: "pass", rounds: 3 } }) }, "at most two review rounds");
 reject({ ...prReport, assessment: assessment({ review: { verdict: "", rounds: 1 } }) }, "a review needs its verdict");
 assert.equal(parseAssessment({ recommendation: "merge" }), null, "anything else is no assessment");
+
+// A pr event stored in the six-check shape still shows on the job page: the stage timeline keeps
+// its step and the event feed its summary, while ingest still refuses a new one without confidence.
+const oldPrEvent = { kind: "stage", eventId: "six-check-pr", sessionId: "six-check", at: 1_700_000_000_000, ...prReport, summary: "Opened the sort PR", assessment: sixChecks() };
+reject({ ...prReport, assessment: oldPrEvent.assessment }, "a new report in the six-check shape is still refused");
+assert.ok(!eventSchema.safeParse(oldPrEvent).success, "ingest refuses a six-check pr event");
+const oldPrRow: EventRow = { event_id: oldPrEvent.eventId, session_id: oldPrEvent.sessionId, kind: "stage", at: new Date(oldPrEvent.at), job_key: null, payload: oldPrEvent, refusal: null };
+assert.match(renderToStaticMarkup(createElement(StageTimeline, { events: [oldPrRow] })), /data-stage="pr"/, "the stage timeline keeps a six-check pr step");
+assert.match(renderToStaticMarkup(createElement(EventFeed, { events: [oldPrRow] })), /Opened the sort PR/, "the event feed shows a six-check pr summary");
 
 // --- globs
 assert.ok(globToRegExp("**/migrations/**").test("db/migrations/001.sql") && globToRegExp("**/migrations/**").test("migrations/1.sql"), "** spans zero or more dirs");
