@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { localHost, type JobHost } from "../lib/host";
-import { jobDir, jobDirExport, writeJobDir } from "../lib/job-dir";
+import { JOB_ENV_HOOK, jobDir, jobDirExport, writeJobDir } from "../lib/job-dir";
 import { DEFAULT_ROUTING } from "../lib/routing";
 import type { Job } from "../lib/sources/types";
 import { jobFiles, launchMessage } from "../runner/jobs/messages";
@@ -162,5 +162,27 @@ assert.equal(jobDirExport({ ...env, FACTORY_JOB_DIR: "/work/jobs/FAC-2/a2" }, at
 assert.equal(jobDirExport(env, at, () => false), null, "no directory, no variable");
 assert.equal(jobDirExport(env, undefined, () => true), null, "not an attempt branch");
 assert.equal(jobDirExport({}, at, () => true), null, "not Claude Code's SessionStart");
+
+// --- the SessionStart hook that writes the export, run as Claude Code runs it
+const hookHome = mkdtempSync(join(tmpdir(), "job-env-"));
+const checkout = join(hookHome, "repo");
+mkdirSync(checkout);
+execFileSync("git", ["init", "-q", "-b", "factory/FAC-2-a2", checkout]);
+execFileSync("git", ["-C", checkout, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+const exportHook = (envFile: string) =>
+  spawnSync("bun", [join(import.meta.dirname, "../hooks/report.ts"), JOB_ENV_HOOK], {
+    input: JSON.stringify({ hook_event_name: "SessionStart", cwd: checkout }),
+    env: { ...process.env, HOME: hookHome, CLAUDE_ENV_FILE: envFile, FACTORY_JOB_DIR: undefined },
+    encoding: "utf8",
+  });
+const envFile = join(hookHome, "env");
+assert.equal(exportHook(envFile).status, 0);
+assert.ok(!existsSync(envFile), "no directory yet, no export");
+mkdirSync(join(hookHome, ".cache/marshal-factory/jobs/FAC-2/a2"), { recursive: true });
+assert.equal(exportHook(envFile).status, 0);
+assert.equal(readFileSync(envFile, "utf8"), `export FACTORY_JOB_DIR='${join(hookHome, ".cache/marshal-factory/jobs/FAC-2/a2")}'\n`);
+const unwritable = exportHook(join(hookHome, "missing/env"));
+assert.equal(unwritable.status, 0, "an env file it cannot write never fails the session");
+rmSync(hookHome, { recursive: true, force: true });
 
 console.log("job files regressions passed");

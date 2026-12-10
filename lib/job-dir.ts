@@ -40,6 +40,13 @@ export async function writeJobDir(host: JobHost, dir: string, files: Record<stri
 }
 
 /**
+ * The argument that runs hooks/report.ts as the SessionStart hook that exports the directory. It is
+ * wired without `async`, unlike the reporter, so the line is in CLAUDE_ENV_FILE before the session's
+ * first Bash command.
+ */
+export const JOB_ENV_HOOK = "job-env";
+
+/**
  * The line a local Claude Code session's SessionStart hook adds to CLAUDE_ENV_FILE, which Claude
  * Code sources before each Bash command: T3 serves every local thread from one process, so the
  * thread's env cannot carry its attempt's path. None where the env already has it, as a sandbox's
