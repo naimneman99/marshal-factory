@@ -186,7 +186,7 @@ bun scripts/install-runner.ts
 tail -f ~/Library/Logs/marshal-factory/runner.log
 ```
 
-This installs the LaunchAgent `com.marshal-factory.runner`. It starts at login and restarts if it exits. Within a minute the log shows `realtime` `live` and a `heartbeat`, and your Mac appears under **Machines** in the panel. The runner still needs a repo to work in, which the next section adds.
+This installs the LaunchAgent `com.marshal-factory.runner`, running from the live checkout `~/.local/share/marshal-factory`: on the first install a clone of this checkout at its commit, with a copy of its `.env.local`, so later edits here change nothing that runs. It starts at login and restarts if it exits. Within a minute the log shows `realtime` `live` and a `heartbeat`, and your Mac appears under **Machines** in the panel. The runner still needs a repo to work in, which the next section adds.
 
 On Linux the same command installs the systemd user unit `marshal-factory-runner.service`, and the log is the journal:
 
@@ -316,13 +316,15 @@ A job goes to the devices of its responsible person (its Linear assignee, see [P
 
 ## Updating
 
-After a merge to `main`, update the live checkout with:
+The runner runs from the live checkout at `~/.local/share/marshal-factory`, a clone nobody edits. Move it to a release tag with:
 
 ```sh
-bun scripts/rollout.ts
+bun scripts/rollout.ts --ref v0.2.0
 ```
 
-It refuses a commit whose `factory-checks` CI run did not pass (`--skip-checks` overrides that), waits for Vercel's production deploy (which runs the migrations), stops the runner, pulls, migrates, redeploys the ingest Function and rebuilds the sandbox image when they changed, and starts the runner again. [docs/operations.md](docs/operations.md#rolling-out-a-merge) has the steps and the opt-in canary.
+Without `--ref` it follows `main`.
+
+It refuses a commit whose `factory-checks` CI run did not pass (`--skip-checks` overrides that), waits for Vercel's production deploy (which runs the migrations), stops the runner, checks the live checkout out at the ref, migrates, redeploys the ingest Function and rebuilds the sandbox image when they changed, and starts the runner again. [docs/operations.md](docs/operations.md#rolling-out-a-merge) has the steps and the opt-in canary.
 
 With runners on several machines, roll out on each. A runner whose database has a migration its checkout lacks claims and launches nothing new until it is rolled out; it still watches and stops the jobs it holds, logs `version:behind`, and **Machines** shows it in red.
 
@@ -335,7 +337,7 @@ With runners on several machines, roll out on each. A runner whose database has 
 - **The board has no live updates.** Check the three Realtime variables in Vercel. Previews never subscribe to live updates; only production does.
 - **No notifications arrive.** **Settings** → **Notifications** says when no runner has the VAPID keys, when one sends with another key than the panel's, and when a device is paused after repeated failures. On an iPhone, the panel must be opened from the Home Screen. A runner logs each pass as its `notify` step, with any push service's refusal.
 - **A run has no stages or costs.** The target repo's hooks aren't reaching ingest. Check that the files from `install-target` are on the repo's `main`, and that `secret` in your config equals `FACTORY_INGEST_SECRET` in the Function.
-- **You moved the live checkout.** `~/.local/share/marshal-factory` and the LaunchAgent or systemd unit hold its old path. Run `install-runner` again, which relinks it.
+- **You moved the live checkout.** The LaunchAgent or systemd unit runs the live checkout at `~/.local/share/marshal-factory`; run `install-runner` again, which clones it there when it is missing or a link.
 - **Repositories shows a repo as failed with "The image build was still running after 45 minutes, so the factory stopped it."** The runner never saw the warm-image build finish, for example because a rollout restarted it while the build ran. Until a new image lands, that repo's jobs run without a warm image (the runner logs `sandbox:warm-image-outdated`), so they clone and install from scratch. Press **Rebuild image** on the repo's Repositories entry; the image builds in a few minutes and the repo returns to Ready. See Freshness in [Onboarding a repository](docs/operations.md#onboarding-a-repository).
 
 ## Extending the factory

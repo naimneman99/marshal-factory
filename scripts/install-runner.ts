@@ -2,15 +2,18 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { ensureStableRoot, linkSkill, stableRoot } from "../lib/factory-root";
+import { ensureLiveCheckout, linkSkill, stableRoot } from "../lib/factory-root";
 import { LAUNCHD_LABEL, LAUNCHD_LOG, launchdPlist, lingerOn, servicePath, SYSTEMD_UNIT, systemdUnit, type ServiceSpec } from "../lib/runner-service";
 
 // Installs the runner as a service, started at login and restarted when it exits: a launchd
 // LaunchAgent on macOS, logging to ~/Library/Logs/marshal-factory/runner.log, and a systemd user
 // unit on Linux, logging to the journal. Re-running with nothing changed leaves it alone.
+// The runner runs from the live checkout at the stable root, cloned from this checkout when it is
+// missing, so editing this checkout changes nothing that runs; scripts/rollout.ts moves it.
 //   bun scripts/install-runner.ts [--uninstall] [--t3 <path to the t3 CLI>]
 
-const root = join(import.meta.dirname, "..");
+const source = join(import.meta.dirname, "..");
+const root = stableRoot();
 const which = (bin: string) => execFileSync("/usr/bin/which", [bin], { encoding: "utf8" }).trim();
 
 /** Looked up only to install, so uninstalling works without the tools on PATH. */
@@ -107,9 +110,9 @@ function systemd() {
 const service = process.platform === "linux" ? systemd() : launchd();
 if (process.argv.includes("--uninstall")) console.log(service.uninstall());
 else {
-  // Target repos' committed hooks reach the factory through the stable root, so it follows the checkout the runner runs from.
-  const linked = ensureStableRoot(root);
-  console.log(`${linked.padEnd(9)} ${stableRoot()} -> ${root}`);
+  // Target repos' committed hooks reach the factory through the stable root, the checkout the runner runs from.
+  const live = ensureLiveCheckout(source);
+  console.log(`${live.padEnd(9)} ${root}${live === "unchanged" ? "" : `, cloned from ${source}`}`);
   // The issue-writing skill, for the interactive sessions that file the factory's issues.
   const skill = linkSkill("factory-issue");
   const skillPath = join(homedir(), ".claude/skills/factory-issue");

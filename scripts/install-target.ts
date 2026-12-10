@@ -2,12 +2,12 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_PATH } from "../lib/config";
-import { COMMITTED_ROOT, ensureStableRoot, stableRoot } from "../lib/factory-root";
+import { COMMITTED_ROOT, ensureLiveCheckout, stableRoot } from "../lib/factory-root";
 import { implementerAgents, implementerSource, json, withHooks, withServer, type Json } from "../lib/target-wiring";
 
 // Wires a target repo to the factory: hooks, the factory-report MCP server and the implementer agents.
-// Hooks and server name the stable root, which this machine links to this checkout, so the committed
-// files work on every machine. Re-running converges on the same files and merges with what the
+// Hooks and server name the stable root, the live checkout cloned from this one when missing, so the
+// committed files work on every machine. Re-running converges on the same files and merges with what the
 // repo already has, replacing wiring that names a checkout by absolute path.
 
 const root = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
@@ -45,8 +45,8 @@ if (!existsSync(configPath)) {
   console.log(`added     ${repo} to factory.repos in ${configPath}`);
 }
 
-const linked = ensureStableRoot(root);
-console.log(`${linked.padEnd(9)} ${stableRoot()} -> ${root}`);
+const live = ensureLiveCheckout(root);
+console.log(`${live.padEnd(9)} ${stableRoot()}${live === "unchanged" ? "" : `, cloned from ${root}`}`);
 
 const settingsPath = join(target, ".claude/settings.json");
 write(settingsPath, json(withHooks(readJson(settingsPath), COMMITTED_ROOT)));
