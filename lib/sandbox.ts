@@ -34,7 +34,7 @@ export const browserServer = {
 };
 
 /** The factory's entry points the image bundles under FACTORY_ROOT, by path in this checkout. */
-export const IMAGE_BUNDLES = ["hooks/report.ts", "hooks/verify.ts", "mcp/factory-report.ts"] as const;
+export const IMAGE_BUNDLES = ["hooks/report.ts", "hooks/verify.ts", "mcp/factory-report.ts", "bin/factory-report.ts"] as const;
 
 /** PStack's marketplace, cloned at the pinned commit, and the plugin both CLIs install from it. */
 export const PSTACK_DIR = "/opt/pstack";

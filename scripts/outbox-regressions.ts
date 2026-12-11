@@ -81,6 +81,18 @@ async function mcp(env: Record<string, string>, cwd = dir) {
   };
 }
 
+const reporter = join(import.meta.dirname, "../bin/factory-report.ts");
+// Spawned without blocking, like the hook below: the stand-in ingest answers from this process.
+const runReport = (args: string[], env: Record<string, string>, { cwd = dir, stdin = "" } = {}) =>
+  new Promise<{ code: number | null; stdout: string }>((resolve, reject) => {
+    const child = spawn("bun", [reporter, ...args], { env: childEnv(env), cwd, stdio: ["pipe", "pipe", "ignore"] });
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => void (stdout += chunk.toString("utf8")));
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code, stdout: stdout.trim() }));
+    child.stdin.end(stdin);
+  });
+
 const hook = join(import.meta.dirname, "../hooks/report.ts");
 // Spawned without blocking, since the stand-in ingest answers from this process.
 const runHook = (input: Record<string, unknown>) =>
@@ -232,6 +244,85 @@ try {
   assert.equal(again.delivered, 1);
   assert.equal((await db.select().from(events).where(eq(events.job_key, CODEX))).length, before, "ingest stores each eventId once");
   assert.equal((await row(CODEX)).stage, "waiting");
+
+  // bin/factory-report.ts and the MCP tool are one reporter: the same reports land the same job row and events.
+  const VIA_MCP = await insert("VIAMCP", {});
+  const VIA_EXE = await insert("VIAEXE", {});
+  const postingEnv = (k: string) => ({ FACTORY_REPORTER: "mcp", FACTORY_JOB_KEY: k, FACTORY_ATTEMPT: "1", FACTORY_REPO: "factory-demo" });
+  const parityPr = `https://github.com/ski043/factory-demo/pull/${stamp + 1}`;
+  const viaMcp = await mcp(postingEnv(VIA_MCP));
+  const mcpReplies = [
+    await viaMcp.report({ stage: "implementing", summary: "Adding the flag." }),
+    await viaMcp.report({ stage: "pr", summary: "PR is up.", prUrl: parityPr, assessment }),
+  ];
+  await viaMcp.close();
+  const assessmentFile = join(dir, "assessment.json");
+  writeFileSync(assessmentFile, JSON.stringify(assessment));
+  const exeReplies = [
+    await runReport(["--stage", "implementing", "--summary", "Adding the flag."], postingEnv(VIA_EXE)),
+    await runReport(["--stage", "pr", "--summary", "PR is up.", "--pr-url", parityPr, "--assessment", assessmentFile], postingEnv(VIA_EXE)),
+  ];
+  assert.deepEqual(exeReplies.map((r) => r.code), [0, 0], "an accepted report exits 0");
+  for (const [i, stage] of ["implementing", "pr"].entries()) {
+    assert.match(mcpReplies[i]!, recorded(stage));
+    assert.match(exeReplies[i]!.stdout, recorded(stage), "the reply is the tool's, on stdout");
+  }
+  assert.match(exeReplies[1]!.stdout, / Prove the pushed commit with `bun \/\S+\/hooks\/verify\.ts` \(factory-verify\)/, "and names factory-verify at pr like the tool");
+  await drained();
+  const asKey = (k: string, value: unknown) => JSON.parse(JSON.stringify(value).replaceAll(k, "KEY")) as unknown;
+  const jobShape = async (k: string) => {
+    const { stage, stage_summary, pr_url, question, merge_assessment, session_id } = await row(k);
+    return asKey(k, { stage, stage_summary, pr_url, question, merge_assessment, session_id });
+  };
+  const eventShape = async (k: string) =>
+    (await db.select().from(events).where(eq(events.session_id, `mcp:factory/${k}`)))
+      .sort((a, b) => a.at.getTime() - b.at.getTime() || a.kind.localeCompare(b.kind))
+      .map(({ kind, job_key, refusal, payload }) => {
+        const { eventId, at, ...rest } = payload as FactoryEvent;
+        assert.ok(eventId && at, "every event carries its id and time");
+        return asKey(k, { kind, job_key, refusal, payload: rest });
+      });
+  assert.equal((await row(VIA_MCP)).stage, "pr", "the tool's reports landed");
+  assert.deepEqual(await jobShape(VIA_EXE), await jobShape(VIA_MCP), "the same job row");
+  const mcpEvents = await eventShape(VIA_MCP);
+  assert.deepEqual(mcpEvents.map((e) => (e as { kind: string }).kind), ["session_start", "stage", "stage"]);
+  assert.deepEqual(await eventShape(VIA_EXE), mcpEvents, "the same events: one opening, then each stage");
+
+  // It reads an assessment from stdin, and refuses what the tool refuses, queueing nothing.
+  const fromStdin = await runReport(["--stage", "pr", "--summary", "PR is up.", "--pr-url", parityPr, "--assessment", "-"], postingEnv(VIA_EXE), { stdin: JSON.stringify(assessment) });
+  assert.equal(fromStdin.code, 0);
+  assert.match(fromStdin.stdout, recorded("pr"));
+  await drained();
+  for (const [args, reason] of [
+    [["--stage", "pr", "--summary", "PR is up."], /stage pr needs prUrl/],
+    [["--stage", "waiting", "--summary", "Stuck."], /stage waiting needs question/],
+    [["--stage", "pr", "--summary", "PR is up.", "--pr-url", parityPr, "--assessment", "-"], /assessment/],
+    [["--stage", "triage"], /summary/],
+    [["--stage", "triage", "--summary", "Reading.", "--bogus"], /bogus/],
+  ] as const) {
+    const refused = await runReport([...args], postingEnv(VIA_EXE), { stdin: "not json" });
+    assert.equal(refused.code, 1, `${args.join(" ")} is refused`);
+    assert.match(refused.stdout, reason);
+  }
+  assert.equal(pending(state).length, 0, "a refused report queues nothing");
+  assert.equal((await row(VIA_EXE)).stage, "pr");
+  const help = await runReport(["--help"], {});
+  assert.equal(help.code, 0);
+  assert.match(help.stdout, /--stage[\s\S]*--summary[\s\S]*--pr-url[\s\S]*--question[\s\S]*--assessment/, "--help names every argument");
+
+  // Under Claude Code the executable runs outside MCP, so no hook sees it: it posts itself, for the checked-out branch.
+  const EXE_CLAUDE = await insert("EXECLAUDE", { provider: "claudeAgent" });
+  const exeRepo = gitRepo(`factory/${EXE_CLAUDE}`);
+  for (const env of [{ CLAUDECODE: "1" }, { CLAUDECODE: "1", FACTORY_REPORTER: "hook" }] as Record<string, string>[]) {
+    const reply = await runReport(["--stage", "implementing", "--summary", "Building."], env, { cwd: exeRepo });
+    assert.equal(reply.code, 0);
+    assert.match(reply.stdout, recorded("implementing"));
+  }
+  await drained();
+  job = await row(EXE_CLAUDE);
+  assert.deepEqual([job.stage, job.session_id], ["implementing", `mcp:factory/${EXE_CLAUDE}`], "the job moves under the attempt branch's session");
+  const offBranch = await runReport(["--stage", "triage", "--summary", "Reading."], { CLAUDECODE: "1" }, { cwd: gitRepo("main") });
+  assert.deepEqual([offBranch.code, /no factory branch/.test(offBranch.stdout)], [0, true], "off a factory branch it reports nothing and still succeeds");
 
   // Claude Code: its hooks report, the server only validates, so a stage lands once.
   const CLAUDE = await insert("CLAUDE", { provider: "claudeAgent" });

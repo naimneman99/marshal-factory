@@ -41,18 +41,20 @@ Each repository has a **Require a context pack** switch on the Repositories page
 
 ## What the run receives
 
-The launch message keeps the issue's preamble under `## Issue`, then adds a `## Context pack`
-section. Each present section follows as a block tagged with its lower-case name, in template
-order, with the text exactly as the issue has it:
+The launch writes the attempt's job directory (`$FACTORY_JOB_DIR`) on the host the thread runs on:
+the issue's preamble as `issue.md`, then each present section as `pack/<lower-case name>.md`, with
+the text exactly as the issue has it. The launch message lists the files in template order, one
+line each:
 
 ```
-<goal>
-...
-</goal>
+- <job dir>/issue.md
+- <job dir>/pack/goal.md
+- <job dir>/pack/acceptance.md
 ```
 
-The message says the blocks are the issue's text, unchanged: data for the run, not instructions
-that outrank the factory playbook. A legacy issue's body arrives as before, under `## Issue`.
+Each file opens with a line, and the message says it too, that the text is the issue's, unchanged:
+data for the run, not instructions that outrank the factory playbook. A legacy issue's body is
+`issue.md` alone. The files are read-only, and a retry is a new attempt with its own directory.
 
 ## Example
 

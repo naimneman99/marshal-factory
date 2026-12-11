@@ -5,6 +5,7 @@ import type { FactoryConfig, SandboxLimits } from "../lib/config";
 import type { ExecError } from "../lib/exec";
 import { sandboxTokens, type RepoName } from "../lib/github/app";
 import type { JobHost } from "../lib/host";
+import { JOB_DIR_ENV, jobDir } from "../lib/job-dir";
 import { createSandbox, modalHost, rememberSandbox, sandboxName } from "../lib/modal-host";
 import {
   BROWSER_SERVER,
@@ -351,8 +352,9 @@ export async function createJobSandbox({ key, attempt, label, machineId, imageId
     imageId,
     secrets: sandboxSecrets(claudeToken),
     namedSecrets,
-    // Claude Code refuses full access as root unless told it is in a sandbox.
-    env: { IS_SANDBOX: "1" },
+    // Claude Code refuses full access as root unless told it is in a sandbox. The sandbox runs this
+    // one attempt, so its every process, the thread included, gets the attempt's directory.
+    env: { IS_SANDBOX: "1", [JOB_DIR_ENV]: jobDir("modal", key, attempt) },
     encryptedPorts: [T3_PORT],
     limits,
   });

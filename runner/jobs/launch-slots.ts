@@ -11,7 +11,7 @@ import type { TicketRecord } from "../../lib/ticket-overrides";
 import { heldStoppingSql, PENDING, stoppingSql } from "../binding";
 import { config } from "../config";
 import { leaseSlot } from "../lifecycle";
-import { launchMessage } from "./messages";
+import { jobFiles, launchMessage } from "./messages";
 import { IN_FLIGHT, mine } from "./shared";
 import { deliverStops } from "./stop-requests";
 
@@ -131,7 +131,7 @@ export async function pendingLaunches() {
   }));
 }
 
-/** The jobs ready to launch, each with its first message, which names this pass's role routing. */
+/** The jobs ready to launch, each with its context's files and its first message, which names them and this pass's role routing. */
 export async function toLaunch(routing: Routing) {
   const rows = await db
     .select()
@@ -161,7 +161,8 @@ export async function toLaunch(routing: Routing) {
     repo: job.repo,
     branch: attemptBranch(job.key, job.attempt),
     threadTitle: `${job.key} ${job.title}`,
-    message: launchMessage(job, routing),
+    files: jobFiles(job),
+    message: (dir: string) => launchMessage(job, routing, dir),
     routing,
   }));
 }

@@ -5,6 +5,7 @@ import { intentReceipts, intents, jobs, type IntentRow } from "../db/schema";
 import { INTENT_KINDS, isIntentKind, type IntentKind, type IntentRoute } from "../lib/intent-kinds";
 import { ONLINE_WINDOW_MS } from "../lib/machine";
 import type { RunnerContext } from "./context";
+import { errorDetail } from "./queue";
 
 // How the runner takes intents: one handler per kind, declared with defineIntent in runner/intents/
 // and enabled in factory.plugins.ts. A kind's route and attempts are data in lib/intent-kinds.ts,
@@ -217,5 +218,5 @@ export function intentDispatcher(ctx: RunnerContext, registry: ReadonlyMap<strin
   }
 
   /** Reads the open intents and takes them: at startup, on each tick, and on each realtime snapshot. */
-  return () => openIntents().then(take);
+  return () => openIntents().then(take, (error: unknown) => ctx.log("takeIntents:error", errorDetail(error)));
 }

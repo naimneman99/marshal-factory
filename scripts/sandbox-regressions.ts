@@ -148,7 +148,7 @@ const highClaude = { ...claudeCode, effort: "high" as const };
 assert.deepEqual(sandboxHarness(highClaude, "claudeAgent", true, "gpt-6-astra"), { choice: highClaude }, "Claude Code keeps its effort");
 assert.deepEqual(sandboxHarness({ provider: "codex", model: "gpt-6", effort: "high" }, "codex", true, "gpt-6-astra"), { choice: { provider: "codex", model: "gpt-6" } }, "Codex drops it");
 assert.deepEqual(sandboxHarness(highClaude, "claudeAgent", false, "gpt-6-astra").choice, { provider: "codex", model: "gpt-6-astra" }, "and so does the fallback to Codex");
-const entry = (key: string, harness = claudeCode) => ({ key, sandbox_id: null, attempt: 1, source: "linear" as const, repo: "ski043/factory-demo", branch: `factory/${key}`, threadTitle: `${key} t`, message: `Work ${key}`, harness, ticket: null, routing: DEFAULT_ROUTING });
+const entry = (key: string, harness = claudeCode) => ({ key, sandbox_id: null, attempt: 1, source: "linear" as const, repo: "ski043/factory-demo", branch: `factory/${key}`, threadTitle: `${key} t`, files: { "issue.md": `Issue ${key}\n`, "pack/goal.md": "Goal\n" }, message: (dir: string) => `Work ${key} in ${dir}`, harness, ticket: null, routing: DEFAULT_ROUTING });
 const row = async (key: string) => (await db.select().from(jobs).where(eq(jobs.key, key)))[0]!;
 const ids = keys.map((k) => `sandbox-regress-${k}`);
 
@@ -249,7 +249,11 @@ try {
   assert.ok(order("git clone") < order("t3 serve") && order("t3 serve") < order("t3 project add") && order("t3 project add") < order("t3 thread start"), "clone, serve, project, then the thread");
   const startExec = sbA.execs.find((e) => e.argv[2] === "start")!;
   assert.deepEqual(startExec.argv, ["t3", "thread", "start", REPO_DIR, "-", "--worktree", "origin/main", "--branch", `factory/${keys[0]}`, "--title", `${keys[0]} t`, "--provider", "codex", "--model", "gpt-6-astra", "--json"]);
-  assert.ok(startExec.input.startsWith(`Work ${keys[0]}\n\n## Factory playbook\n`), "the message, then the playbook the image holds");
+  const dirA = `/work/jobs/${keys[0]}/a1`;
+  assert.ok(startExec.input.startsWith(`Work ${keys[0]} in ${dirA}\n\n## Factory playbook\n`), "the message names the attempt's directory, then the playbook the image holds");
+  assert.equal(sbA.spec!.env.FACTORY_JOB_DIR, dirA, "the sandbox's every process, the thread included, gets the directory's path");
+  assert.deepEqual([sbA.files.get(`${dirA}/issue.md`), sbA.files.get(`${dirA}/pack/goal.md`)], [`Issue ${keys[0]}\n`, "Goal\n"], "the launch writes the attempt's files through the host");
+  assert.ok(order(`mkdir -p ${dirA}`) < order(`chmod -R a-w ${dirA}`) && order(`chmod -R a-w ${dirA}`) < order("t3 thread start"), "and makes them read-only before the thread starts");
 
   // The only slot is held now: the next job stays queued.
   const none = await launchInSandboxes([entry(keys[1]!)], slot, async (e) => void announced.push(e.key));

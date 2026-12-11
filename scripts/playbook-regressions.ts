@@ -81,7 +81,7 @@ assert.match(imageProblem({ ...image, versions: { ...image.versions, playbooks: 
 
 // What the playbook points at still resolves from outside the repo.
 const playbook = readFileSync(join(root, "playbooks/factory.md"), "utf8");
-assert.match(playbook, /^---\nextends: bug-fix, feature, opening-a-pr, babysit\n/, "it extends PStack's bundled playbooks, which the image and the runner have");
+assert.match(playbook, /^---\nextends: bug-fix, feature, opening-a-pr, babysit\npstack: /, "it extends PStack's bundled playbooks, which the image and the runner have");
 assert.ok(playbook.includes("`factory-verify`") && playbook.includes("hooks/verify.ts"), "it names factory-verify by PATH and by the factory root, not by a repo path");
 assert.ok(!playbook.includes(REPO_PLAYBOOK), "it never names a repo copy as its own location");
 

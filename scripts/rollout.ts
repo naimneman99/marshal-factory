@@ -3,6 +3,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rea
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { loadLimits } from "../lib/config";
+import { anchorEvents, checkPlaybookAnchors } from "../lib/playbook-anchors";
 import { CHECK_NAME, checkRefusal, checkState, readRollout, ROLLOUT_PATH, startupVerdict, touchedInputs } from "../lib/rollout";
 import { journalArgs, LAUNCHD_LOG } from "../lib/runner-service";
 import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
@@ -15,7 +16,8 @@ import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 //   3. bun run db:migrate, then rebuild and restart the panel when this machine serves it
 //      (the systemd user unit marshal-factory-panel.service)
 //   4. redeploy the ingest Function when its bundle's inputs changed since the last rollout
-//   5. rebuild the sandbox image when its pins drifted or its bundles' inputs changed since it was built
+//   5. rebuild the sandbox image when its pins drifted or its bundles' inputs changed since it was built,
+//      and warn about each sentence the factory playbook patches that the installed PStack no longer has
 //   6. reinstall the runner and wait for its first clean tick
 // Then it records the commit in ~/.config/marshal-factory/rollout.json for the next run, and whether
 // it skipped the checks.
@@ -169,6 +171,9 @@ async function afterPull() {
       run("bun", ["scripts/sandbox-image.ts"]);
     } else log(`image: ${image.imageId} is current (built from ${image.factoryCommit.slice(0, 7)})`);
   }
+
+  // A missing anchor only warns: the runner still works, and the playbook edit is a follow-up.
+  for (const [event, detail] of anchorEvents(checkPlaybookAnchors())) log(`${event} ${JSON.stringify(detail)}`);
 
   const logSinceRestart = runnerLog();
   run("bun", ["scripts/install-runner.ts"]);

@@ -39,6 +39,15 @@ try {
   assert.deepEqual((settings.permissions as Json).allow, ["Bash(ls:*)", "mcp__factory-report__report_stage"]);
   const stop = (settings.hooks as Record<string, { hooks: { command: string }[] }[]>).Stop!;
   assert.deepEqual(stop.map((e) => e.hooks[0]!.command), ['bun "${HOME}/.local/share/marshal-factory/hooks/report.ts"'], "one reporter per event, through the stable root");
+  const start = (settings.hooks as Record<string, { hooks: { command: string; async?: boolean }[] }[]>).SessionStart!;
+  assert.deepEqual(
+    start.map((e) => [e.hooks[0]!.command, e.hooks[0]!.async ?? false]),
+    [
+      ['bun "${HOME}/.local/share/marshal-factory/hooks/report.ts" job-env', false],
+      ['bun "${HOME}/.local/share/marshal-factory/hooks/report.ts"', true],
+    ],
+    "SessionStart exports the job directory synchronously, so CLAUDE_ENV_FILE has it before the first Bash command; the reporter stays async",
+  );
   assert.deepEqual((mcp.mcpServers as Json)["factory-report"], { command: "bun", args: ["${HOME}/.local/share/marshal-factory/mcp/factory-report.ts"], env: { FACTORY_REPORTER: "hook" } });
   assert.equal(json(withHooks(settings, COMMITTED_ROOT)) + json(withServer(mcp, COMMITTED_ROOT)), text, "rewiring changes nothing");
 
