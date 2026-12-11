@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { ensureLiveCheckout, linkSkill, stableRoot } from "../lib/factory-root";
-import { LAUNCHD_LABEL, LAUNCHD_LOG, launchdPlist, lingerOn, servicePath, SYSTEMD_UNIT, systemdUnit, type ServiceSpec } from "../lib/runner-service";
+import { LAUNCHD_LABEL, LAUNCHD_LOG, launchdPlist, lingerOn, servicePath, SYSTEMD_UNIT, systemdUnit, userUnit, writeChanged, type ServiceSpec } from "../lib/runner-service";
 
 // Installs the runner as a service, started at login and restarted when it exits: a launchd
 // LaunchAgent on macOS, logging to ~/Library/Logs/marshal-factory/runner.log, and a systemd user
@@ -29,14 +29,6 @@ function serviceSpec(): ServiceSpec {
   return { bun: tools[0]!, root, path: servicePath(tools.map(dirname)), home: homedir(), t3 };
 }
 
-/** Writes the service file when it differs; true when it changed. */
-function write(path: string, content: string) {
-  mkdirSync(dirname(path), { recursive: true });
-  const changed = !existsSync(path) || readFileSync(path, "utf8") !== content;
-  if (changed) writeFileSync(path, content);
-  return changed;
-}
-
 function launchd() {
   const plistPath = join(homedir(), "Library/LaunchAgents", `${LAUNCHD_LABEL}.plist`);
   const domain = `gui/${userInfo().uid}`;
@@ -56,7 +48,7 @@ function launchd() {
     },
     install() {
       mkdirSync(dirname(LAUNCHD_LOG), { recursive: true });
-      const changed = write(plistPath, launchdPlist(serviceSpec()));
+      const changed = writeChanged(plistPath, launchdPlist(serviceSpec()));
       if (changed && loaded()) {
         launchctl("bootout", `${domain}/${LAUNCHD_LABEL}`);
         // bootout returns before the old process is gone; bootstrap fails until it is.
@@ -78,30 +70,12 @@ function lingering(user: string) {
 }
 
 function systemd() {
-  const unitPath = join(homedir(), ".config/systemd/user", SYSTEMD_UNIT);
-  const systemctl = (...args: string[]) => execFileSync("systemctl", ["--user", ...args], { encoding: "utf8", stdio: "pipe" });
-  const is = (state: "active" | "enabled") => {
-    try {
-      systemctl(`is-${state}`, "--quiet", SYSTEMD_UNIT);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const unit = userUnit(SYSTEMD_UNIT);
   return {
-    uninstall() {
-      if (existsSync(unitPath)) systemctl("disable", "--now", SYSTEMD_UNIT);
-      return `stopped  ${SYSTEMD_UNIT}; ${unitPath} left in place`;
-    },
+    uninstall: () => unit.uninstall(),
     install() {
-      const changed = write(unitPath, systemdUnit(serviceSpec()));
-      if (changed) systemctl("daemon-reload");
-      const active = is("active");
-      const enabled = is("enabled");
-      if (changed && active) systemctl("restart", SYSTEMD_UNIT);
-      if (!active || !enabled) systemctl("enable", "--now", SYSTEMD_UNIT);
       const user = userInfo().username;
-      const status = `${changed ? "installed" : active && enabled ? "unchanged" : "started"} ${SYSTEMD_UNIT}; log journalctl --user -u ${SYSTEMD_UNIT} -f`;
+      const status = `${unit.install(systemdUnit(serviceSpec()))}; log journalctl --user -u ${SYSTEMD_UNIT} -f`;
       return lingering(user) ? status : `${status}\nLinger is off, so the runner stops at logout and waits for a login after boot. Run: loginctl enable-linger ${user}`;
     },
   };

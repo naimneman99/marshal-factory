@@ -1,11 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { loadLimits } from "../lib/config";
 import { checkOutDetached, ensureLiveCheckout, fetchRef, stableRoot } from "../lib/factory-root";
 import { CHECK_NAME, checkRefusal, checkState, readRollout, ROLLOUT_PATH, startupVerdict, touchedInputs } from "../lib/rollout";
-import { journalArgs, LAUNCHD_LOG } from "../lib/runner-service";
+import { journalArgs, LAUNCHD_LOG, PANEL_UNIT, userUnit } from "../lib/runner-service";
 import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 
 // Rolls a ref, a release tag or by default main, out to the live setup, in the order the parts
@@ -15,7 +15,7 @@ import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 //      (skipped when the panel runs on this machine as the systemd unit marshal-factory-panel.service)
 //   2. refuse while this machine's runner has jobs in flight (--wait waits for them instead)
 //   3. stop the runner, check the live checkout out at the ref's commit (detached) and bun install
-//   4. bun run db:migrate, then rebuild and restart a local panel
+//   4. bun run db:migrate, then rebuild, reinstall (scripts/install-panel.ts) and restart a local panel
 //   5. redeploy the ingest Function when its bundle's inputs changed since the last rollout
 //   6. rebuild the sandbox image when its pins drifted or its bundles' inputs changed since it was built
 //   7. reinstall the runner and wait for its first clean tick
@@ -38,8 +38,7 @@ const checkout = resolve(option("--checkout") ?? stableRoot());
 const ref = option("--ref") ?? "main";
 const ALREADY_STOPPED = "--runner-stopped";
 // A panel served from this checkout instead of Vercel: no Vercel deploy to wait for, and its build must follow the pull.
-const PANEL_UNIT = "marshal-factory-panel.service";
-const localPanel = process.platform === "linux" && existsSync(join(homedir(), ".config/systemd/user", PANEL_UNIT));
+const localPanel = process.platform === "linux" && existsSync(userUnit(PANEL_UNIT).path);
 
 const t0 = Date.now();
 const log = (message: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${message}`);
@@ -177,6 +176,8 @@ async function afterPull() {
   run("bun", ["run", "db:migrate"]);
   if (localPanel) {
     run("bun", ["run", "build"]);
+    // Rewrites a unit that serves another checkout, such as a hand-made one, to serve this one.
+    run("bun", ["scripts/install-panel.ts"]);
     run("systemctl", ["--user", "restart", PANEL_UNIT]);
   }
 
