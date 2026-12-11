@@ -9,6 +9,7 @@ import { join } from "node:path";
 // which refuses to run unless the harness set it to a test branch.
 const DB_FREE = [
   "context-pack-regressions.ts",
+  "error-detail-regressions.ts",
   "github-source-regressions.ts",
   "job-files-regressions.ts",
   "local-browser-regressions.ts",

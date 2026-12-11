@@ -19,13 +19,12 @@ const { LAUNCH_STEPS } = await import("./steps");
 const { isolated, reconcile } = await import("./reconcile");
 const { baseImageIdle, stopBaseImage } = await import("./base-image");
 const { liveUpdates } = await import("./live");
+const { errorDetail } = await import("./queue");
 const { registerPerson } = await import("./person");
 const { anchorEvents, checkPlaybookAnchors } = await import("../lib/playbook-anchors");
 
 // A backstop: a stray rejection is logged instead of taking the daemon down.
-process.on("unhandledRejection", (reason) =>
-  log("unhandledRejection", { error: reason instanceof Error ? reason.message : String(reason) }),
-);
+process.on("unhandledRejection", (reason) => log("unhandledRejection", errorDetail(reason)));
 ops.wireHosts();
 // A sentence PStack reworded drops the factory playbook's patch at it without a word, so say so at startup.
 for (const [event, detail] of anchorEvents(checkPlaybookAnchors())) log(event, detail);

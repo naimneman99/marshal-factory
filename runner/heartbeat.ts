@@ -15,7 +15,7 @@ import { vapidFromEnv } from "../lib/web-push";
 import { newestMigration, versionGate } from "../lib/version";
 import { baseImageBuild } from "./base-image";
 import { planUsageCollector } from "./plan-usage";
-import { message, withTimeout } from "./queue";
+import { errorDetail, withTimeout } from "./queue";
 
 const run = promisify(execFile);
 const RUNNER_DIR = join(import.meta.dirname, "..");
@@ -251,9 +251,9 @@ export function createBeat({
     }
     running = true;
     try {
-      await withTimeout(() => beatOnce(withInventory), timeoutMs, (error) => log("heartbeat:late-error", { error: message(error) }));
+      await withTimeout(() => beatOnce(withInventory), timeoutMs, (error) => log("heartbeat:late-error", errorDetail(error)));
     } catch (error) {
-      log("heartbeat:error", { error: message(error) });
+      log("heartbeat:error", errorDetail(error));
     } finally {
       running = false;
     }
