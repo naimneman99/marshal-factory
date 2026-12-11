@@ -50,7 +50,7 @@ cd ~/code/marshal-factory
 bun install
 ```
 
-This checkout is the **live checkout**. The runner, and the hooks installed into your target repos, run code straight from this path. Keep it on `main` and don't move it. Do development work in a separate clone or worktree.
+Nothing runs from this checkout: the installers below clone it to the **live checkout** `~/.local/share/marshal-factory`, which the runner, the panel and your target repos' hooks run from, and `bun scripts/rollout.ts` moves from one release to the next. Edit this checkout freely.
 
 ### 2. Change the value tied to the original setup
 
@@ -158,7 +158,7 @@ bun scripts/install-runner.ts
 tail -f ~/Library/Logs/marshal-factory/runner.log
 ```
 
-This installs the LaunchAgent `com.marshal-factory.runner`. It starts at login and restarts if it exits. Within a minute the log shows `realtime` `live` and a `heartbeat`, and once the panel is up (next step) your Mac shows under **Machines**. The runner still needs a repo to work in, which the next section adds.
+This installs the LaunchAgent `com.marshal-factory.runner`, running from the live checkout `~/.local/share/marshal-factory`: on the first install a clone of this checkout at its commit, with a copy of its `.env.local`, so later edits here change nothing that runs. It starts at login and restarts if it exits. Within a minute the log shows `realtime` `live` and a `heartbeat`, and once the panel is up (next step) your Mac shows under **Machines**. The runner still needs a repo to work in, which the next section adds.
 
 On Linux the same command installs the systemd user unit `marshal-factory-runner.service`, and the log is the journal:
 
@@ -172,38 +172,25 @@ Without linger, the runner stops when you log out and waits for a login after a 
 
 ### 9. Serve the panel
 
-The panel runs from the live checkout, on the machine that runs the runner, and reads the same `.env.local`. `tailscale serve` puts it on HTTPS for the devices on your tailnet and nobody else; sign-in and [notifications](#notifications) both need HTTPS.
+The panel runs from the live checkout `~/.local/share/marshal-factory`, on the machine that runs the runner, and reads the same `.env.local`. `tailscale serve` puts it on HTTPS for the devices on your tailnet and nobody else; sign-in and [notifications](#notifications) both need HTTPS.
+
+On Linux, install it as the systemd user unit `marshal-factory-panel.service`:
 
 ```sh
+bun scripts/install-panel.ts
+tailscale serve --bg 3000
+```
+
+The installer builds the panel in the live checkout when it has no build yet and serves it on `127.0.0.1:3000`, started at login and restarted if it exits; its log is `journalctl --user -u marshal-factory-panel -f`. [Updating](#updating) rebuilds and restarts it with every rollout. On macOS, run it in the live checkout yourself, and rebuild it after each rollout:
+
+```sh
+cd ~/.local/share/marshal-factory
 bun run build
 bun run start -H 127.0.0.1 -p 3000
 tailscale serve --bg 3000
 ```
 
-`tailscale serve` prints the panel's address, `https://<machine>.<tailnet>.ts.net`. To keep the panel running on Linux, make it the systemd user unit `marshal-factory-panel.service` instead of the `bun run start` above; [Updating](#updating) rebuilds and restarts that unit after every merge. Save this as `~/.config/systemd/user/marshal-factory-panel.service`, with your checkout's path:
-
-```ini
-[Unit]
-Description=Instelit (marshal-factory) panel
-
-[Service]
-WorkingDirectory=%h/code/marshal-factory
-ExecStart=%h/.bun/bin/bun run start -H 127.0.0.1 -p 3000
-Environment=PATH=%h/.bun/bin:/usr/bin:/bin
-Environment=NODE_ENV=production
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=default.target
-```
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now marshal-factory-panel
-```
-
-On macOS, keep `bun run start` running yourself and rebuild it after each rollout.
+`tailscale serve` prints the panel's address, `https://<machine>.<tailnet>.ts.net`.
 
 Add the panel's address to Neon Auth's trusted domains. A new branch has none, and without this sign-up fails with "Create account failed: Invalid origin.":
 
@@ -229,9 +216,9 @@ This writes two things into the repo:
 - `.mcp.json`: the `factory-report` MCP server.
 - Not `.agents/playbooks/factory.md`. Threads follow the factory's own `playbooks/factory.md`, which every launch message names. A repo may keep that file for notes about itself, and the installer never touches it.
 
-The hooks and the server name `${HOME}/.local/share/marshal-factory`, not your checkout's path, so the same committed files work on every machine. The installer links that path to your live checkout (`created`, `relinked` or `unchanged` in its output); every machine that runs jobs needs the link, so run the installer once there too, or `ln -sfn <checkout> ~/.local/share/marshal-factory`. It refuses to replace anything there that is not a link.
+The hooks and the server name `${HOME}/.local/share/marshal-factory`, not your checkout's path, so the same committed files work on every machine. That path is the live checkout, a clone nobody edits: the installer clones this checkout there when it is missing or still a link (`cloned`, `replaced` or `unchanged` in its output). Every machine that runs jobs needs it, so run the installer once there too. It refuses to replace a directory there that is not a git checkout.
 
-It merges with any settings the repo already has, adds `.claude/**` to the ESLint ignores when it can, and adds the repo to `factory.repos` in your config. A repo wired before the stable path names one machine's checkout; running the installer again moves it over and keeps the repo's own hooks and servers. Running it again after that changes nothing.
+It merges with any settings the repo already has, adds `.claude/**` to the ESLint ignores when it can, and adds the repo to `factory.repos` in your config. Running it again changes nothing.
 
 Commit those files and push them to `main`. Every thread starts from a fresh worktree of `origin/main`, so a thread can only see the hooks once they're on `main`.
 
@@ -333,13 +320,15 @@ A job goes to the devices of its responsible person (its Linear assignee, see [P
 
 ## Updating
 
-After a merge to `main`, update the live checkout with:
+The runner runs from the live checkout at `~/.local/share/marshal-factory`, a clone nobody edits. Move it to a release tag with:
 
 ```sh
-bun scripts/rollout.ts
+bun scripts/rollout.ts --ref v0.2.0
 ```
 
-It refuses a commit whose `factory-checks` CI run did not pass (`--skip-checks` overrides that), stops the runner, pulls, migrates, rebuilds and restarts the panel when this machine serves it, redeploys the ingest Function and rebuilds the sandbox image when they changed, and starts the runner again. [docs/operations.md](docs/operations.md#rolling-out-a-merge) has the steps and the opt-in canary.
+Without `--ref` it follows `main`.
+
+It refuses a commit whose `factory-checks` CI run did not pass (`--skip-checks` overrides that), stops the runner, checks the live checkout out at the ref, migrates, rebuilds and restarts the panel when this machine serves it, redeploys the ingest Function and rebuilds the sandbox image when they changed, and starts the runner again. [docs/operations.md](docs/operations.md#rolling-out-a-merge) has the steps and the opt-in canary.
 
 With runners on several machines, roll out on each. A runner whose database has a migration its checkout lacks claims and launches nothing new until it is rolled out; it still watches and stops the jobs it holds, logs `version:behind`, and **Machines** shows it in red.
 
@@ -352,7 +341,7 @@ With runners on several machines, roll out on each. A runner whose database has 
 - **The board has no live updates.** Check the three Realtime variables in `.env.local`, then rebuild the panel: `NEXT_PUBLIC_NEON_REALTIME_URL` is fixed at build time.
 - **No notifications arrive.** **Settings** → **Notifications** says when no runner has the VAPID keys, when one sends with another key than the panel's, and when a device is paused after repeated failures. On an iPhone, the panel must be opened from the Home Screen. A runner logs each pass as its `notify` step, with any push service's refusal.
 - **A run has no stages or costs.** The target repo's hooks aren't reaching ingest. Check that the files from `install-target` are on the repo's `main`, and that `secret` in your config equals `FACTORY_INGEST_SECRET` in the Function.
-- **You moved the live checkout.** `~/.local/share/marshal-factory` and the LaunchAgent or systemd unit hold its old path. Run `install-runner` again, which relinks it.
+- **You moved the live checkout.** The LaunchAgent or systemd unit runs the live checkout at `~/.local/share/marshal-factory`; run `install-runner` again, which clones it there when it is missing or a link.
 - **Repositories shows a repo as failed with "The image build was still running after 45 minutes, so the factory stopped it."** The runner never saw the warm-image build finish, for example because a rollout restarted it while the build ran. Until a new image lands, that repo's jobs run without a warm image (the runner logs `sandbox:warm-image-outdated`), so they clone and install from scratch. Press **Rebuild image** on the repo's Repositories entry; the image builds in a few minutes and the repo returns to Ready. See Freshness in [Onboarding a repository](docs/operations.md#onboarding-a-repository).
 
 ## Extending the factory

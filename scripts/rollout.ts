@@ -1,29 +1,32 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { loadLimits } from "../lib/config";
+import { checkOutDetached, ensureLiveCheckout, fetchRef, stableRoot } from "../lib/factory-root";
 import { anchorEvents, checkPlaybookAnchors } from "../lib/playbook-anchors";
 import { CHECK_NAME, checkRefusal, checkState, readRollout, ROLLOUT_PATH, startupVerdict, touchedInputs } from "../lib/rollout";
-import { journalArgs, LAUNCHD_LOG } from "../lib/runner-service";
+import { journalArgs, LAUNCHD_LOG, PANEL_UNIT, userUnit } from "../lib/runner-service";
 import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 
-// Rolls merged main out to the live setup, in the order the parts depend on each other, and stops
-// at the first failure:
+// Rolls a ref, a release tag or by default main, out to the live setup, in the order the parts
+// depend on each other, and stops at the first failure:
 //   0. refuse a commit whose factory-checks CI run did not pass (--skip-checks rolls it out anyway)
 //   1. refuse while this machine's runner has jobs in flight (--wait waits for them instead)
-//   2. stop the runner, fast-forward the checkout to the checked commit and bun install
-//   3. bun run db:migrate, then rebuild and restart the panel when this machine serves it
-//      (the systemd user unit marshal-factory-panel.service)
+//   2. stop the runner, check the live checkout out at the ref's commit (detached) and bun install
+//   3. bun run db:migrate, then rebuild, reinstall (scripts/install-panel.ts) and restart the panel
+//      when this machine serves it (the systemd user unit marshal-factory-panel.service)
 //   4. redeploy the ingest Function when its bundle's inputs changed since the last rollout
 //   5. rebuild the sandbox image when its pins drifted or its bundles' inputs changed since it was built,
 //      and warn about each sentence the factory playbook patches that the installed PStack no longer has
 //   6. reinstall the runner and wait for its first clean tick
 // Then it records the commit in ~/.config/marshal-factory/rollout.json for the next run, and whether
 // it skipped the checks.
-//   bun scripts/rollout.ts [--wait] [--canary] [--force] [--skip-checks] [--checkout <path>]
-// --canary runs scripts/canary.ts afterwards. --force rolls out even when the commit was rolled out
-// already. --checkout names the live checkout when this script runs from another one.
+//   bun scripts/rollout.ts [--ref <tag or branch>] [--wait] [--canary] [--force] [--skip-checks]
+// The live checkout is the clone at the stable root (lib/factory-root.ts), made from this checkout
+// when it is missing or still a link. It is the only target: the installers point the units at it.
+// --ref names what origin calls the commit to roll out; main when omitted. --canary runs
+// scripts/canary.ts afterwards. --force rolls out even when the commit was rolled out already.
 // Steps 3 to 6 run in a fresh process from the pulled checkout's script, so they are the new code's.
 
 const args = process.argv.slice(2);
@@ -32,11 +35,11 @@ const option = (name: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const checkout = resolve(option("--checkout") ?? join(import.meta.dirname, ".."));
+const checkout = stableRoot();
+const ref = option("--ref") ?? "main";
 const ALREADY_STOPPED = "--runner-stopped";
-// The panel served from this checkout: its build must follow the pull.
-const PANEL_UNIT = "marshal-factory-panel.service";
-const localPanel = process.platform === "linux" && existsSync(join(homedir(), ".config/systemd/user", PANEL_UNIT));
+// The panel served from the live checkout: its build must follow the pull.
+const localPanel = process.platform === "linux" && existsSync(userUnit(PANEL_UNIT).path);
 
 const t0 = Date.now();
 const log = (message: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${message}`);
@@ -83,17 +86,21 @@ async function inFlight() {
 }
 
 async function beforePull() {
-  const branch = git("rev-parse", "--abbrev-ref", "HEAD");
-  if (branch !== "main") throw new StepError(`${checkout} is on ${branch}; the live checkout must be on main`);
+  const live = ensureLiveCheckout(join(import.meta.dirname, ".."));
+  if (live !== "unchanged") log(`${live} the live checkout ${checkout} from ${join(import.meta.dirname, "..")}`);
   if (git("status", "--porcelain", "--untracked-files=no") !== "") throw new StepError(`${checkout} has uncommitted changes`);
-  git("fetch", "-q", "origin", "main");
-  const target = git("rev-parse", "origin/main");
+  let target: string;
+  try {
+    target = fetchRef(checkout, ref);
+  } catch (error) {
+    throw new StepError(error instanceof Error ? error.message : String(error));
+  }
   const last = readRollout();
   if (last?.commit === target && git("rev-parse", "HEAD") === target && !flag("--force")) {
     log(`${target.slice(0, 7)} is rolled out already (${last.at}); --force rolls it out again`);
     return false;
   }
-  log(`rolling out ${target.slice(0, 7)} to ${checkout}; last rollout ${last ? `${last.commit.slice(0, 7)} at ${last.at}` : "none recorded"}`);
+  log(`rolling out ${ref} (${target.slice(0, 7)}) to ${checkout}; last rollout ${last ? `${last.commit.slice(0, 7)} at ${last.at}` : "none recorded"}`);
   requirePassedChecks(target);
 
   process.chdir(checkout);
@@ -113,8 +120,9 @@ async function beforePull() {
     runnerStopped = false;
     throw new StepError(`a job was claimed while stopping the runner; it runs again, rerun the rollout${flag("--wait") ? "" : " with --wait"}`);
   }
-  // The fetched commit, not a fresh pull: main may have moved past the commit whose checks passed.
-  run("git", ["merge", "--ff-only", "-q", target]);
+  // The fetched commit, not a fresh fetch: the ref may have moved past the commit whose checks passed.
+  log(`$ git checkout --detach ${target}`);
+  checkOutDetached(checkout, target);
   run("bun", ["install"]);
   return true;
 }
@@ -149,6 +157,8 @@ async function afterPull() {
   run("bun", ["run", "db:migrate"]);
   if (localPanel) {
     run("bun", ["run", "build"]);
+    // Rewrites a unit that serves another checkout, such as a hand-made one, to serve this one.
+    run("bun", ["scripts/install-panel.ts"]);
     run("systemctl", ["--user", "restart", PANEL_UNIT]);
   }
 
@@ -222,7 +232,7 @@ try {
     if (await beforePull()) {
       // The pulled checkout's own rollout script does the rest, so a change to it applies at once.
       const next = existsSync(join(checkout, "scripts/rollout.ts")) ? join(checkout, "scripts/rollout.ts") : import.meta.filename;
-      const rest = spawnSync("bun", [next, "--after-pull", ALREADY_STOPPED, ...(flag("--skip-checks") ? ["--skip-checks"] : []), "--checkout", checkout], { cwd: checkout, stdio: "inherit" });
+      const rest = spawnSync("bun", [next, "--after-pull", ALREADY_STOPPED, ...(flag("--skip-checks") ? ["--skip-checks"] : [])], { cwd: checkout, stdio: "inherit" });
       if (rest.status !== 0) process.exit(rest.status ?? 1);
       runnerStopped = false;
     }
