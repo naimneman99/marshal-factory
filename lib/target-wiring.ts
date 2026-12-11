@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { REPORT_SERVER, REPORT_STAGE_TOOL } from "./factory";
+import { JOB_ENV_HOOK } from "./job-dir";
 
 // How a target repo reaches a factory checkout: Claude Code hooks, the factory-report MCP server.
 // Pure, so the installer and the sandbox launch wire the same way from different factory roots.
@@ -14,9 +15,11 @@ type HookEntry = {
 
 /** Ours, per event, in order. PostToolUse takes every tool so the reporter can send usage snapshots. */
 function hooksFor(root: string): Record<string, HookEntry[]> {
-  const reporter = { type: "command", command: `bun "${join(root, "hooks/report.ts")}"`, async: true, timeout: 20 };
+  const report = `bun "${join(root, "hooks/report.ts")}"`;
+  const reporter = { type: "command", command: report, async: true, timeout: 20 };
+  const jobEnv = { type: "command", command: `${report} ${JOB_ENV_HOOK}`, timeout: 10 };
   return {
-    SessionStart: [{ hooks: [reporter] }],
+    SessionStart: [{ hooks: [jobEnv] }, { hooks: [reporter] }],
     PreToolUse: [{ matcher: "Agent", hooks: [reporter] }],
     PostToolUse: [{ hooks: [reporter] }],
     SubagentStop: [{ hooks: [reporter] }],

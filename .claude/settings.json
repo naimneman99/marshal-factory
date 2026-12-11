@@ -5,6 +5,15 @@
         "hooks": [
           {
             "type": "command",
+            "command": "bun \"${HOME}/.local/share/marshal-factory/hooks/report.ts\" job-env",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "bun \"${HOME}/.local/share/marshal-factory/hooks/report.ts\"",
             "async": true,
             "timeout": 20
