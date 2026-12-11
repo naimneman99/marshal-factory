@@ -1,16 +1,17 @@
 import "./test-guard";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMMITTED_ROOT, ensureStableRoot, linkSkill, stableRoot } from "../lib/factory-root";
+import { COMMITTED_ROOT, ensureLiveCheckout, linkSkill, stableRoot } from "../lib/factory-root";
 import { implementerAgents, implementerSource, json, wiredRoots, withHooks, withServer, type Json } from "../lib/target-wiring";
 
 // Committed wiring names the stable root, so it works on every machine; re-running install-target
 // moves a repo wired with one machine's absolute path onto it and keeps the repo's own entries.
 
 const temp = realpathSync(mkdtempSync(join(tmpdir(), "target-wiring-")));
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 const write = (path: string, text: string) => {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, text);
@@ -59,22 +60,14 @@ try {
   assert.deepEqual(wiredRoots('bun "$HOME/.local/share/marshal-factory/hooks/report.ts"'), ["$HOME/.local/share/marshal-factory"]);
   assert.deepEqual(wiredRoots('bun \\"${CLAUDE_PROJECT_DIR}/hooks/report.ts\\"', null), []);
 
-  // ensureStableRoot links, repoints and leaves alone; it never replaces what is not a link.
+  // ensureLiveCheckout clones the checkout to the stable root; the clone's lifecycle is in rollout-regressions.
   const home = join(temp, "home");
   const checkout = join(temp, "checkout");
-  const other = join(temp, "other");
   write(join(checkout, "hooks/report.ts"), 'console.log("reported");\n');
-  mkdirSync(other);
-  assert.equal(ensureStableRoot(checkout, home), "created");
-  assert.equal(readlinkSync(stableRoot(home)), checkout);
-  assert.equal(ensureStableRoot(checkout, home), "unchanged");
-  assert.equal(ensureStableRoot(stableRoot(home), home), "unchanged", "the link's own path resolves to the checkout, never to itself");
-  assert.equal(ensureStableRoot(other, home), "relinked");
-  assert.equal(readlinkSync(stableRoot(home)), other);
-  const blocked = join(temp, "blocked");
-  mkdirSync(stableRoot(blocked), { recursive: true });
-  assert.throws(() => ensureStableRoot(checkout, blocked), /is not a link/);
-  assert.equal(ensureStableRoot(stableRoot(blocked), blocked), "unchanged", "a checkout cloned at the stable root is fine");
+  write(join(checkout, "package.json"), '{ "name": "fixture", "private": true }\n');
+  for (const args of [["init", "-q"], ["add", "-A"], ["-c", "user.email=f@example.com", "-c", "user.name=f", "commit", "-q", "-m", "fixture"]]) git(checkout, ...args);
+  assert.equal(ensureLiveCheckout(checkout, home), "cloned");
+  assert.equal(ensureLiveCheckout(checkout, home), "unchanged");
 
   // linkSkill links a shipped skill into Claude Code's skills through the stable root; a real directory is the user's.
   const skill = join(home, ".claude/skills/factory-issue");
@@ -92,8 +85,7 @@ try {
   assert.ok(!lstatSync(skill).isSymbolicLink(), "and left alone");
   rmSync(skill, { recursive: true });
 
-  // A shell expands the committed hook command to the checkout the stable root names.
-  ensureStableRoot(checkout, home);
+  // A shell expands the committed hook command to the clone at the stable root.
   const hook = spawnSync("sh", ["-c", stop[0]!.hooks[0]!.command], { env: { ...process.env, HOME: home }, encoding: "utf8" });
   assert.equal(hook.stdout.trim(), "reported", hook.stderr);
 
@@ -105,13 +97,15 @@ try {
   const installHome = join(temp, "install-home");
   const install = () =>
     spawnSync("bun", [join(import.meta.dirname, "install-target.ts"), repo], {
-      env: { ...process.env, HOME: installHome, MARSHAL_FACTORY_CONFIG: join(installHome, "config.json") },
+      // The real install cache, so cloning the stable root does not download every dependency again.
+      env: { ...process.env, HOME: installHome, MARSHAL_FACTORY_CONFIG: join(installHome, "config.json"), BUN_INSTALL_CACHE_DIR: process.env.BUN_INSTALL_CACHE_DIR ?? join(homedir(), ".bun/install/cache") },
       encoding: "utf8",
     });
   const first = install();
   assert.equal(first.status, 0, first.stderr);
   const factory = realpathSync(join(import.meta.dirname, ".."));
-  assert.equal(readlinkSync(stableRoot(installHome)), factory, "the stable root links to the installer's checkout");
+  assert.ok(!lstatSync(stableRoot(installHome)).isSymbolicLink(), "the stable root is a clone, not a link");
+  assert.equal(git(stableRoot(installHome), "rev-parse", "HEAD"), git(factory, "rev-parse", "HEAD"), "at the installer's commit");
   assert.equal(readFileSync(join(repo, ".claude/settings.json"), "utf8"), json(settings));
   assert.equal(readFileSync(join(repo, ".mcp.json"), "utf8"), json(mcp));
   const agents = implementerAgents(readFileSync(implementerSource(factory), "utf8"));
