@@ -50,7 +50,7 @@ cd ~/code/marshal-factory
 bun install
 ```
 
-Fork the repo first if you want Vercel to deploy your copy. This checkout is the **live checkout**. The runner, and the hooks installed into your target repos, run code straight from this path. Keep it on `main` and don't move it. Do development work in a separate clone or worktree.
+Fork the repo first if you want Vercel to deploy your copy. Nothing runs from this checkout: the installers below clone it to the **live checkout** `~/.local/share/marshal-factory`, which the runner, the panel and your target repos' hooks run from, and `bun scripts/rollout.ts` moves from one release to the next. Edit this checkout freely.
 
 ### 2. Change the two values tied to the original setup
 
