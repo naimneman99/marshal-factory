@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { loadLimits } from "../lib/config";
 import { checkOutDetached, ensureLiveCheckout, fetchRef, stableRoot } from "../lib/factory-root";
 import { CHECK_NAME, checkRefusal, checkState, readRollout, ROLLOUT_PATH, startupVerdict, touchedInputs } from "../lib/rollout";
@@ -21,11 +21,11 @@ import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 //   7. reinstall the runner and wait for its first clean tick
 // Then it records the commit in ~/.config/marshal-factory/rollout.json for the next run, and whether
 // it skipped the checks.
-//   bun scripts/rollout.ts [--ref <tag or branch>] [--wait] [--canary] [--force] [--skip-checks] [--checkout <path>]
+//   bun scripts/rollout.ts [--ref <tag or branch>] [--wait] [--canary] [--force] [--skip-checks]
 // The live checkout is the clone at the stable root (lib/factory-root.ts), made from this checkout
-// when it is missing or still a link. --ref names what origin calls the commit to roll out; main when
-// omitted. --canary runs scripts/canary.ts afterwards. --force rolls out even when the commit was
-// rolled out already. --checkout names another checkout to roll out to instead.
+// when it is missing or still a link. It is the only target: the installers point the units at it.
+// --ref names what origin calls the commit to roll out; main when omitted. --canary runs
+// scripts/canary.ts afterwards. --force rolls out even when the commit was rolled out already.
 // Steps 4 to 7 run in a fresh process from the pulled checkout's script, so they are the new code's.
 
 const args = process.argv.slice(2);
@@ -34,7 +34,7 @@ const option = (name: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const checkout = resolve(option("--checkout") ?? stableRoot());
+const checkout = stableRoot();
 const ref = option("--ref") ?? "main";
 const ALREADY_STOPPED = "--runner-stopped";
 // A panel served from this checkout instead of Vercel: no Vercel deploy to wait for, and its build must follow the pull.
@@ -101,10 +101,8 @@ async function inFlight() {
 }
 
 async function beforePull() {
-  if (!option("--checkout")) {
-    const live = ensureLiveCheckout(join(import.meta.dirname, ".."));
-    if (live !== "unchanged") log(`${live} the live checkout ${checkout} from ${join(import.meta.dirname, "..")}`);
-  }
+  const live = ensureLiveCheckout(join(import.meta.dirname, ".."));
+  if (live !== "unchanged") log(`${live} the live checkout ${checkout} from ${join(import.meta.dirname, "..")}`);
   if (git("status", "--porcelain", "--untracked-files=no") !== "") throw new StepError(`${checkout} has uncommitted changes`);
   let target: string;
   try {
@@ -248,7 +246,7 @@ try {
     if (await beforePull()) {
       // The pulled checkout's own rollout script does the rest, so a change to it applies at once.
       const next = existsSync(join(checkout, "scripts/rollout.ts")) ? join(checkout, "scripts/rollout.ts") : import.meta.filename;
-      const rest = spawnSync("bun", [next, "--after-pull", ALREADY_STOPPED, ...(flag("--skip-checks") ? ["--skip-checks"] : []), "--checkout", checkout], { cwd: checkout, stdio: "inherit" });
+      const rest = spawnSync("bun", [next, "--after-pull", ALREADY_STOPPED, ...(flag("--skip-checks") ? ["--skip-checks"] : [])], { cwd: checkout, stdio: "inherit" });
       if (rest.status !== 0) process.exit(rest.status ?? 1);
       runnerStopped = false;
     }
