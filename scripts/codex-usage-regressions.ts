@@ -201,7 +201,6 @@ try {
   assert.equal(spent[`factory/${OVER}`]!.usd.toFixed(2), "50.15", "a $50 attempt's cost is recorded");
   assert.equal(spent[`factory/${UNPRICED}`]?.known, false, "an unpriced model's cost is unknown");
   assert.equal((await jobRow(OVER)).stage, "implementing", "and nothing fails it for what it spent");
-  assert.equal((await jobRow(OVER)).budget_usd, 5, "the unused budget column takes its default");
   config.factory.pricing = { "gpt-9-nova": { input: 1, output: 10, cacheRead: 0.1, cacheWrite: 1 } };
   assert.equal((await branchCosts(db, [`factory/${UNPRICED}`], config.factory.pricing))[`factory/${UNPRICED}`]?.known, true, "factory.pricing prices it");
   config.factory.pricing = {};

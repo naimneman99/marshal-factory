@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assessmentInputSchema } from "./assessment";
+import { assessmentInputSchema, storedAssessmentSchema } from "./assessment";
 import { evidenceShape } from "./evidence";
 import { screenshotShape } from "./screenshots";
 
@@ -85,7 +85,7 @@ const base = {
   transcriptPath: z.string().optional(),
 };
 
-export const eventSchema = z.discriminatedUnion("kind", [
+const otherEvents = [
   z.object({
     ...base,
     kind: z.literal("session_start"),
@@ -131,17 +131,6 @@ export const eventSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     ...base,
-    kind: z.literal("stage"),
-    ...stageReportShape,
-    jobKey: z.string().optional(),
-    issueKey: z.undefined({ error: "issueKey was renamed to jobKey" }).optional(),
-    /** The branch the reporting thread was on; absent on events the runner posts itself. */
-    branch: z.string().optional(),
-    /** Set by the runner when a human answered a waiting question and the run resumes. */
-    answer: z.string().max(4000).optional(),
-  }),
-  z.object({
-    ...base,
     // A mid-turn snapshot of the main session's usage, so spend is known before the turn ends.
     kind: z.literal("usage"),
     usage: usageSchema,
@@ -176,9 +165,30 @@ export const eventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("screenshot"),
     ...screenshotShape,
   }),
-]);
+] as const;
+
+const stageEvent = <A extends z.ZodType>(assessment: A) =>
+  z.object({
+    ...base,
+    kind: z.literal("stage"),
+    ...stageReportShape,
+    assessment,
+    jobKey: z.string().optional(),
+    issueKey: z.undefined({ error: "issueKey was renamed to jobKey" }).optional(),
+    /** The branch the reporting thread was on; absent on events the runner posts itself. */
+    branch: z.string().optional(),
+    /** Set by the runner when a human answered a waiting question and the run resumes. */
+    answer: z.string().max(4000).optional(),
+  });
+
+/** What ingest takes: a pr event's assessment must be in the shape report_stage asks for today. */
+export const eventSchema = z.discriminatedUnion("kind", [...otherEvents, stageEvent(assessmentInputSchema.optional())]);
 export type FactoryEvent = z.infer<typeof eventSchema>;
 export type EventKind = FactoryEvent["kind"];
+
+/** A stored event as the panel reads it, which takes a pr assessment in any shape ever stored. */
+export const storedEventSchema = z.discriminatedUnion("kind", [...otherEvents, stageEvent(storedAssessmentSchema.optional())]);
+export type StoredEvent = z.infer<typeof storedEventSchema>;
 
 export const MAX_BATCH = 100;
 

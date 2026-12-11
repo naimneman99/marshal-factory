@@ -21,7 +21,7 @@ export function scrubbed(error: unknown, values: readonly string[]) {
   return new Error(text);
 }
 
-/** A store on a Modal client: the env token on Vercel, ~/.modal.toml on a runner. */
+/** A store on a Modal client: the env token in the panel, ~/.modal.toml on a runner. */
 export function modalSecretStore(client = () => new ModalClient()): SecretStore {
   return {
     async upsert(name, entries) {

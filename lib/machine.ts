@@ -97,12 +97,10 @@ export const sandboxReadinessSchema = z.object({
     .object({ t3Version: z.string(), builtAt: z.string(), factoryCommit: z.string(), versions: imageVersionsSchema.optional() })
     .nullable()
     .optional(),
-  /** The T3 version the runner's config pins; an image with another one launches nothing. */
-  pinnedT3Version: z.string().optional(),
-  /** Every component version the runner pins; older runners report only pinnedT3Version. */
+  /** Every component version the runner pins; an image that differs on one launches nothing. */
   pinnedVersions: imageVersionsSchema.optional(),
   maxParallel: z.number().int().positive().optional(),
-  /** Absent when no rebuild runs and none failed; older runners never report one. */
+  /** Absent when no rebuild runs and none failed. */
   imageBuild: baseImageBuildSchema.optional(),
 });
 export type SandboxReadiness = z.infer<typeof sandboxReadinessSchema>;
@@ -175,8 +173,8 @@ export function reportedHarnesses(machines: readonly { last_seen_at: Date; inven
 }
 
 /** The pinned components the reported image differs on; an image with any launches nothing. */
-export const reportedDrift = ({ imageInfo, pinnedT3Version, pinnedVersions }: SandboxReadiness) =>
-  imageInfo ? imageDrift({ t3: imageInfo.t3Version, ...imageInfo.versions }, { ...(pinnedT3Version && { t3: pinnedT3Version }), ...pinnedVersions }) : [];
+export const reportedDrift = ({ imageInfo, pinnedVersions }: SandboxReadiness) =>
+  imageInfo ? imageDrift({ t3: imageInfo.t3Version, ...imageInfo.versions }, pinnedVersions ?? {}) : [];
 
 export const imageOutdated = (readiness: SandboxReadiness) => reportedDrift(readiness).length > 0;
 

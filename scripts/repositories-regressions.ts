@@ -33,8 +33,6 @@ const row = (repo: string, over: Partial<RepoRow> = {}): RepoRow => ({
   effort: null,
   execution: null,
   autonomy: "off",
-  protected_paths: null,
-  max_changed_lines: null,
   require_bugbot: true,
   key_prefix: null,
   queue_when_unblocked: false,
@@ -176,8 +174,6 @@ assert.equal(await refused({ provider: null, execution: null }), "saved", "null 
 assert.equal(await refused({ provider: "claudeAgent", effort: "high" }), "saved", "Claude Code takes an effort");
 assert.equal((saved.at(-1) as { effort?: string }).effort, "high");
 assert.equal(await refused({ provider: null, effort: "high" }), "saved", "an effort over Settings' harness saves; the runner drops it where that harness takes none");
-assert.equal(await refused({ protectedPaths: [" "], maxChangedLines: 0 }), "saved", "a form from before protected paths and the size limit went away still saves");
-assert.ok(!("protectedPaths" in (saved.at(-1) as object)) && !("maxChangedLines" in (saved.at(-1) as object)), "without them");
 assert.equal(await refused({ requireBugbot: false }), "saved");
 assert.equal((saved.at(-1) as { requireBugbot: boolean }).requireBugbot, false, "a repo without Bugbot saves as such");
 const prefixed = { ...deps(), registry: async () => registry.map((r) => (r.repo === A ? { ...r, key_prefix: "CMP" } : r)) };

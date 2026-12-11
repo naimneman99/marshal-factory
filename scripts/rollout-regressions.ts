@@ -33,7 +33,7 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 const run = (name: string, status: string, conclusion: string | null) => ({ name, status, conclusion, html_url: `https://github.com/o/r/runs/${name}` });
 const runs = (...checkRuns: ReturnType<typeof run>[]) => ({ total_count: checkRuns.length, check_runs: checkRuns });
 
-const passed = checkState(runs(run("factory-checks", "completed", "success"), run("Vercel", "completed", "failure")));
+const passed = checkState(runs(run("factory-checks", "completed", "success"), run("build", "completed", "failure")));
 assert.deepEqual(passed, { state: "passed" }, "a passed factory-checks run passes, whatever other checks say");
 assert.equal(checkRefusal(SHA, passed), null, "and lets the rollout go on");
 

@@ -226,8 +226,8 @@ try {
   const pins = { t3Version: "0.1.4", claudeCodeVersion: "2.1.311", codexVersion: "0.164.0", playwrightMcpVersion: "0.0.83", pstack: { repo: "o/r", commit: "a".repeat(40), version: "0.9.70" } };
   const reported = sandboxReadiness({ codexSlots: [], ...pins, maxParallel: 3 }, process.env, [], image);
   assert.deepEqual(
-    [reported.image, reported.imageInfo, reported.pinnedT3Version, reported.pinnedVersions, reported.maxParallel],
-    [true, { t3Version: "0.1.3", factoryCommit: "abc1234", builtAt: image.builtAt, versions }, "0.1.4", { t3: "0.1.4", claudeCode: "2.1.311", codex: "0.164.0", playwrightMcp: "0.0.83", pstack: "0.9.70@aaaaaaaaaaaa", playbooks: playbooksVersion() }, 3],
+    [reported.image, reported.imageInfo, reported.pinnedVersions, reported.maxParallel],
+    [true, { t3Version: "0.1.3", factoryCommit: "abc1234", builtAt: image.builtAt, versions }, { t3: "0.1.4", claudeCode: "2.1.311", codex: "0.164.0", playwrightMcp: "0.0.83", pstack: "0.9.70@aaaaaaaaaaaa", playbooks: playbooksVersion() }, 3],
     "the inventory reports the image's versions, build time and commit, every pin and the cap",
   );
   const beforePins = { ...image, versions: undefined };

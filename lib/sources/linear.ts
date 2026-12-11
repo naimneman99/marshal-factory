@@ -546,7 +546,7 @@ export function linearUploader(apiKey: string, options?: LinearOptions & { put?:
   };
 }
 
-// The panel files jobs from Vercel, which has no config file, so filing reads its key from the env.
+// The panel reads its env, not a runner's config, so filing reads its key from there.
 const fileFromEnv = (draft: FileDraft) => {
   const key = process.env.LINEAR_API_KEY;
   if (!key) throw new Error("LINEAR_API_KEY is not set, so the panel cannot file jobs in Linear");

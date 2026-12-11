@@ -1,6 +1,9 @@
 import "./test-guard";
 import assert from "node:assert/strict";
 import { eq, inArray, like } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { EventRow } from "../db/schema";
 import type { MergeAssessment } from "../lib/assessment";
 import type { DecisionInput, PrFacts } from "../lib/merge-decision";
 
@@ -23,6 +26,8 @@ const { globToRegExp } = await import("../lib/globs");
 const { readRepoSettings, resolvePolicy, writeRepoAutonomy } = await import("../lib/settings");
 const { decideMerges, RECHECK_MS } = await import("../runner/merge-decision");
 const { serve } = await import("./serve");
+const { StageTimeline } = await import("../components/panel/stage-timeline");
+const { EventFeed } = await import("../components/panel/event-feed");
 
 const assessment = (over: Partial<MergeAssessment> = {}): MergeAssessment => ({
   recommendation: "merge",
@@ -32,13 +37,13 @@ const assessment = (over: Partial<MergeAssessment> = {}): MergeAssessment => ({
   ...over,
 });
 const unsure = (reason: string) => assessment({ recommendation: "handover", confidence: { confident: false, reason } });
-const ok = (note = "fine") => ({ ok: true, note });
-/** The six-check shape agents reported before confidence replaced it. */
-const legacy = (over: Record<string, unknown> = {}) => ({
+/** A row stored before confidence replaced the six checks. */
+const sixChecks = (over: Record<string, unknown> = {}) => ({
   recommendation: "merge",
   interpretation: "Sort the list by name.",
   assumptions: ["Case-insensitive, like the search box."],
-  checks: { interpretation: ok(), proven: ok(), contained: ok(), reversible: ok(), noTasteCalls: ok(), noSurprises: ok() },
+  checks: { proven: { ok: false, note: "No test." } },
+  reviewFocus: "The sort",
   ...over,
 });
 
@@ -58,24 +63,12 @@ reject({ ...prReport, assessment: assessment({ confidence: { confident: false, r
 reject({ ...prReport, assessment: { ...assessment(), confidence: undefined } }, "confidence is required");
 reject({ ...prReport, assessment: assessment({ interpretation: "x".repeat(2001) }) }, "an interpretation over the size limit");
 reject({ ...prReport, assessment: assessment({ assumptions: Array.from({ length: 13 }, () => "a") }) }, "too many assumptions");
-// Agents started before the change report six checks; those still validate, with no "all six ok" rule.
-accept({ ...prReport, assessment: legacy() }, "the six-check shape");
-accept({ ...prReport, assessment: legacy({ checks: { ...legacy().checks, contained: { ok: false, note: "It expands the public API." } } }) }, "a six-check merge with a failed check");
-accept({ ...prReport, assessment: legacy({ recommendation: "handover", checks: { ...legacy().checks, noTasteCalls: { ok: false, note: "Copy" } }, reviewFocus: "The copy" }) }, "a six-check handover");
-reject({ ...prReport, assessment: legacy({ checks: { ...legacy().checks, noSurprises: undefined } }) }, "a six-check report missing a check");
-reject({ ...prReport, assessment: legacy({ checks: { ...legacy().checks, contained: { ok: true, note: "" } } }) }, "a six-check report with an empty note");
-assert.deepEqual(parseAssessment(legacy({ reviewFocus: "The sort" })), { ...assessment(), notes: "The sort" }, "a six-check merge reads as confident");
-assert.deepEqual(
-  parseAssessment(legacy({ recommendation: "handover", checks: { ...legacy().checks, proven: { ok: false, note: "No test." } }, reviewFocus: "The sort" })),
-  { ...unsure("Proven: No test."), notes: "The sort" },
-  "a six-check handover reads as not confident, its failed checks the reason",
-);
-assert.deepEqual(parseAssessment(legacy({ recommendation: "handover", reviewFocus: "The sort" })), unsure("The sort"), "with every check ok, its review focus is the reason");
-{
-  const long = Object.fromEntries(Object.keys(legacy().checks).map((c) => [c, { ok: false, note: "x".repeat(500) }]));
-  const parsed = parseAssessment(legacy({ recommendation: "handover", checks: long }));
-  assert.ok(parsed && parsed.confidence.reason!.length <= 1000, "six long failed-check notes still read back as a reason within its limit");
-}
+reject({ ...prReport, assessment: sixChecks() }, "a report in the six-check shape needs confidence");
+// Stored rows in the six-check shape still load: the recommendation stands for confidence.
+assert.deepEqual(parseAssessment(sixChecks()), assessment(), "an old merge reads as confident");
+const oldHandover = parseAssessment(sixChecks({ recommendation: "handover" }));
+assert.deepEqual(oldHandover && [oldHandover.recommendation, oldHandover.interpretation, oldHandover.confidence.confident], ["handover", "Sort the list by name.", false], "an old handover reads as not confident");
+assert.ok(oldHandover?.confidence.reason, "with a reason the panel can show");
 assert.deepEqual(parseAssessment(assessment()), assessment(), "the current shape reads as is");
 const reviewed = assessment({ review: { verdict: "pass: the sort matches both acceptance items; no slop.", rounds: 2 } });
 accept({ ...prReport, assessment: reviewed }, "the reviewer's verdict");
@@ -84,6 +77,15 @@ assert.equal(parseAssessment(assessment())?.review, undefined, "an assessment fr
 reject({ ...prReport, assessment: assessment({ review: { verdict: "pass", rounds: 3 } }) }, "at most two review rounds");
 reject({ ...prReport, assessment: assessment({ review: { verdict: "", rounds: 1 } }) }, "a review needs its verdict");
 assert.equal(parseAssessment({ recommendation: "merge" }), null, "anything else is no assessment");
+
+// A pr event stored in the six-check shape still shows on the job page: the stage timeline keeps
+// its step and the event feed its summary, while ingest still refuses a new one without confidence.
+const oldPrEvent = { kind: "stage", eventId: "six-check-pr", sessionId: "six-check", at: 1_700_000_000_000, ...prReport, summary: "Opened the sort PR", assessment: sixChecks() };
+reject({ ...prReport, assessment: oldPrEvent.assessment }, "a new report in the six-check shape is still refused");
+assert.ok(!eventSchema.safeParse(oldPrEvent).success, "ingest refuses a six-check pr event");
+const oldPrRow: EventRow = { event_id: oldPrEvent.eventId, session_id: oldPrEvent.sessionId, kind: "stage", at: new Date(oldPrEvent.at), job_key: null, payload: oldPrEvent, refusal: null };
+assert.match(renderToStaticMarkup(createElement(StageTimeline, { events: [oldPrRow] })), /data-stage="pr"/, "the stage timeline keeps a six-check pr step");
+assert.match(renderToStaticMarkup(createElement(EventFeed, { events: [oldPrRow] })), /Opened the sort PR/, "the event feed shows a six-check pr summary");
 
 // --- globs
 assert.ok(globToRegExp("**/migrations/**").test("db/migrations/001.sql") && globToRegExp("**/migrations/**").test("migrations/1.sql"), "** spans zero or more dirs");
@@ -135,16 +137,7 @@ assert.deepEqual(
   { outcome: "merge", reasons: [] },
   "a confident additive change the issue asked for merges",
 );
-assert.deepEqual(
-  decideMerge(input({ assessment: parseAssessment(legacy({ checks: { ...legacy().checks, contained: { ok: false, note: "It expands the public API." } } })) })),
-  { outcome: "merge", reasons: [] },
-  "an old merge recommendation with a failed check no longer hands over",
-);
-assert.deepEqual(
-  decideMerge(input({ assessment: parseAssessment(legacy({ recommendation: "handover", checks: { ...legacy().checks, proven: { ok: false, note: "No test covers it." } } })) })).reasons,
-  ["The agent isn't confident: Proven: No test covers it."],
-  "an old handover names its failed check",
-);
+assert.equal(decideMerge(input({ assessment: parseAssessment(sixChecks({ recommendation: "handover" })) })).outcome, "handover", "an old handover still hands over");
 handsOver({ labels: ["factory", "Review"] }, /"review" label/, "the review label forces a handover");
 handsOver({ pr: facts({ checks: "failure" }) }, /check failed/, "a failed check");
 handsOver({ pr: facts({ mergeable: "conflicting" }) }, /conflicts/, "a conflict");
@@ -390,11 +383,6 @@ try {
   const second = { ...unsure("The sort order is a guess."), notes: "Look at the sort order." };
   await ingest(db, [stage(3, { ...prReport, prUrl: prUrl(0), assessment: second })]);
   assert.deepEqual((await row(INGEST)).merge_assessment, second, "the latest pr report wins");
-  const old = legacy({ recommendation: "handover", checks: { ...legacy().checks, proven: { ok: false, note: "No test." } } });
-  await ingest(db, [stage(6, { ...prReport, prUrl: prUrl(0), assessment: old })]);
-  assert.deepEqual((await row(INGEST)).merge_assessment, unsure("Proven: No test."), "a six-check report is stored in the current shape");
-  const [storedOld] = await db.select().from(events).where(eq(events.event_id, `${session}-6`));
-  assert.deepEqual((storedOld!.payload as { assessment: unknown }).assessment, old, "while its event keeps what the agent sent");
   await ingest(db, [stage(7, { ...prReport, prUrl: prUrl(0), assessment: second })]);
   await ingest(db, [stage(8, { stage: "implementing", summary: "again" }), stage(9, { ...prReport, prUrl: prUrl(0) })]);
   assert.equal((await row(INGEST)).merge_assessment, null, "a pr report without one clears it");

@@ -13,7 +13,6 @@ import type { FeedStatus } from "./sealed";
 const STATUS: Record<FeedStatus, { dot: string; label: string }> = {
   live: { dot: "animate-pulse bg-success", label: "Live" },
   connecting: { dot: "bg-warning", label: "Connecting" },
-  off: { dot: "bg-faint", label: "Live updates off in previews" },
 };
 
 const JOB_VIEWS = [

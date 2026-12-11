@@ -70,7 +70,7 @@ const readSupport = (): Support => {
 };
 
 const SUPPORT_TEXT: Record<Exclude<Support, "ready" | "unknown">, string> = {
-  insecure: "Notifications need the panel on HTTPS, such as through tailscale serve or Vercel.",
+  insecure: "Notifications need the panel on HTTPS, such as through tailscale serve.",
   unsupported: "This browser can't receive notifications. On an iPhone or iPad, add the panel to the Home Screen and open it from there.",
   denied: "Notifications are blocked for this site. Allow them in the browser's site settings, then enable them here.",
 };

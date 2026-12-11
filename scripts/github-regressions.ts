@@ -27,7 +27,7 @@ function verifiedClaims(jwt: string) {
 const nowMs = 1_800_000_000_000;
 const { header, claims } = verifiedClaims(appJwt(app, nowMs));
 assert.deepEqual(header, { alg: "RS256", typ: "JWT" });
-assert.deepEqual(appCredentials({ GITHUB_APP_ID: "5459681", GITHUB_APP_PRIVATE_KEY: "pem" }), { client_id: "5459681", pem: "pem" }, "Vercel signs with the env key");
+assert.deepEqual(appCredentials({ GITHUB_APP_ID: "5459681", GITHUB_APP_PRIVATE_KEY: "pem" }), { client_id: "5459681", pem: "pem" }, "a panel without the app file signs with the env key");
 assert.throws(() => appCredentials({ GITHUB_APP_PRIVATE_KEY: "pem" }), /GITHUB_APP_ID is not/, "a key without an app id is refused");
 assert.deepEqual(claims, { iat: nowMs / 1000 - 60, exp: nowMs / 1000 + 540, iss: "Iv1.stub" }, "iat a minute back, exp inside ten minutes, iss the client id");
 

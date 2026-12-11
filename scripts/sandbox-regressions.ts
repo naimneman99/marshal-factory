@@ -152,9 +152,7 @@ const entry = (key: string, harness = claudeCode) => ({ key, sandbox_id: null, a
 const row = async (key: string) => (await db.select().from(jobs).where(eq(jobs.key, key)))[0]!;
 const ids = keys.map((k) => `sandbox-regress-${k}`);
 
-// A repo wired before the stable root names one runner's checkout; install-target now writes the stable root.
-const absoluteWiring = { hooks: { Stop: [{ hooks: [{ type: "command", command: 'bun "/Users/someone/marshal-factory/hooks/report.ts"' }] }] } };
-let committedWiring = JSON.stringify(absoluteWiring);
+const committedWiring = JSON.stringify(withHooks({}, COMMITTED_ROOT));
 let pstackListed = false;
 let start: Reply = { stdout: '{"threadId":"thread-1"}' };
 let clone: Reply = {};
@@ -234,7 +232,6 @@ try {
   assert.equal(sbA.files.get("/root/.config/marshal-factory/github-token"), "ghs_fake_installation_token");
   assert.deepEqual(JSON.parse(sbA.files.get("/root/.config/marshal-factory/config.json")!), { ingestUrl: config.ingestUrl, secret: config.secret });
   assert.match(sbA.files.get("/root/.claude/settings.json")!, /bun \\"\/opt\/marshal-factory\/hooks\/report\.ts\\"/, "user-level hooks point at the sandbox's factory");
-  assert.doesNotMatch(sbA.files.get("/root/.claude/settings.json")!, /hooks\/budget\.ts/, "and wire no budget hook");
   assert.match(sbA.files.get("/root/.claude/agents/factory-implementer.md") ?? "", /^name: factory-implementer$/m, "the implementer agents are installed at user level");
   assert.match(sbA.files.get("/root/.claude/agents/factory-implementer-ui.md") ?? "", /^name: factory-implementer-ui$/m);
   assert.equal(JSON.parse(sbA.files.get("/root/.claude.json")!).mcpServers["factory-report"].args[0], "/opt/marshal-factory/mcp/factory-report.ts");
@@ -248,7 +245,6 @@ try {
   assert.ok(!argvs.some((a) => a.includes("ghs_fake")), "the token never appears in a command line");
   assert.ok(argvs.includes(`git clone --quiet https://github.com/ski043/factory-demo.git ${REPO_DIR}`));
   assert.ok(argvs.includes("ln -sfn /opt/marshal-factory /root/.local/share/marshal-factory"), "the stable root links to the sandbox's factory");
-  assert.ok(argvs.includes("ln -sfn /opt/marshal-factory /Users/someone/marshal-factory"), "and so does an old wiring's absolute factory path");
   const order = (needle: string) => argvs.findIndex((a) => a.includes(needle));
   assert.ok(order("git clone") < order("t3 serve") && order("t3 serve") < order("t3 project add") && order("t3 project add") < order("t3 thread start"), "clone, serve, project, then the thread");
   const startExec = sbA.execs.find((e) => e.argv[2] === "start")!;
@@ -276,7 +272,6 @@ try {
   pstackListed = true;
   const pstackWarnings = () => events.filter((e) => e.event === "sandbox:no-pstack").length;
   const warned = pstackWarnings();
-  committedWiring = JSON.stringify(withHooks({}, COMMITTED_ROOT));
   await launchInSandboxes([entry(keys[1]!, highClaude)], slot);
   assert.equal(pstackWarnings(), warned, "a sandbox with PStack enabled launches without a warning");
   const b = await row(keys[1]!);
@@ -288,7 +283,6 @@ try {
   assert.equal(JSON.parse(sbB.files.get("/root/.t3/userdata/settings.json")!).providerInstances.claudeAgent.enabled, true);
   const linksB = sbB.execs.map((e) => e.argv.join(" ")).filter((a) => a.startsWith("ln "));
   assert.deepEqual(linksB, ["ln -sfn /opt/marshal-factory /root/.local/share/marshal-factory"], "wiring that names the stable root needs no other link");
-  committedWiring = JSON.stringify(absoluteWiring);
 
   // maxParallel counts working jobs with a sandbox, slot or not.
   const maxParallel = config.factory.sandbox.maxParallel;

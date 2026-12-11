@@ -15,7 +15,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { STAGES } from "../lib/events";
-import type { AssessmentInput } from "../lib/assessment";
+import type { MergeAssessment } from "../lib/assessment";
 import type { DemoRecord } from "../lib/demo";
 import type { CheckSource, EvidenceCheck, EvidenceSummary, Producer } from "../lib/evidence";
 import type { Effort } from "../lib/harness";
@@ -196,8 +196,6 @@ export const jobs = pgTable(
     previous_failure: text("previous_failure"),
     /** The owner's note for one attempt, from Retry in the inbox. Keyed by attempt, so a later attempt ignores a stale note and the claim need not clear it. */
     attempt_note: jsonb("attempt_note").$type<{ attempt: number; text: string }>(),
-    /** Unused: the per-attempt cap it held was removed. Kept, with a default, for runners and ingest deployed before that. */
-    budget_usd: doublePrecision("budget_usd").notNull().default(5),
     /** When the watchdog nudged a stuck run, and in which stage; cleared once the stage moves on. */
     nudged_at: ts("nudged_at"),
     nudged_stage: runStage("nudged_stage"),
@@ -231,8 +229,8 @@ export const jobs = pgTable(
     sandbox_snapshot: text("sandbox_snapshot"),
     /** The runner-side CODEX_HOME whose ChatGPT login the sandbox holds; one job per slot. */
     codex_slot: text("codex_slot"),
-    /** The agent's assessment from its latest pr report on this attempt; rows from before the six checks were dropped keep that shape, so read it with parseAssessment. */
-    merge_assessment: jsonb("merge_assessment").$type<AssessmentInput>(),
+    /** The agent's assessment from its latest pr report on this attempt; rows from before confidence replaced the six checks lack it, so read it with parseAssessment. */
+    merge_assessment: jsonb("merge_assessment").$type<MergeAssessment>(),
     /** The pr stage event merge_assessment came from; its screenshots are stored under it (job_screenshots). */
     assessment_event_id: text("assessment_event_id"),
     /** The runner's latest merge decision while the job sits in pr; see lib/merge-decision.ts. */
@@ -493,10 +491,6 @@ export const repoSettings = pgTable(
     /** Where this repo's jobs run without a Runs on label; null means Settings. */
     execution: text("execution").$type<Execution>(),
     autonomy: text("autonomy").$type<Autonomy>().notNull().default("off"),
-    /** Globs a PR may not touch to merge on its own; null means the defaults. */
-    protected_paths: jsonb("protected_paths").$type<string[]>(),
-    /** Most additions plus deletions a PR may have to merge on its own; null means the default. */
-    max_changed_lines: integer("max_changed_lines"),
     /** Whether a PR waits for and is held to Bugbot's review. Off unless turned on, or onboarding sees Bugbot review the recipe PR: Bugbot is a paid Cursor plan. */
     require_bugbot: boolean("require_bugbot").notNull().default(false),
     /** The key prefix of this repo's GitHub issues, as CMP in CMP-42; null keys them GH-<name>-<n>. Unique, as keys are across sources. */

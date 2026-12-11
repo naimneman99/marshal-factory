@@ -1,15 +1,13 @@
 import type { SealedLiveQuery } from "@neon/realtime/client";
 import { useLiveQuery } from "@neon/realtime-react";
 import { useCallback, useState } from "react";
-import { liveUpdates } from "@/lib/live-mode";
 
 export type Feed<Row> = {
   initialData: Row[];
-  /** Null when live updates are off for this build. */
-  sealedQuery: SealedLiveQuery<Row> | null;
+  sealedQuery: SealedLiveQuery<Row>;
 };
 
-export type FeedStatus = "live" | "connecting" | "off";
+export type FeedStatus = "live" | "connecting";
 
 /** Renewals must seal the same query, so each live query keeps its own route. */
 async function fetchSealed<Row>(path: string) {
@@ -20,8 +18,7 @@ async function fetchSealed<Row>(path: string) {
   return (await res.json()) as SealedLiveQuery<Row>;
 }
 
-function useLiveFeed<Row>(feed: Feed<Row>, path: string) {
-  if (!feed.sealedQuery) throw new Error(`live updates are on but ${path} was not sealed`);
+export function useFeed<Row>(feed: Feed<Row>, path: string) {
   // Server re-renders hand over a fresh sealed object for the same query; keep the first.
   const [query] = useState(feed.sealedQuery);
   const refreshQuery = useCallback(() => fetchSealed<Row>(path), [path]);
@@ -29,10 +26,3 @@ function useLiveFeed<Row>(feed: Feed<Row>, path: string) {
   const status: FeedStatus = live.status === "live" ? "live" : "connecting";
   return { rows: live.data ?? feed.initialData, status };
 }
-
-function useServerFeed<Row>(feed: Feed<Row>) {
-  return { rows: feed.initialData, status: "off" as FeedStatus };
-}
-
-// liveUpdates is fixed at build time, so every render calls the same hook.
-export const useFeed = liveUpdates ? useLiveFeed : useServerFeed;
