@@ -94,15 +94,21 @@ assert.ok(!playbook.includes("Run the repo's lint, typecheck, tests and build lo
 assert.ok(playbook.includes("you do not retake them") && playbook.includes("the `file` the implementer returned"), "screenshots come from the implementer");
 assert.ok(playbook.includes("goes to a fresh implementer as a fix round"), "a failure is fixed by a fresh implementer, not the lead");
 
+// Small runs and mechanical fixes stay with the lead; a small fix diff needs no second review.
+assert.ok(playbook.includes("## Small runs") && playbook.includes("A small run spawns no implementer"), "a small pack is implemented by the lead");
+assert.ok(playbook.includes("A mechanical fix, such as running the repo's formatter"), "the lead makes mechanical fixes itself");
+assert.ok(playbook.includes("When that fix diff changes at most 20 lines") && playbook.includes("skip the second review"), "a small fix diff skips the second review");
+assert.ok(playbook.includes("Skip the files it says to read first") && playbook.includes("read only the ones this run follows"), "the lead loads only the PStack files it uses");
+
 // Long work splits into fresh implementers that start from a short handoff, never a transcript.
 assert.ok(playbook.includes("Make one fresh Agent call per stage of the pack's `<stages>`"), "one fresh implementer per stage");
-assert.ok(playbook.includes("reaches about 70 turns before its brief is done") && playbook.includes("stops at a clean commit"), "an implementer stops near 70 turns");
+assert.ok(playbook.includes("reaches about 45 turns before its brief is done") && playbook.includes("stops at a clean commit"), "an implementer stops near 45 turns");
 assert.ok(playbook.includes("After three not-done handoffs in a row, or one with no new commits, report `failed`"), "not-done handoffs cannot loop forever");
 assert.ok(playbook.includes("spawn a fresh implementer with the pack and the handoff for the rest"), "the rest goes to a fresh implementer");
 assert.ok(playbook.includes("`git diff --stat $(git merge-base origin/main HEAD)`") && playbook.includes("`git log --oneline origin/main..HEAD`"), "the handoff carries the diff stat and the commit list");
 assert.ok(playbook.includes("handoff notes of at most 300 words"), "the handoff notes are capped at 300 words");
 assert.ok(playbook.includes("Never its transcript or its full report"), "the handoff never carries the earlier session");
-assert.ok(readFileSync(join(root, "docs/context-pack.md"), "utf8").includes("size each to finish well under 70 turns"), "the pack sizes each stage for one fresh implementer");
+assert.ok(readFileSync(join(root, "docs/context-pack.md"), "utf8").includes("size each to finish well under 45 turns"), "the pack sizes each stage for one fresh implementer");
 for (const file of ["agents/factory-implementer.md", ".claude/agents/factory-implementer.md", ".claude/agents/factory-implementer-ui.md"]) {
   const implementer = readFileSync(join(root, file), "utf8");
   for (const [field, why] of [
@@ -114,7 +120,9 @@ for (const file of ["agents/factory-implementer.md", ".claude/agents/factory-imp
   ] as const) {
     assert.ok(implementer.includes(field), `${file} reports ${why}, which the lead consumes`);
   }
-  assert.ok(implementer.includes("Stop at about 70 turns when the brief is not done"), `${file} stops near 70 turns`);
+  assert.ok(implementer.includes("Stop at about 45 turns when the brief is not done"), `${file} stops near 45 turns`);
+  assert.ok(implementer.includes("put independent commands in one Bash call"), `${file} batches commands, since every turn re-reads the context`);
+  assert.ok(implementer.includes("`demo.command` of the repo's `.factory/setup.json`") && implementer.includes("Open a screenshot at most once"), `${file} starts the app from the recipe and reads each screenshot once`);
 }
 
 // The merge gate: a reviewer that sees the diff, Acceptance, Invariants and factory-verify's result, two rounds at most.

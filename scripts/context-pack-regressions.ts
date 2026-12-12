@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { briefMissing, missingSections, parseContextPack } from "../lib/context-pack";
+import { briefMissing, missingSections, overlapHolds, packPaths, parseContextPack } from "../lib/context-pack";
 import type { Job } from "../lib/sources/types";
 import { launchMessage } from "../runner/jobs/messages";
 import { DEFAULT_ROUTING } from "../lib/routing";
@@ -117,5 +117,28 @@ assert.deepEqual(listed("## Verify\nbun test\n## Goal\nG"), ["pack/goal.md", "pa
 const legacy = "Fix the login page.\n\n## Notes\nIt breaks on Safari.";
 assert.deepEqual(listed(` ${legacy}\n`), ["issue.md"], "a legacy issue is one file");
 assert.deepEqual(listed(null), ["issue.md"], "so is an issue with no description");
+
+
+// The paths a pack's Files names, and which queued jobs wait for a job building the same file.
+assert.deepEqual([...packPaths(FULL)], ["lib/auth/session.ts"]);
+assert.deepEqual(
+  [...packPaths("## Files\n- `app/x/page.tsx:12` — a\n* ./lib/y.ts — b\n1. db/schema.ts#L40 c\nSee the notes below.\n- https://example.com/z")],
+  ["app/x/page.tsx", "lib/y.ts", "db/schema.ts"],
+  "backticks, ./, :line and #L are dropped; prose and URLs are not paths",
+);
+assert.equal(packPaths("No pack here, lib/a.ts").size, 0, "a legacy issue names no paths");
+const files = (...paths: string[]) => `## Files\n${paths.map((p) => `- ${p}:1 — change`).join("\n")}`;
+const pathJob = (key: string, repo: string, ...paths: string[]) => ({ key, repo, description: files(...paths) });
+assert.deepEqual(
+  overlapHolds(
+    [pathJob("A-2", "r", "lib/a.ts"), pathJob("A-3", "other", "lib/a.ts"), pathJob("A-4", "r", "lib/b.ts"), pathJob("A-5", "r", "lib/b.ts", "lib/c.ts"), { key: "A-6", repo: "r", description: "legacy" }],
+    [pathJob("A-1", "r", "lib/a.ts")],
+  ),
+  [
+    { key: "A-2", with: "A-1", paths: ["lib/a.ts"] },
+    { key: "A-5", with: "A-4", paths: ["lib/b.ts"] },
+  ],
+  "held behind a building job of the same repo, or a queued one ahead of it; other repos and legacy issues launch",
+);
 
 console.log("context pack regressions passed");

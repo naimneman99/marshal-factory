@@ -23,8 +23,10 @@ import type { RepoSettingsRow } from "../db/schema";
 import { routeRepo, withRepoDefaults, type Registry } from "../lib/repositories";
 import type { TicketRecord } from "../lib/ticket-overrides";
 import { sourceFor } from "../lib/sources";
+import { overlapHolds } from "../lib/context-pack";
 import {
   bindThread,
+  buildingJobs,
   claimLaunch,
   config,
   factoryCheckouts,
@@ -246,7 +248,14 @@ export async function launchQueued(onWorktree: (check: Record<string, unknown>) 
   const person = await thisPerson();
   const settings = await launchSettings();
   // Another person's job is left for their runner before any planning; claimLaunch checks it again.
-  const queued = (await toLaunch(settings.routing)).filter((entry) => repos.includes(entry.repo) && mayLaunch(entry.job.responsible_id, person));
+  const ready = (await toLaunch(settings.routing)).filter((entry) => repos.includes(entry.repo) && mayLaunch(entry.job.responsible_id, person));
+  if (ready.length === 0) return recovered;
+  const holds = overlapHolds(
+    ready.map(({ job }) => job),
+    await buildingJobs(),
+  );
+  if (holds.length > 0) overrideRuntime.log("launch:overlap-held", { held: holds });
+  const queued = ready.filter((entry) => !holds.some((h) => h.key === entry.key));
   if (queued.length === 0) return recovered;
   const slot = { id: machine.id, repos, maxInFlight: config.factory.maxInFlight, person };
   const harnesses = await overrideRuntime.harnesses();

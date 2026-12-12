@@ -114,6 +114,14 @@ export async function machineInFlight(machineId: string) {
   return count;
 }
 
+/** Jobs any machine has claimed that are still being built, whose pack files a queued job must not share (lib/context-pack.ts overlapHolds). */
+export async function buildingJobs() {
+  return db
+    .select({ key: jobs.key, repo: jobs.repo, description: jobs.description })
+    .from(jobs)
+    .where(and(isNotNull(jobs.machine_id), inArray(jobs.stage, IN_FLIGHT)));
+}
+
 export async function pendingLaunches() {
   const rows = await db
     .select()
