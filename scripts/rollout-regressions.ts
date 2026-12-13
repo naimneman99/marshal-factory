@@ -81,6 +81,7 @@ try {
   const v3 = commit("v0.3.0");
   git(dev, "push", "-q", "origin", "main", "--tags");
   put(join(dev, ".env.local"), "DATABASE_URL=postgres://dev\n");
+  put(join(dev, ".neon"), '{"projectId":"p-dev"}\n');
 
   // A machine set up before: the stable root is a link to the development checkout.
   const home = join(temp, "home");
@@ -92,6 +93,7 @@ try {
   assert.equal(git(live, "rev-parse", "HEAD"), v3, "at the commit the development checkout had, so nothing changes yet");
   assert.equal(git(live, "remote", "get-url", "origin"), origin, "it fetches from the development checkout's origin");
   assert.equal(readFileSync(join(live, ".env.local"), "utf8"), "DATABASE_URL=postgres://dev\n", "it gets the checkout's .env.local");
+  assert.equal(readFileSync(join(live, ".neon"), "utf8"), '{"projectId":"p-dev"}\n', "and its .neon, so the rollout's neon deploy finds the project");
   assert.ok(existsSync(join(live, "node_modules")), "and its own dependencies");
   assert.equal(ensureLiveCheckout(dev, home), "unchanged", "a second run converges");
   assert.equal(ensureLiveCheckout(live, home), "unchanged", "and run from the clone itself too");

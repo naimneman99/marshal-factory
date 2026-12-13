@@ -72,7 +72,7 @@ When you report `pr`, pass `assessment`: `recommendation`, `interpretation`, `as
 
 ## Changes to the bundled playbooks
 
-- **Before** "Reproduce it yourself on the matching surface via the driver skill" with a context pack, skip steps 1 and 2: the pack's `<acceptance>` and `<verify>` are the repro, and the implementer runs them. Without one, call `report_stage` with `stage: "investigating"`.
+- **Before** "Reproduce it yourself on the matching surface via the control skill" with a context pack, skip steps 1 and 2: the pack's `<acceptance>` and `<verify>` are the repro, and the implementer runs them. Without one, call `report_stage` with `stage: "investigating"`.
 - **Replace** "Ask the user only with a stated, specific reason the control surface cannot reach the target, and only after driving it as far as it goes." with: If the control surface cannot reach the target after you drove it as far as it goes, report `waiting` with the reason and the exact repro you need, then stop.
 - **Before** "Plan the fix." call `report_stage` with `stage: "implementing"`. With a pack, the pack is the plan: skip `architect` and hand it to the implementer.
 - **Replace** "Skip it when the test would be expensive, integration-heavy, or unclear." with: In a factory run the failing test is mandatory and the implementer's: the brief tells it to write the test, commit it on its own, quote its failure, then commit the fix. If it reports that no test can express the bug, report `waiting` and say why.
@@ -80,7 +80,7 @@ When you report `pr`, pass `assessment`: `recommendation`, `interpretation`, `as
 - **Before** "Trace the affected subsystem." with a context pack, skip steps 1 and 2: its `<goal>` and `<files>` are the shape, and the implementer reads the code. Without one, call `report_stage` with `stage: "investigating"`.
 - **Before** "Delegate code-writing to a subagent using your configured feature model" call `report_stage` with `stage: "implementing"`.
 - **Before** "Verify on the matching surface." call `report_stage` with `stage: "verifying"`, push, and run `factory-verify` once (Standing rules).
-- **Replace** "Run `/deslop` over the diff before commit." with: The review gate's brief covers slop (Standing rules); do not read the diff yourself.
+- **Replace** "Run `/deslop` from `cursor-team-kit` over the diff before commit." with: The review gate's brief covers slop (Standing rules); do not read the diff yourself.
 - **Before** "Run **Opening a PR**." run the review gate (Standing rules) on the verified head.
 - **In** "Title: `type(scope): subject`" prefix the title with the issue key, as in `FAC-2 fix(search): match item names case-insensitively`.
 - **After** "`## Blast Radius`, `## Verification`." start the body with a line that links the issue: for a Linear issue, as in `Linear: [FAC-2](<issue url>)`; for a GitHub issue, the closing line the first message names, as in `Closes #42`.

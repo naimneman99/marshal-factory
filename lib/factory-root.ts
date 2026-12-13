@@ -13,8 +13,12 @@ export const COMMITTED_ROOT = `\${HOME}/${STABLE}`;
 
 export const stableRoot = (home = homedir()) => join(home, STABLE);
 
-/** Gitignored, so a clone lacks it: the live checkout's copy of the database and service secrets. */
-const ENV_FILE = ".env.local";
+/**
+ * Gitignored, so a clone lacks them: the database and service secrets, and the Neon project the
+ * rollout deploys the ingest Function to (`neon init` writes `.neon`; without it `neon` refuses an
+ * account with several projects).
+ */
+const LOCAL_FILES = [".env.local", ".neon"];
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 
@@ -22,7 +26,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd,
  * Makes the stable root the live checkout: a clone of its own that nobody edits, which rollout moves
  * from one ref to the next. Missing, it is cloned from `source`; a link, as installers made before,
  * is replaced by one. The clone starts at the source's commit, fetches from the source's origin,
- * and gets the source's .env.local and its own node_modules, so it runs as the source did. A
+ * and gets the source's .env.local and .neon and its own node_modules, so it runs as the source did. A
  * checkout already there is left alone; a directory that is no checkout is the user's, so it throws.
  */
 export function ensureLiveCheckout(source: string, home = homedir()): "cloned" | "replaced" | "unchanged" {
@@ -48,7 +52,7 @@ export function ensureLiveCheckout(source: string, home = homedir()): "cloned" |
     })();
     if (origin) git(temp, "remote", "set-url", "origin", origin);
     git(temp, "checkout", "-q", "--detach", git(from, "rev-parse", "HEAD"));
-    if (existsSync(join(from, ENV_FILE))) copyFileSync(join(from, ENV_FILE), join(temp, ENV_FILE));
+    for (const file of LOCAL_FILES) if (existsSync(join(from, file))) copyFileSync(join(from, file), join(temp, file));
     execFileSync("bun", ["install", "--frozen-lockfile"], { cwd: temp, stdio: "pipe" });
     // A directory cannot be renamed over a link, so a hook firing between these two finds nothing.
     if (stat) rmSync(root);
