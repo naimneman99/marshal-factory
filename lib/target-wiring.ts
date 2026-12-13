@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPORT_SERVER, REPORT_STAGE_TOOL } from "./factory";
 import { JOB_ENV_HOOK } from "./job-dir";
@@ -69,6 +70,20 @@ export function implementerAgents(source: string): Record<string, string> {
     .replace(/^(tools: .*)$/m, "$1, mcp__playwright");
   if (!/^tools: .*mcp__playwright$/m.test(ui)) throw new Error(`${IMPLEMENTER_AGENT}.md needs a tools line`);
   return { [`agents/${IMPLEMENTER_AGENT}.md`]: source, [`agents/${IMPLEMENTER_AGENT}-ui.md`]: ui };
+}
+
+/**
+ * The subagent the factory playbook's review gate spawns: read-only tools, so like the implementer it
+ * carries no MCP, skill or orchestration schemas.
+ */
+export const REVIEWER_AGENT = "factory-reviewer";
+
+/** Every factory agent file by path under a .claude directory, read from the factory checkout at root. */
+export function factoryAgents(root: string): Record<string, string> {
+  return {
+    ...implementerAgents(readFileSync(implementerSource(root), "utf8")),
+    [`agents/${REVIEWER_AGENT}.md`]: readFileSync(join(root, `agents/${REVIEWER_AGENT}.md`), "utf8"),
+  };
 }
 
 export const json = (value: Json) => `${JSON.stringify(value, null, 2)}\n`;

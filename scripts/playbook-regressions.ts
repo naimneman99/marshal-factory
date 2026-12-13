@@ -129,6 +129,7 @@ for (const file of ["agents/factory-implementer.md", ".claude/agents/factory-imp
 const gate = playbook.match(/^- \*\*Gate the PR on a reviewer\.\*\*.*$/m)?.[0] ?? "";
 assert.ok(gate.includes("After `factory-verify` passes") && gate.includes("before you open the PR or report `pr`"), "the review gate sits between verifying and pr");
 assert.ok(gate.includes("on the `reviewer` route") && gate.includes("`reviewer:`"), "the reviewer runs on the reviewer route and is grouped as one");
+assert.ok(gate.includes('`subagent_type: "factory-reviewer"`'), "the review gate spawns the read-only reviewer agent");
 assert.ok(gate.includes("`git diff origin/main...HEAD`"), "the reviewer reviews the branch's whole diff");
 assert.ok(gate.includes("`<acceptance>` and `<invariants>` blocks verbatim") && gate.includes("`factory-verify`'s exit codes"), "it sees Acceptance, Invariants and factory-verify's result");
 assert.ok(gate.includes("reads only the files the diff touches") && gate.includes("`file:line`"), "it reads only the diff's files and cites file:line");
