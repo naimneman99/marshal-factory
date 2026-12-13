@@ -5,7 +5,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpath
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { COMMITTED_ROOT, ensureLiveCheckout, linkSkill, stableRoot } from "../lib/factory-root";
-import { implementerAgents, implementerSource, json, withHooks, withServer, type Json } from "../lib/target-wiring";
+import { factoryAgents, json, withHooks, withServer, type Json } from "../lib/target-wiring";
 
 // Committed wiring names the stable root, so it works on every machine; re-running install-target
 // moves a repo wired with one machine's absolute path onto it and keeps the repo's own entries.
@@ -100,11 +100,12 @@ try {
   assert.equal(git(stableRoot(installHome), "rev-parse", "HEAD"), git(factory, "rev-parse", "HEAD"), "at the installer's commit");
   assert.equal(readFileSync(join(repo, ".claude/settings.json"), "utf8"), json(settings));
   assert.equal(readFileSync(join(repo, ".mcp.json"), "utf8"), json(mcp));
-  const agents = implementerAgents(readFileSync(implementerSource(factory), "utf8"));
-  assert.deepEqual(Object.keys(agents), ["agents/factory-implementer.md", "agents/factory-implementer-ui.md"]);
+  const agents = factoryAgents(factory);
+  assert.deepEqual(Object.keys(agents), ["agents/factory-implementer.md", "agents/factory-implementer-ui.md", "agents/factory-reviewer.md"]);
   for (const [path, text] of Object.entries(agents)) assert.equal(readFileSync(join(repo, ".claude", path), "utf8"), text, `the repo gets ${path}`);
   assert.match(agents["agents/factory-implementer.md"]!, /^tools: Bash, Read, Edit, Write, Grep, Glob$/m, "the implementer loads only implementing tools");
   assert.match(agents["agents/factory-implementer-ui.md"]!, /^name: factory-implementer-ui$[\s\S]*^tools: Bash, Read, Edit, Write, Grep, Glob, mcp__playwright$/m, "the UI variant adds the browser");
+  assert.match(agents["agents/factory-reviewer.md"]!, /^tools: Bash, Read, Grep, Glob$/m, "the reviewer loads only read-only tools");
   const second = install();
   assert.equal(second.status, 0, second.stderr);
   assert.ok(!/^(wrote|created|relinked)/m.test(second.stdout), `a second run changes nothing:\n${second.stdout}`);

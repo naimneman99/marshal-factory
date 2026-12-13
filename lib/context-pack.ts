@@ -74,3 +74,37 @@ export function briefMissing(description: string | null, requireBrief: boolean):
   const missing = missingSections(parseContextPack(description));
   return missing.length > 0 ? missing : null;
 }
+
+/**
+ * The repo paths a pack's Files section names, one per list line, as `path:line — what changes`
+ * writes them (backticks and the `:line` suffix dropped). Empty for a legacy issue.
+ */
+export function packPaths(description: string | null): Set<string> {
+  const files = parseContextPack(description)?.sections.Files ?? "";
+  const paths = new Set<string>();
+  for (const line of files.split("\n")) {
+    const token = /^\s*(?:[-*+]|\d+[.)])?\s*`?([^\s`]+)/.exec(line)?.[1]?.replace(/[:#].*$/, "").replace(/^\.\//, "");
+    if (token && /[./]/.test(token) && !/^https?$/.test(token)) paths.add(token);
+  }
+  return paths;
+}
+
+type PathJob = { key: string; repo: string; description: string | null };
+
+/**
+ * The queued jobs to hold back this pass because their pack names a file a job of the same repo is
+ * still building, or one that a queued job ahead of it in order launches with. Two branches cut
+ * from the same main that edit the same file conflict when the first merges, and the conflict
+ * costs a woken lead and a fresh implementer; waiting for the first to reach its PR costs neither.
+ */
+export function overlapHolds(queued: readonly PathJob[], building: readonly PathJob[]): { key: string; with: string; paths: string[] }[] {
+  const claimed = building.map((job) => ({ ...job, paths: packPaths(job.description) }));
+  const held: { key: string; with: string; paths: string[] }[] = [];
+  for (const job of queued) {
+    const paths = packPaths(job.description);
+    const hit = claimed.find((other) => other.repo === job.repo && [...paths].some((p) => other.paths.has(p)));
+    if (hit) held.push({ key: job.key, with: hit.key, paths: [...paths].filter((p) => hit.paths.has(p)) });
+    else claimed.push({ ...job, paths });
+  }
+  return held;
+}

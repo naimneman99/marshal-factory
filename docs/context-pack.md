@@ -18,7 +18,7 @@ and a trailing colon is ignored. Text above the first heading is kept as the iss
 | Invariants | no | The repo's rules this change must keep, quoted from where they live (`AGENTS.md`, `CLAUDE.md`, a doc comment), with the path. |
 | Pitfalls | no | What looks right and is wrong here: the caller that also needs the change, the test that passes for the wrong reason. |
 | Verify | yes | The exact commands to run, as they would be typed, with what passing looks like. |
-| Stages | no | For a change that spans layers, the order to build it in, each stage ending in a check. The run builds each stage in a fresh implementer, so size each to finish well under 70 turns. |
+| Stages | no | For a change that spans layers, the order to build it in, each stage ending in a check. The run builds each stage in a fresh implementer, so size each to finish well under 45 turns. |
 | Evidence | no | What the pull request should show: screenshots, a log excerpt, a before and after. |
 
 A section with an empty body counts as missing. A heading inside a fenced code block is not a
@@ -38,6 +38,16 @@ Each repository has a **Require a context pack** switch on the Repositories page
   Needs you as **Brief incomplete**, naming the missing sections. Edit the issue: on the next pass the
   factory reads the body again and launches the job once nothing required is missing. Turning the
   switch off releases held jobs the same way. Close in Needs you fails the job without launching it.
+
+## Jobs that touch the same files
+
+The launch reads the paths each pack's Files section names (`lib/context-pack.ts`, `packPaths`). A
+queued job that shares a path with a job of the same repo that some machine is still building, from
+its claim until it reports `pr`, waits in the queue, and so does one that shares a path with a
+queued job launching ahead of it. The runner logs `launch:overlap-held` with both keys and the
+shared paths, and launches the job on the first pass after the other reaches its PR. Branches cut
+from the same main that edit the same file conflict when the first merges, and resolving that
+costs a woken thread and a fresh implementer. A legacy issue names no paths and is never held.
 
 ## What the run receives
 

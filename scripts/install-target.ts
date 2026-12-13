@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_PATH } from "../lib/config";
 import { COMMITTED_ROOT, ensureLiveCheckout, stableRoot } from "../lib/factory-root";
-import { implementerAgents, implementerSource, json, withHooks, withServer, type Json } from "../lib/target-wiring";
+import { factoryAgents, json, withHooks, withServer, type Json } from "../lib/target-wiring";
 
 // Wires a target repo to the factory: hooks, the factory-report MCP server and the implementer agents.
 // Hooks and server name the stable root, the live checkout cloned from this one when missing, so the
@@ -53,7 +53,7 @@ write(settingsPath, json(withHooks(readJson(settingsPath), COMMITTED_ROOT)));
 const mcpPath = join(target, ".mcp.json");
 write(mcpPath, json(withServer(readJson(mcpPath), COMMITTED_ROOT)));
 // Claude Code reads agents only from .claude/agents, so the repo commits copies; rerun to update them.
-for (const [path, text] of Object.entries(implementerAgents(readFileSync(implementerSource(root), "utf8")))) write(join(target, ".claude", path), text);
+for (const [path, text] of Object.entries(factoryAgents(root))) write(join(target, ".claude", path), text);
 // The factory's own playbook reaches every launch; a repo's .agents/playbooks/factory.md only holds
 // notes about that repo, so wiring never writes or overwrites it.
 
