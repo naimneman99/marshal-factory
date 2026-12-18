@@ -9,6 +9,16 @@ const { htmlText, MAX_PLAYGROUND_BYTES } = await import("../lib/playground");
 const { playgroundEvent, readPlayground } = await import("../lib/playground-file");
 const { parseAssessment } = await import("../lib/assessment");
 const { attachmentRefusal, reportStage, stageEvents } = await import("../lib/report-stage");
+const { eq } = await import("drizzle-orm");
+const { db } = await import("../db/client");
+const { events, jobPlaygrounds, jobs, runs } = await import("../db/schema");
+const { linearJob } = await import("./fixtures");
+const { TEST_MACHINE_ID } = await import("../lib/config");
+const { attemptBranch } = await import("../lib/factory");
+const { ingest } = await import("../lib/ingest");
+const { playgroundUrl } = await import("../lib/playground");
+const { GET } = await import("../app/api/jobs/[key]/playground/route");
+const KEY = `PGR-${Date.now()}`;
 
 const dir = mkdtempSync(join(tmpdir(), "playground-regress-"));
 const worktree = join(dir, "worktree");
@@ -71,11 +81,38 @@ try {
   const accepted = await reportStage({ ...pr, assessment }, { env: {}, cwd: worktree, posts: false, opening: false });
   assert.ok(accepted.ok, accepted.text);
 
+  // --- the panel serves the current report's playground from a sandbox, and nothing for a stale URL
+  await db.insert(jobs).values(linearJob(`playground-regress-${KEY}`, KEY, { machine_id: TEST_MACHINE_ID, stage: "verifying", attempt: 1 }));
+  const get = (v: string | null) => GET(new Request(`http://panel${playgroundUrl(KEY, v)}`), { params: Promise.resolve({ key: KEY }) } as never);
+  assert.equal((await get("")).status, 404, "a job with no report has no playground");
+  const live = stageEvents({ jobKey: KEY, branch: attemptBranch(KEY, 1), sessionId: `mcp:${attemptBranch(KEY, 1)}` }, report, 6, true, worktree);
+  assert.deepEqual((await ingest(db, live)).refused, [], "the pr report and its playground apply");
+  const reportId = live.at(-1)!.eventId;
+  const [job] = await db.select({ reportId: jobs.assessment_event_id }).from(jobs).where(eq(jobs.key, KEY));
+  assert.equal(job!.reportId, reportId);
+  const served = await get(reportId);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(served.headers.get("content-security-policy"), "sandbox allow-scripts", "scripts run in an opaque origin, never allow-same-origin");
+  assert.match(served.headers.get("cache-control")!, /^private,.*immutable/);
+  assert.equal(await served.text(), HTML, "the panel serves the stored HTML");
+  const stale = await get("older-report");
+  assert.equal(stale.status, 404, "a URL from an earlier report never shows this report's playground");
+  assert.equal(stale.headers.get("content-security-policy"), null);
+  assert.equal((await get(null)).status, 404, "a URL without v shows nothing");
+  const bare = stageEvents({ jobKey: KEY, branch: attemptBranch(KEY, 1), sessionId: `mcp:${attemptBranch(KEY, 1)}` }, stageReportSchema.parse({ ...pr, assessment: { ...assessment, playground: undefined } }), 7, false, worktree);
+  assert.deepEqual((await ingest(db, bare)).refused, []);
+  assert.equal((await get(bare.at(-1)!.eventId)).status, 404, "a report without a playground has none, even with its own v");
+
   console.log("playground regressions passed");
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
 } finally {
+  await db.delete(jobPlaygrounds).where(eq(jobPlaygrounds.job_key, KEY));
+  await db.delete(events).where(eq(events.job_key, KEY));
+  await db.delete(runs).where(eq(runs.job_key, KEY));
+  await db.delete(jobs).where(eq(jobs.key, KEY));
   rmSync(dir, { recursive: true, force: true });
   process.exit(process.exitCode ?? 0);
 }

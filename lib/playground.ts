@@ -7,6 +7,11 @@ import { z } from "zod";
 // panel serves it under `Content-Security-Policy: sandbox allow-scripts`, never with
 // allow-same-origin, so its scripts can't read the panel's cookies or call /api.
 
+/** An opaque origin that may run scripts: without allow-same-origin they can't read the panel's cookies or call /api. */
+export const PLAYGROUND_CSP = "sandbox allow-scripts";
+
+export const playgroundUrl = (jobKey: string, reportId: string | null) => `/api/jobs/${encodeURIComponent(jobKey)}/playground?v=${encodeURIComponent(reportId ?? "")}`;
+
 /** Before base64. */
 export const MAX_PLAYGROUND_BYTES = 2_000_000;
 const MAX_DATA_CHARS = Math.ceil(MAX_PLAYGROUND_BYTES / 3) * 4;
