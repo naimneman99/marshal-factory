@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import type { BacklogIssueRow } from "@/db/schema";
+import type { BacklogIssueRow, RepoSettingsRow } from "@/db/schema";
 import { BACKLOG_LABELS, backlogKind, inInbox, NO_BLOCKERS, type BacklogKind, type Blocker } from "@/lib/backlog";
 import { itemHref } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
-import type { PanelRepo } from "./live-panel";
+import type { PanelRepo } from "@/lib/panel-repos";
+import { worstFeed, type FeedHealth } from "./feed-recovery";
+import { usePanelRepos } from "./repo-feed";
 import { PanelFooter, PanelHeader } from "./panel-header";
 import { RepoSelect, repoOptions, useRepoFilter, useRepoLabels } from "./repo-filter";
 import { useFeed, type Feed } from "./sealed";
@@ -73,8 +75,26 @@ function IssueRow({ issue, repoLabels }: { issue: BacklogIssueRow; repoLabels: R
 }
 
 /** Every open issue nobody has queued yet, grouped by what blocks it, live. */
-export function Backlog({ backlog, registry, repo: currentRepo }: { backlog: Feed<BacklogIssueRow>; registry: readonly PanelRepo[]; repo: string | null }) {
-  const { rows, status, error } = useFeed(backlog, "/api/live/backlog");
+export function Backlog({ backlog, repos, repo }: { backlog: Feed<BacklogIssueRow>; repos: Feed<RepoSettingsRow>; repo: string | null }) {
+  const { repos: registry, status, error } = usePanelRepos(repos);
+  const reposHealth = useMemo(() => ({ status, error }), [status, error]);
+  return <BacklogBody backlog={backlog} registry={registry} reposHealth={reposHealth} repo={repo} />;
+}
+
+/** Apart from Backlog, so a registry write that leaves the repo names and flags alone renders nothing here. */
+const BacklogBody = memo(function BacklogBody({
+  backlog,
+  registry,
+  reposHealth,
+  repo: currentRepo,
+}: {
+  backlog: Feed<BacklogIssueRow>;
+  registry: readonly PanelRepo[];
+  reposHealth: FeedHealth;
+  repo: string | null;
+}) {
+  const { rows, ...backlogHealth } = useFeed(backlog, "/api/live/backlog");
+  const { status, error } = worstFeed([backlogHealth, reposHealth]);
   const options = useMemo(() => repoOptions(registry, rows), [registry, rows]);
   const repoLabels = useRepoLabels(options);
   const [choice, pick] = useRepoFilter(currentRepo);
@@ -118,4 +138,4 @@ export function Backlog({ backlog, registry, repo: currentRepo }: { backlog: Fee
       <PanelFooter status={status} error={error} summary={`${shown.length} ${shown.length === 1 ? "issue" : "issues"}`} />
     </>
   );
-}
+});
