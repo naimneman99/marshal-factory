@@ -32,7 +32,7 @@ const services = {
   NEON_REALTIME_SECRET: "preview-secret",
 };
 
-const env = previewEnv(base, branch, services, "preview-owner@example.com");
+const env = previewEnv(base, branch, services, "preview-owner@example.com", "ws://localhost:4567/");
 
 // Every database, auth and realtime value is the branch's, so nothing the panel does reaches main.
 for (const [name, value] of Object.entries(env)) {
@@ -46,7 +46,7 @@ assert.equal(env.NEON_BRANCH_ID, "br-preview");
 assert.equal(env.NEON_AUTH_BASE_URL, services.NEON_AUTH_BASE_URL);
 assert.equal(env.NEON_AUTH_JWKS_URL, services.NEON_AUTH_JWKS_URL);
 assert.equal(env.NEON_REALTIME_URL, services.NEON_REALTIME_URL);
-assert.equal(env.NEXT_PUBLIC_NEON_REALTIME_URL, services.NEON_REALTIME_URL);
+assert.equal(env.NEXT_PUBLIC_NEON_REALTIME_URL, "ws://localhost:4567/");
 assert.equal(env.NEON_REALTIME_SECRET, "preview-secret");
 // Test mode is on, so Linear, GitHub, T3 and the deployed ingest throw instead of acting on production.
 assert.equal(env.FACTORY_TEST_BRANCH_ID, "br-preview");
@@ -61,7 +61,7 @@ assert.equal(env.NEXT_PUBLIC_VAPID_PUBLIC_KEY, "vapid");
 assert.equal(env.PATH, "/usr/bin");
 
 // A "branch" on the base database's endpoint is refused: the preview never runs on it.
-assert.throws(() => previewEnv(base, { ...branch, DATABASE_URL_UNPOOLED: production }, services, "x@example.com"), /shares an endpoint/);
-assert.throws(() => previewEnv(base, { ...branch, DATABASE_URL: base.DATABASE_URL }, services, "x@example.com"), /shares an endpoint/);
+assert.throws(() => previewEnv(base, { ...branch, DATABASE_URL_UNPOOLED: production }, services, "x@example.com", "ws://localhost:4567/"), /shares an endpoint/);
+assert.throws(() => previewEnv(base, { ...branch, DATABASE_URL: base.DATABASE_URL }, services, "x@example.com", "ws://localhost:4567/"), /shares an endpoint/);
 
 console.log("preview-panel regressions passed");

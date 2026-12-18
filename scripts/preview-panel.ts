@@ -1,7 +1,9 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
+import { createServer as createHttpServer } from "node:http";
+import { connect as connectTls } from "node:tls";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv, promisify } from "node:util";
@@ -11,7 +13,7 @@ import { createNeonBranch, projectId } from "../lib/neon-branch";
 import { branchServices, previewEnv } from "../lib/preview-env";
 
 // Runs the panel on a throwaway branch of production, signed in as a test owner that exists only
-// there. Neon Auth is configured with `--branch <preview branch>` only; main is never named.
+// there. Neon Auth and Realtime are configured with `--branch <preview branch>` only; main is never named.
 
 const exec = promisify(execFile);
 const project = projectId();
@@ -21,14 +23,41 @@ const envFile = liveEnvFile();
 if (!existsSync(envFile)) throw new Error(`${envFile} is missing; the preview reads the service secrets a branch does not replace from it`);
 const base = { ...parseEnv(readFileSync(envFile, "utf8")), ...process.env };
 
-const port = await new Promise<number>((resolve, reject) => {
-  const server = createServer().listen(0, "127.0.0.1", () => {
-    const { port } = server.address() as { port: number };
-    server.close(() => resolve(port));
+const listen = (server: ReturnType<typeof createServer>) =>
+  new Promise<number>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port));
   });
-  server.on("error", reject);
-});
+const probe = createServer();
+const port = await listen(probe);
+probe.close();
 const origin = `http://localhost:${port}`;
+
+/**
+ * The factory's `playwright` browser reaches localhost only, so the panel's realtime socket goes to
+ * a local relay that forwards the upgrade to the branch's realtime host with its own Host header.
+ */
+async function relayRealtime(target: URL) {
+  const relay = createHttpServer((_, res) => res.writeHead(404).end());
+  relay.on("upgrade", (req, socket, head) => {
+    const upstream = connectTls({ host: target.hostname, port: 443, servername: target.hostname }, () => {
+      const headers = Object.entries(req.headers).flatMap(([name, value]) =>
+        name === "host" ? [] : [value].flat().map((v) => `${name}: ${v}`),
+      );
+      upstream.write([`${req.method} ${req.url} HTTP/1.1`, `host: ${target.host}`, ...headers, "", ""].join("\r\n"));
+      upstream.write(head);
+      upstream.pipe(socket).pipe(upstream);
+    });
+    const close = () => {
+      upstream.destroy();
+      socket.destroy();
+    };
+    upstream.on("error", close);
+    socket.on("error", close);
+  });
+  relay.unref();
+  return `ws://localhost:${await listen(relay)}/`;
+}
 
 const branch = await createNeonBranch("preview-panel");
 const email = `preview-owner-${randomBytes(4).toString("hex")}@example.com`;
@@ -41,7 +70,12 @@ try {
   try {
     const vars = Object.keys(branchServices.shape).join(",");
     await exec("neon", ["env", "pull", "--branch", branch.id, "--project-id", project, "--file", "branch.env", "-e", vars], { cwd: dir });
-    env = previewEnv(base, branch.env, branchServices.parse(parseEnv(readFileSync(join(dir, "branch.env"), "utf8"))), email);
+    const services = branchServices.parse(parseEnv(readFileSync(join(dir, "branch.env"), "utf8")));
+    env = previewEnv(base, branch.env, services, email, await relayRealtime(new URL(services.NEON_REALTIME_URL)));
+    // A branch copies main's realtime origins, which lack this port; the policy names only this branch.
+    // Realtime alone: `auth: true` keeps the branch's Neon Auth, and no function is deployed to it.
+    writeFileSync(join(dir, "neon.ts"), `export default ${JSON.stringify({ auth: true, preview: { realtime: { allowedOrigins: [origin] } } })};\n`);
+    await neon("config", "apply", "--branch", branch.id, "--config", join(dir, "neon.ts"), "--yes", "--no-env-pull");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
