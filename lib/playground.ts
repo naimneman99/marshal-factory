@@ -4,11 +4,28 @@ import { z } from "zod";
 // built. The assessment names a file in the job's worktree; the reporter reads it
 // (lib/playground-file.ts) and sends it as a playground event ahead of the stage event. Ingest keeps
 // the HTML in job_playgrounds, keyed by that stage event. An agent wrote it, so it is untrusted: the
-// panel serves it under `Content-Security-Policy: sandbox allow-scripts`, never with
-// allow-same-origin, so its scripts can't read the panel's cookies or call /api.
+// panel serves it under PLAYGROUND_CSP, a sandbox never with allow-same-origin, so its scripts can't
+// read the panel's cookies or call /api.
 
-/** An opaque origin that may run scripts: without allow-same-origin they can't read the panel's cookies or call /api. */
-export const PLAYGROUND_CSP = "sandbox allow-scripts";
+/** The only hosts a playground may load scripts, styles and fonts from; the playbook and the implementer name the same list. */
+export const PLAYGROUND_CDN_HOSTS = ["https://esm.sh", "https://unpkg.com", "https://cdn.jsdelivr.net"] as const;
+
+const cdn = PLAYGROUND_CDN_HOSTS.join(" ");
+
+/**
+ * An opaque origin that may run scripts: without allow-same-origin they can't read the panel's cookies
+ * or call /api. Code comes inline or from the CDN allowlist, and connect-src 'none' keeps it offline, so
+ * a playground can't call a real service. 'unsafe-eval' lets in-browser JSX compilers run.
+ */
+export const PLAYGROUND_CSP = [
+  "sandbox allow-scripts",
+  "default-src 'none'",
+  `script-src 'unsafe-inline' 'unsafe-eval' ${cdn}`,
+  `style-src 'unsafe-inline' ${cdn}`,
+  `font-src data: ${cdn}`,
+  "img-src data: blob:",
+  "connect-src 'none'",
+].join("; ");
 
 export const playgroundUrl = (jobKey: string, reportId: string | null) => `/api/jobs/${encodeURIComponent(jobKey)}/playground?v=${encodeURIComponent(reportId ?? "")}`;
 

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const { eventSchema, stageReportSchema } = await import("../lib/events");
-const { htmlText, MAX_PLAYGROUND_BYTES } = await import("../lib/playground");
+const { htmlText, MAX_PLAYGROUND_BYTES, PLAYGROUND_CDN_HOSTS } = await import("../lib/playground");
 const { playgroundEvent, readPlayground } = await import("../lib/playground-file");
 const { parseAssessment } = await import("../lib/assessment");
 const { attachmentRefusal, reportStage, stageEvents } = await import("../lib/report-stage");
@@ -93,7 +93,11 @@ try {
   const served = await get(reportId);
   assert.equal(served.status, 200);
   assert.equal(served.headers.get("content-type"), "text/html; charset=utf-8");
-  assert.equal(served.headers.get("content-security-policy"), "sandbox allow-scripts", "scripts run in an opaque origin, never allow-same-origin");
+  const csp = served.headers.get("content-security-policy")!;
+  assert.ok(csp.startsWith("sandbox allow-scripts;") && !csp.includes("allow-same-origin"), "scripts run in an opaque origin, never allow-same-origin");
+  assert.ok(csp.includes("connect-src 'none'") && csp.includes("default-src 'none'"), "a playground calls no service");
+  const scriptSrc = csp.split("; ").find((d) => d.startsWith("script-src "))!.split(" ").slice(1);
+  assert.deepEqual(scriptSrc.filter((s) => !s.startsWith("'")), [...PLAYGROUND_CDN_HOSTS], "scripts load only from the CDN allowlist");
   assert.match(served.headers.get("cache-control")!, /^private,.*immutable/);
   assert.equal(await served.text(), HTML, "the panel serves the stored HTML");
   const stale = await get("older-report");
