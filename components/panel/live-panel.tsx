@@ -24,6 +24,7 @@ import { OtherActivity } from "./other-activity";
 import type { PullRequest } from "@/lib/github-activity";
 import { RunDetail } from "./run-detail";
 import { RunDetailSkeleton } from "./skeletons";
+import { worstFeed } from "./feed-recovery";
 import { useFeed, type Feed } from "./sealed";
 import { PanelFooter, PanelHeader, type KeyHint } from "./panel-header";
 import { RepoSelect, repoOptions, useRepoFilter, useRepoLabels } from "./repo-filter";
@@ -183,11 +184,12 @@ export function LivePanel({
   outsidePrs: readonly PullRequest[];
   detail: OpenRun | undefined;
 }) {
-  const { rows: jobRows } = useFeed(jobs, "/api/live/jobs");
-  const { rows: issueRows } = useFeed(backlog, "/api/live/backlog");
-  const { rows: runRows, status } = useFeed(runs, "/api/live/runs");
-  const { rows: agentRows } = useFeed(agents, "/api/live/agents");
-  const { rows: machineRows } = useFeed(machines, "/api/live/machines");
+  const { rows: jobRows, ...jobsHealth } = useFeed(jobs, "/api/live/jobs");
+  const { rows: issueRows, ...backlogHealth } = useFeed(backlog, "/api/live/backlog");
+  const { rows: runRows, ...runsHealth } = useFeed(runs, "/api/live/runs");
+  const { rows: agentRows, ...agentsHealth } = useFeed(agents, "/api/live/agents");
+  const { rows: machineRows, ...machinesHealth } = useFeed(machines, "/api/live/machines");
+  const { status, error } = worstFeed([jobsHealth, backlogHealth, runsHealth, agentsHealth, machinesHealth]);
   const machineById = useMemo(() => new Map(machineRows.map((m) => [m.id, m])), [machineRows]);
 
   const agentsBySession = useMemo(
@@ -363,6 +365,7 @@ export function LivePanel({
       </div>
       <PanelFooter
         status={status}
+        error={error}
         note={[view === "activity" && `${activeSessions} active`, sandboxNote].filter(Boolean).join(" · ")}
         summary={
           showArchive

@@ -310,7 +310,7 @@ function Current({ saved, harnesses }: { saved: SettingsRow | null; harnesses: r
 
 export function SettingsForm({ machines, saved, notifications }: { machines: Feed<MachineRow>; saved: SettingsRow | null; notifications: NotificationsView }) {
   const router = useRouter();
-  const { rows, status } = useFeed(machines, "/api/live/machines");
+  const { rows, status, error } = useFeed(machines, "/api/live/machines");
   const now = useNow(CLOCK_TICK_MS);
   const reported = reportedHarnesses(rows, now ?? 0);
   const harnesses = reported?.filter((h) => h.enabled) ?? [];
@@ -521,7 +521,7 @@ export function SettingsForm({ machines, saved, notifications }: { machines: Fee
           <NotificationsCard saved={notifications} push={push} />
         </div>
       </div>
-      <PanelFooter status={status} />
+      <PanelFooter status={status} error={error} />
     </>
   );
 }
