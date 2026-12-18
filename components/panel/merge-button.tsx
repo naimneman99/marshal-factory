@@ -18,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { MergeTarget } from "@/lib/inbox-actions";
 import type { JobId } from "@/lib/sources/shapes";
-import { useInboxAction, Waiting } from "./inbox-actions";
+import { useInboxAction } from "./inbox-actions";
+import { IntentLine } from "./intents";
 
 type Loaded = { kind: "loading" } | { kind: "ready"; target: MergeTarget } | { kind: "none" };
 
@@ -30,7 +31,7 @@ type Loaded = { kind: "loading" } | { kind: "ready"; target: MergeTarget } | { k
 export function MergeButton({ jobId, jobKey }: { jobId: JobId; jobKey: string }) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const [open, setOpen] = useState(false);
-  const { busy, error, run } = useInboxAction();
+  const { busy, error, latest, run } = useInboxAction(jobId);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,9 +69,9 @@ export function MergeButton({ jobId, jobKey }: { jobId: JobId; jobKey: string })
               {target.mergeable === "conflicting" && <span className="text-warning">GitHub reports a conflict with the base branch.</span>}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {(busy || error) && (
+          {(latest || error) && (
             <div className="flex flex-col gap-3 px-6 pb-6">
-              <Waiting busy={busy} />
+              <IntentLine row={latest} />
               {error && (
                 <Alert variant="error">
                   <AlertDescription>{error}</AlertDescription>

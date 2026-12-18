@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { requestT3Pairing, takeT3Pairing } from "@/app/actions/open-t3";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,66 +16,66 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { intentState, isOpen } from "@/lib/intent-state";
 import type { JobId } from "@/lib/sources/shapes";
-
-const POLL_MS = 1_500;
-/** The runner works one step at a time, so a busy queue can hold the request for a few minutes. */
-const GIVE_UP_MS = 4 * 60_000;
+import { useIntents } from "./intents";
 
 type View =
-  | { kind: "asking"; slow: boolean }
+  | { kind: "asking"; intentId: string | null }
   | { kind: "ready"; pairUrl: string }
   | { kind: "failed"; message: string };
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /**
  * Asks the job's runner for a one-time pairing link to the T3 in its sandbox and shows it once.
- * The link lives only in this dialog's state; closing the dialog drops it.
+ * The live intents feed says when the runner has answered, never the link itself: the dialog then
+ * takes it once. The link lives only in this dialog's state; closing the dialog drops it.
  * Returns the dialog and what opens it, so a button or a menu item can.
  */
 export function useSandboxT3(jobId: JobId) {
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<View>({ kind: "asking", slow: false });
+  const [view, setView] = useState<View>({ kind: "asking", intentId: null });
   const [copied, setCopied] = useState(false);
-  // Bumped on every open and close, so a poll from an earlier open stops writing state.
+  const { rows, machineName } = useIntents();
+  // Bumped on every open and close, so an answer from an earlier open stops writing state.
   const round = useRef(0);
 
   async function ask(mine: number) {
-    const current = () => round.current === mine;
     const asked = await requestT3Pairing(jobId).catch((error: unknown) => ({ ok: false as const, message: String(error) }));
-    if (!current()) return;
-    if (!asked.ok) return setView({ kind: "failed", message: asked.message });
-    const started = Date.now();
-    while (current()) {
-      await sleep(POLL_MS);
-      if (!current()) return;
-      const taken = await takeT3Pairing(asked.intentId).catch(() => ({ status: "pending" as const }));
-      if (!current()) return;
-      switch (taken.status) {
-        case "pending":
-          if (Date.now() - started > GIVE_UP_MS) {
-            return setView({ kind: "failed", message: "The runner did not answer. Check that it is online on the Machines page, then try again." });
-          }
-          setView({ kind: "asking", slow: Date.now() - started > 15_000 });
-          break;
-        case "ready":
-          return setView({ kind: "ready", pairUrl: taken.pairUrl });
-        case "failed":
-          return setView({ kind: "failed", message: taken.message });
-        default: {
-          const unhandled: never = taken;
-          throw new Error(`unknown pairing status ${JSON.stringify(unhandled)}`);
-        }
-      }
-    }
+    if (round.current !== mine) return;
+    setView(asked.ok ? { kind: "asking", intentId: asked.intentId } : { kind: "failed", message: asked.message });
   }
+
+  const intentId = view.kind === "asking" ? view.intentId : null;
+  const row = intentId === null ? undefined : rows.find((r) => r.id === intentId);
+  const answered = row !== undefined && !isOpen(row);
+  useEffect(() => {
+    if (!answered || intentId === null) return;
+    const mine = round.current;
+    void takeT3Pairing(intentId)
+      .catch((error: unknown) => ({ status: "failed" as const, message: String(error) }))
+      .then((taken) => {
+        if (round.current !== mine) return;
+        switch (taken.status) {
+          case "pending":
+            return;
+          case "ready":
+            return setView({ kind: "ready", pairUrl: taken.pairUrl });
+          case "failed":
+            return setView({ kind: "failed", message: taken.message });
+          default: {
+            const unhandled: never = taken;
+            throw new Error(`unknown pairing status ${JSON.stringify(unhandled)}`);
+          }
+        }
+      });
+  }, [answered, intentId]);
+  const state = row && intentState(row);
 
   const change = (next: boolean) => {
     round.current++;
     setOpen(next);
     setCopied(false);
-    setView({ kind: "asking", slow: false });
+    setView({ kind: "asking", intentId: null });
     if (next) void ask(round.current);
   };
 
@@ -99,7 +99,11 @@ export function useSandboxT3(jobId: JobId) {
           {view.kind === "asking" && (
             <p className="flex items-center gap-2 text-muted-foreground">
               <Spinner />
-              {view.slow ? "Still waiting; the runner finishes its current step first." : "Asking the runner for a pairing link…"}
+              {state?.status === "taken"
+                ? `${machineName(state.machineId)} is making a pairing link…`
+                : row
+                  ? "Queued. The job's runner answers once it finishes its current step."
+                  : "Asking the runner for a pairing link…"}
             </p>
           )}
           {view.kind === "ready" && (

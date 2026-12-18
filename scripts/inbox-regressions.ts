@@ -28,6 +28,8 @@ const { allows, approveDetailSchema, changesMessage, feedbackDetailSchema, follo
 const { approvalBlockers, reviewSummary } = await import("../lib/merge-decision");
 const { githubIntent } = await import("../lib/webhooks");
 const inbox = await import("../lib/inbox-actions");
+const { intentFeedColumns } = await import("../lib/intent-feed");
+const { inboxOutcome, intentState } = await import("../lib/intent-state");
 const { approveMerge } = await import("../runner/merge-decision");
 const { closeJob, forwardReview, REVIEW_WAIT_MS, requestChanges } = await import("../runner/inbox");
 const { ingestClient, threads } = await import("../runner/ops");
@@ -296,6 +298,8 @@ const deps = (user: typeof owner | null = owner) => ({
   },
 });
 const intentRows = (k: string) => db.select().from(intents).where(eq(intents.job_id, jobId("linear", `inbox-regress-${k}`)));
+/** An intent as the panel's live intents feed carries it. */
+const feedRow = async (id: string) => (await db.select(intentFeedColumns).from(intents).where(eq(intents.id, id)))[0]!;
 const putsTo = (n: number) => writes.filter((w) => w.method === "PUT" && w.path === `/repos/${REPO}/pulls/${n}/merge`);
 
 try {
@@ -313,7 +317,6 @@ try {
     assert.equal((await inbox.closeJob(deps(user), handId, id1, "")).ok, false);
     assert.equal((await inbox.dismissJob(deps(user), handId)).ok, false);
     assert.equal((await inbox.answerQuestion(deps(user), handId, id1, "x")).ok, false);
-    assert.deepEqual(await inbox.intentOutcome(deps(user), `panel:approve_merge:${id1}`), { status: "failed", message: "Only the factory owner can act on the inbox." });
   }
   assert.equal((await intentRows(HAND)).length, 0, "a non-owner records nothing");
   assert.deepEqual(await inbox.approveMerge(deps(), handId, "not-a-uuid", "h1"), { ok: false, message: "The request is not valid." });
@@ -326,7 +329,8 @@ try {
   assert.deepEqual(await inbox.approveMerge(deps(), handId, id1, "h1"), approval, "a double submit records one intent");
   const [approveIntent] = await intentRows(HAND);
   assert.deepEqual([approveIntent!.kind, JSON.parse(approveIntent!.detail!)], ["approve_merge", { actor: OWNER, headSha: "h1", via: "inbox" }]);
-  assert.deepEqual(await inbox.intentOutcome(deps(), approveIntent!.id), { status: "pending" });
+  assert.deepEqual(intentState(await feedRow(approveIntent!.id)), { status: "queued" }, "every tab sees the approval queued");
+  assert.deepEqual(inboxOutcome(await feedRow(approveIntent!.id)), { status: "queued" });
 
   // --- approve: the auto-merge path, blocked only by facts
   const approved = await approveMerge(handId, { actor: OWNER, headSha: "h1", via: "inbox" });
@@ -344,7 +348,7 @@ try {
   assert.deepEqual(await approveMerge(handId, { actor: OWNER, headSha: "h1", via: "inbox" }), { merged: "merge-1" }, "a replay finds the merge recorded");
   assert.equal(putsTo(1).length, 1, "and never merges twice");
   await db.update(intents).set({ handled_at: new Date(), result: JSON.stringify({ approval: approved }) }).where(eq(intents.id, approveIntent!.id));
-  assert.deepEqual(await inbox.intentOutcome(deps(), approveIntent!.id), { status: "done", message: "Merged as merge-1. The factory now watches main." });
+  assert.deepEqual(inboxOutcome(await feedRow(approveIntent!.id)), { status: "done", message: "Merged as merge-1. The factory now watches main." });
 
   const NOCI = await job("NOCI", {}, { number: 41, checks: "none" });
   assert.deepEqual(await approveMerge((await row(NOCI)).id, { actor: OWNER, headSha: "h41", via: "run_detail" }), { merged: "merge-41" }, "a repo without CI merges on the owner's approval");
@@ -602,6 +606,51 @@ try {
   assert.equal((await inbox.fileFollowUp(deps(), (await row(REVERTED2)).id, crypto.randomUUID(), "Fix it.")).ok, true);
   assert.equal(filed.at(-1)!.labels, undefined, "a harness turned off since falls back to Settings instead of blocking the fix");
   harnesses[0]!.enabled = true;
+
+  // --- the live intents feed: what each tab shows for a request, from the row alone
+  const FEED = await job("FEED", {});
+  const feedJob = (await row(FEED)).id;
+  const at = new Date();
+  const changes = `panel:request_changes:${crypto.randomUUID()}`;
+  await db.insert(intents).values({ id: changes, kind: "request_changes", job_id: feedJob, detail: JSON.stringify({ actor: OWNER, text: "the owner's words" }), created_at: at });
+  const queued = await feedRow(changes);
+  assert.equal("detail" in queued, false, "the feed never carries the owner's text");
+  assert.deepEqual(intentState(queued), { status: "queued" });
+  await db.update(intents).set({ leased_by: TEST_MACHINE_ID, lease_until: new Date(Date.now() + 600_000) }).where(eq(intents.id, changes));
+  assert.deepEqual(intentState(await feedRow(changes)), { status: "taken", machineId: TEST_MACHINE_ID });
+  const retryAt = new Date(Date.now() + 30_000);
+  await db.update(intents).set({ leased_by: null, lease_until: null, attempts: 1, retry_at: retryAt, result: JSON.stringify({ error: "Error: GitHub is down" }) }).where(eq(intents.id, changes));
+  assert.deepEqual(intentState(await feedRow(changes)), { status: "failed", error: "Error: GitHub is down", retryAt }, "a failed try shows its error and when it is tried again");
+  assert.deepEqual(inboxOutcome(await feedRow(changes)), { status: "failed", message: "The runner could not do it: Error: GitHub is down", retryAt });
+  await db.update(intents).set({ leased_by: TEST_MACHINE_ID }).where(eq(intents.id, changes));
+  assert.deepEqual(intentState(await feedRow(changes)), { status: "taken", machineId: TEST_MACHINE_ID }, "a retry in progress shows as taken again");
+  await db.update(intents).set({ attempts: 60, handled_at: new Date(), result: JSON.stringify({ error: "Error: GitHub is down" }) }).where(eq(intents.id, changes));
+  assert.deepEqual(intentState(await feedRow(changes)), { status: "failed", error: "Error: GitHub is down", retryAt: null }, "an intent closed with its error is not retried");
+  await db.update(intents).set({ result: JSON.stringify({ changes: { sent: "s", moved: true } }) }).where(eq(intents.id, changes));
+  assert.deepEqual(intentState(await feedRow(changes)), { status: "done" });
+  assert.deepEqual(inboxOutcome(await feedRow(changes)), { status: "done", message: "Sent to the agent. The job is back in implementing." });
+
+  const broadcast = `panel:recheck_conflicts:${crypto.randomUUID()}`;
+  await db.insert(intents).values({ id: broadcast, kind: "recheck_conflicts", job_id: feedJob, created_at: at });
+  assert.deepEqual(intentState(await feedRow(broadcast)), { status: "queued" });
+  await db.update(intents).set({ handled_at: new Date(), result: "2 receipts" }).where(eq(intents.id, broadcast));
+  assert.deepEqual(intentState(await feedRow(broadcast)), { status: "done" }, "a broadcast is done once it closes through its receipts");
+
+  const pairing = `panel:open_t3:${crypto.randomUUID()}`;
+  await db.insert(intents).values({ id: pairing, kind: "open_t3", job_id: feedJob, created_at: at, handled_at: new Date(), leased_by: TEST_MACHINE_ID, result: JSON.stringify({ pairUrl: "https://t3.example/pair#token=secret", expiresAt: at.toISOString() }) });
+  const paired = await feedRow(pairing);
+  assert.equal(paired.result, null, "a pairing link never reaches the feed");
+  assert.deepEqual(intentState(paired), { status: "done" });
+
+  const issueIntent = `panel:queue_issue:${crypto.randomUUID()}`;
+  await db.insert(intents).values({ id: issueIntent, kind: "queue_issue", detail: JSON.stringify({ actor: OWNER, issueId: "linear:inbox-regress-ISSUE" }), created_at: at });
+  try {
+    const issueRow = await feedRow(issueIntent);
+    assert.equal(issueRow.issue_id, "linear:inbox-regress-ISSUE", "an issue's request is matched to its issue without its detail");
+    assert.equal((await feedRow(changes)).issue_id, null);
+  } finally {
+    await db.delete(intents).where(eq(intents.id, issueIntent));
+  }
 
   console.log("inbox regressions passed");
 } catch (error) {

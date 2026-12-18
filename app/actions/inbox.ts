@@ -8,7 +8,6 @@ import {
   closeJob as close,
   dismissJob as dismiss,
   fileFollowUp as followUp,
-  intentOutcome as outcome,
   markBlockerDone as markDone,
   queueIssue as queue,
   requestChanges as changes,
@@ -62,8 +61,4 @@ export async function queueIssue(issueId: string, requestId: string) {
 
 export async function markBlockerDone(issueId: string, blockerId: string, requestId: string) {
   return markDone(deps, issueId, blockerId, requestId);
-}
-
-export async function inboxIntentOutcome(intentId: string) {
-  return outcome(deps, intentId);
 }
