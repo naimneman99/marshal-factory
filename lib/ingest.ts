@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema";
-import { agents, events, jobEvidence, jobs, jobScreenshots, runs, spendSlices } from "../db/schema";
+import { agents, events, jobEvidence, jobPlaygrounds, jobs, jobScreenshots, runs, spendSlices } from "../db/schema";
 import type { FactoryEvent, SpendSlice, Usage } from "./events";
 import { summarize } from "./evidence";
 import { normalizeAssessment } from "./assessment";
@@ -26,6 +26,7 @@ const RUN_STATUS: Record<FactoryEvent["kind"], RunStatus | null> = {
   session_end: "ended",
   evidence: null,
   screenshot: null,
+  playground: null,
 };
 
 const when = (ms: number) => new Date(ms);
@@ -458,8 +459,16 @@ async function applyScreenshot(tx: Tx, e: Extract<FactoryEvent, { kind: "screens
     .onConflictDoNothing();
 }
 
-/** The event as the log keeps it: an image's bytes live in job_screenshots only. */
-const logged = (e: FactoryEvent): FactoryEvent => (e.kind === "screenshot" ? { ...e, data: "" } : e);
+/** Stores the attached playground; a redelivered event changes nothing. A playground opens no run. */
+async function applyPlayground(tx: Tx, e: Extract<FactoryEvent, { kind: "playground" }>) {
+  await tx
+    .insert(jobPlaygrounds)
+    .values({ stage_event_id: e.stageEventId, job_key: e.jobKey, file: e.file, title: e.title, html: Buffer.from(e.data, "base64").toString("utf8"), event_id: e.eventId, recorded_at: when(e.at) })
+    .onConflictDoNothing();
+}
+
+/** The event as the log keeps it: an image's bytes live in job_screenshots only, a playground's HTML in job_playgrounds. */
+const logged = (e: FactoryEvent): FactoryEvent => (e.kind === "screenshot" || e.kind === "playground" ? { ...e, data: "" } : e);
 
 export type StageRefusal = { eventId: string; reason: string };
 
@@ -470,6 +479,10 @@ async function project(tx: Tx, event: FactoryEvent): Promise<StageRefusal | unde
   }
   if (event.kind === "screenshot") {
     await applyScreenshot(tx, event);
+    return;
+  }
+  if (event.kind === "playground") {
+    await applyPlayground(tx, event);
     return;
   }
   if (event.kind !== "stage") {
@@ -532,7 +545,7 @@ export async function ingest(
           session_id: e.sessionId,
           kind: e.kind,
           at: when(e.at),
-          job_key: e.kind === "stage" || e.kind === "evidence" || e.kind === "screenshot" ? e.jobKey : undefined,
+          job_key: e.kind === "stage" || e.kind === "evidence" || e.kind === "screenshot" || e.kind === "playground" ? e.jobKey : undefined,
           payload: logged(e),
         })),
       )

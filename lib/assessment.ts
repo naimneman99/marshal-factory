@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { playgroundRefSchema, type PlaygroundRef } from "./playground";
 import { screenshotsInputSchema, type ScreenshotRef } from "./screenshots";
 
 // The agent's merge assessment, sent with stage pr. The agent recommends merge when it is confident
@@ -31,6 +32,9 @@ const fields = {
   screenshots: screenshotsInputSchema
     .optional()
     .describe("Browser screenshots of every page or screen you changed, as the playwright server saved them, each with a caption. Required when the change shows on a page."),
+  playground: playgroundRefSchema
+    .optional()
+    .describe("One self-contained HTML page in the worktree the owner can open to try what you built. It runs sandboxed, with no access to the panel."),
 };
 
 /** What report_stage takes. */
@@ -51,6 +55,7 @@ export type MergeAssessment = {
   notes?: string;
   review?: { verdict: string; rounds: number };
   screenshots?: ScreenshotRef[];
+  playground?: PlaygroundRef;
 };
 
 /** A validated report as the job stores it. */
@@ -63,6 +68,7 @@ export function normalizeAssessment(a: AssessmentInput): MergeAssessment {
     ...(a.notes && { notes: a.notes }),
     ...(a.review && { review: a.review }),
     ...(a.screenshots?.length && { screenshots: a.screenshots }),
+    ...(a.playground && { playground: a.playground }),
   };
 }
 

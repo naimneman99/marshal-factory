@@ -21,6 +21,7 @@ server.registerTool(
       "and handover only when you are not, with confidence.reason saying why. " +
       "Pass assessment.review with the reviewer's verdict quoted verbatim and the number of review rounds. " +
       "When the change shows on a page, attach assessment.screenshots: the files the playwright server saved, each with a caption. " +
+      "To let the owner try the change, attach assessment.playground: { file, title }, one self-contained HTML file in this worktree under 2 MB. " +
       "Stage waiting needs a concrete question; " +
       "stage failed puts the reason in summary.",
     inputSchema: stageReportShape,
