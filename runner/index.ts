@@ -19,7 +19,7 @@ const { LAUNCH_STEPS } = await import("./steps");
 const { isolated, reconcile } = await import("./reconcile");
 const { baseImageIdle, stopBaseImage } = await import("./base-image");
 const { liveUpdates } = await import("./live");
-const { errorDetail } = await import("./queue");
+const { errorDetail } = await import("../lib/error-detail");
 const { registerPerson } = await import("./person");
 const { anchorEvents, checkPlaybookAnchors } = await import("../lib/playbook-anchors");
 

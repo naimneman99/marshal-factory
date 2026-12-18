@@ -15,7 +15,8 @@ import { vapidFromEnv } from "../lib/web-push";
 import { newestMigration, versionGate } from "../lib/version";
 import { baseImageBuild } from "./base-image";
 import { planUsageCollector } from "./plan-usage";
-import { errorDetail, withTimeout } from "./queue";
+import { errorDetail } from "../lib/error-detail";
+import { withTimeout } from "./queue";
 
 const run = promisify(execFile);
 const RUNNER_DIR = join(import.meta.dirname, "..");
