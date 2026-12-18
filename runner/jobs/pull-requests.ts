@@ -4,9 +4,10 @@ import { jobs } from "../../db/schema";
 import { claimConflict, conflictMessage, unclaimedRunsWithPr } from "../../lib/conflicts";
 import { attemptBranch } from "../../lib/factory";
 import type { RepoName } from "../../lib/github/app";
-import { github } from "../../lib/github/pulls";
+import { github, GITHUB_READS_AT_ONCE } from "../../lib/github/pulls";
 import { ensureAwake, WakeDeferredError } from "../../lib/host";
 import { factoryPlaybook, jobExecution } from "../../lib/playbook";
+import { settlePooled } from "../../lib/settle-pooled";
 import { parseJobs } from "../../lib/sources";
 import type { Job } from "../../lib/sources/types";
 import { attemptEnded, runnerEventId } from "../../lib/stages";
@@ -36,8 +37,8 @@ export async function checkPullRequests({ only }: { only?: readonly string[] } =
   const each = async (key: string, prUrl: string, step: () => Promise<void>) =>
     step().catch((error: unknown) => void errors.push({ key, prUrl, error: error instanceof Error ? error.message : String(error) }));
 
-  // Each PR is read side by side, then acted on in order; a read that failed fails only its own PR.
-  const pulls = await Promise.allSettled(open.map((job) => github.pullRequest(job.pr_url!)));
+  // Each PR is read a few at a time, then acted on in order; a read that failed fails only its own PR.
+  const pulls = await settlePooled(open, GITHUB_READS_AT_ONCE, (job) => github.pullRequest(job.pr_url!));
   for (const [i, job] of open.entries()) {
     await each(job.key, job.pr_url!, async () => {
       const pulled = pulls[i]!;
@@ -52,7 +53,7 @@ export async function checkPullRequests({ only }: { only?: readonly string[] } =
   }
 
   const unclaimed = (await unclaimedRunsWithPr(db)).filter((r) => !only || only.includes(r.job_key!));
-  const unclaimedPulls = await Promise.allSettled(unclaimed.map((run) => github.pullRequest(run.pr_url!)));
+  const unclaimedPulls = await settlePooled(unclaimed, GITHUB_READS_AT_ONCE, (run) => github.pullRequest(run.pr_url!));
   for (const [i, run] of unclaimed.entries()) {
     await each(run.job_key!, run.pr_url!, async () => {
       const pulled = unclaimedPulls[i]!;

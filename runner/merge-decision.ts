@@ -9,7 +9,7 @@ import { CHECKS, type Recipe } from "../lib/recipe";
 import { scriptsOf, trustedEdits } from "../lib/trusted-checks";
 import type { ApproveDetail } from "../lib/inbox";
 import type { RepoName } from "../lib/github/app";
-import { github, type PullDetail } from "../lib/github/pulls";
+import { github, GITHUB_READS_AT_ONCE, type PullDetail } from "../lib/github/pulls";
 import {
   approvalBlockers,
   blockedReason,
@@ -26,6 +26,7 @@ import {
   type RunnerVerificationRecord,
 } from "../lib/merge-decision";
 import { readRepoSettings, resolvePolicy } from "../lib/settings";
+import { settlePooled } from "../lib/settle-pooled";
 import { parseJob, parseJobs, sourceFor } from "../lib/sources";
 import type { Job, JobId } from "../lib/sources/types";
 import { thisMachine } from "./heartbeat";
@@ -172,8 +173,8 @@ export async function decideMerges({ now = Date.now(), only }: { now?: number; o
   if (rows.length === 0) return errors.length > 0 ? { changed, errors } : changed;
   const policies = await readRepoSettings(db);
   const evidence = await attemptEvidence(rows);
-  // Read side by side; each job's own failure still stays with that job.
-  const details = await Promise.allSettled(rows.map(async (job) => (resolvePolicy(policies, job.repo).autonomy === "off" ? null : github.pullDetail(job.pr_url!))));
+  // Read a few at a time; each job's own failure still stays with that job.
+  const details = await settlePooled(rows, GITHUB_READS_AT_ONCE, async (job) => (resolvePolicy(policies, job.repo).autonomy === "off" ? null : github.pullDetail(job.pr_url!)));
   for (const [i, job] of rows.entries()) {
     try {
       const policy = resolvePolicy(policies, job.repo);
