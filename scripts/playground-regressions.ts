@@ -8,6 +8,7 @@ const { eventSchema, stageReportSchema } = await import("../lib/events");
 const { htmlText, MAX_PLAYGROUND_BYTES } = await import("../lib/playground");
 const { playgroundEvent, readPlayground } = await import("../lib/playground-file");
 const { parseAssessment } = await import("../lib/assessment");
+const { attachmentRefusal, reportStage, stageEvents } = await import("../lib/report-stage");
 
 const dir = mkdtempSync(join(tmpdir(), "playground-regress-"));
 const worktree = join(dir, "worktree");
@@ -51,6 +52,24 @@ try {
   assert.equal(event.eventId, playgroundEvent(ref, { ...meta, at: 2 }, worktree)!.eventId, "a retried report sends the same id");
   assert.equal(Buffer.from(event.data, "base64").toString(), HTML);
   assert.equal(playgroundEvent({ ...ref, file: "playground/fake.html" }, meta, worktree), null, "an unreadable file sends nothing");
+
+
+  // --- the reporter: the playground goes ahead of its stage event, and a bad file refuses the report
+  const report = stageReportSchema.parse({ ...pr, assessment });
+  const identity = { jobKey: "PG-1", branch: "factory/PG-1", sessionId: "mcp:factory/PG-1" };
+  const sent = stageEvents(identity, report, 5, true, worktree);
+  assert.deepEqual(sent.map((e) => e.kind), ["session_start", "playground", "stage"], "the playground arrives before its stage event");
+  const [, played, staged] = sent;
+  assert.ok(played?.kind === "playground" && played.stageEventId === staged!.eventId, "the playground names its stage event");
+  assert.equal(attachmentRefusal(report, worktree), null);
+  const withFile = (file: string) => stageReportSchema.parse({ ...pr, assessment: { ...assessment, playground: { ...ref, file } } });
+  assert.match(attachmentRefusal(withFile("playground/huge.html"), worktree)!, /^Can't attach the playground: .*over the 2000000 limit/);
+  assert.match(attachmentRefusal(withFile("playground/page.txt"), worktree)!, /^Can't attach the playground: .*not an \.html file/);
+  assert.match(attachmentRefusal(withFile("../outside.html"), worktree)!, /^Can't attach the playground: .*not inside/);
+  const replied = await reportStage({ ...pr, assessment: { ...assessment, playground: { ...ref, file: "playground/fake.html" } } }, { env: {}, cwd: worktree, posts: false, opening: false });
+  assert.ok(!replied.ok && /not an HTML document/.test(replied.text), `report_stage refuses it and says why: ${replied.text}`);
+  const accepted = await reportStage({ ...pr, assessment }, { env: {}, cwd: worktree, posts: false, opening: false });
+  assert.ok(accepted.ok, accepted.text);
 
   console.log("playground regressions passed");
 } catch (error) {

@@ -9,7 +9,7 @@ import { parseBranch, REPORT_STAGE_TOOL } from "../lib/factory";
 import { localHost } from "../lib/host";
 import { JOB_ENV_HOOK, jobDirExport } from "../lib/job-dir";
 import { readIngestTarget, reportEvents } from "../lib/outbox";
-import { screenshotEvents, unreadable } from "../lib/screenshot-files";
+import { attachmentRefusal, withAttachments } from "../lib/report-stage";
 import { rememberSessionBranch, sessionBranch } from "../lib/session-branch";
 import { mainTranscript, readTranscript, readUsage, subagentTranscripts } from "../lib/transcript";
 
@@ -185,14 +185,12 @@ async function toEvent(
     case "PostToolUse": {
       if (input.tool_name === REPORT_STAGE_TOOL) {
         const report = stageReportSchema.safeParse(input.tool_input);
-        // The MCP tool refused a report whose screenshots it couldn't read, so it reports nothing either.
-        if (!report.success || unreadable(report.data.assessment?.screenshots ?? []).length > 0) return undefined;
-        const git = await gitContext(str(input.cwd) ?? process.cwd());
+        const cwd = str(input.cwd) ?? process.cwd();
+        // The MCP tool refused a report whose attachments it couldn't read, so it reports nothing either.
+        if (!report.success || attachmentRefusal(report.data, cwd)) return undefined;
+        const git = await gitContext(cwd);
         const jobKey = parseBranch(git.branch)?.key;
-        const stage: FactoryEvent = { ...base, kind: "stage", ...report.data, jobKey, branch: git.branch };
-        const refs = report.data.assessment?.screenshots ?? [];
-        // The images go first, so the panel never shows an assessment whose screenshots haven't arrived.
-        return jobKey && refs.length > 0 ? [...screenshotEvents(refs, { jobKey, stageEventId: base.eventId, sessionId: base.sessionId, at: base.at }), stage] : stage;
+        return withAttachments({ ...base, kind: "stage", ...report.data, jobKey, branch: git.branch }, cwd);
       }
       const agentId = str(input.tool_response?.agentId);
       if (input.tool_name === "Agent" && input.tool_use_id && agentId) {
