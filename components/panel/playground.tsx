@@ -7,7 +7,7 @@ import type { JobRow } from "@/db/schema";
 import { parseAssessment } from "@/lib/assessment";
 import { playgroundUrl } from "@/lib/playground";
 import { cn } from "@/lib/utils";
-import { FullViewToggle } from "./full-view";
+import { FullViewToggle, isFreeEscape } from "./full-view";
 
 type View = "closed" | "inline" | "full";
 
@@ -28,7 +28,7 @@ export function usePlayground(job: JobRow | undefined) {
   useEffect(() => {
     if (view === "closed") return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (!isFreeEscape(e)) return;
       // Claims the key ahead of the detail's own Esc, which would leave its full view.
       e.preventDefault();
       setState({ src, view: "closed" });

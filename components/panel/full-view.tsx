@@ -20,14 +20,19 @@ export function useFullView(): FullView {
 
 const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
+/** A bare Esc that no field, dialog or menu has claimed. */
+export function isFreeEscape(e: KeyboardEvent) {
+  if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return false;
+  return !(e.target instanceof Element && e.target.closest(OVERLAY));
+}
+
 /** Esc in full view goes back to the side panel, unless a field, dialog or menu has the key. */
 export function useEscapeToSidePanel({ full, toggleHref }: FullView) {
   const router = useRouter();
   useEffect(() => {
     if (!full) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return;
-      if (e.target instanceof Element && e.target.closest(OVERLAY)) return;
+      if (!isFreeEscape(e)) return;
       router.push(toggleHref, { scroll: false });
     };
     window.addEventListener("keydown", onKeyDown);
