@@ -11,6 +11,8 @@ process.env.FACTORY_TEST_BRANCH_ID ??= "error-detail-standalone";
 const { log } = await import("../runner/context");
 const { serialQueue } = await import("../runner/queue");
 const { intentDispatcher } = await import("../runner/intents");
+await import("../db/client");
+const pool = (globalThis as unknown as { __pgPool: import("pg").Pool }).__pgPool;
 
 type Line = { event: string; error?: string; cause?: { message: string; code?: string | number }[] };
 const lines: Line[] = [];
@@ -61,6 +63,19 @@ try {
   assert.equal(take.cause?.[0]?.code, "ECONNREFUSED");
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual(unhandled, [], "no unhandled rejection");
+
+  // A socket that dies under the pool, idle or checked out, is one JSON line, not pg's Client dump.
+  const timedOut = () => Object.assign(new Error("connect ETIMEDOUT: connection timed out, read"), { code: "ETIMEDOUT", client: { huge: "x".repeat(10_000) } });
+  pool.emit("error", timedOut(), {});
+  const idle = await lineFor("db:pool-error");
+  assert.deepEqual(Object.keys(idle).sort(), ["at", "code", "error", "event"]);
+  assert.equal(idle.error, "connect ETIMEDOUT: connection timed out, read");
+  lines.length = 0;
+  const { EventEmitter } = await import("node:events");
+  const client = new EventEmitter();
+  pool.emit("connect", client);
+  client.emit("error", timedOut());
+  assert.equal((await lineFor("db:pool-error")).error, "connect ETIMEDOUT: connection timed out, read");
 } finally {
   console.log = print;
 }
