@@ -12,3 +12,7 @@ A change that shows on a panel page is checked on the real board, not on a tempo
 4. Stops it with `kill -INT <printed pid>` before the turn ends. That stops the server and deletes the branch; a branch a SIGKILL leaves behind expires within 2 hours.
 
 Never start a runner against a preview branch. The panel runs in test mode (`FACTORY_TEST_BRANCH_ID`), so an action that would reach Linear, GitHub, T3 or the deployed ingest throws instead.
+
+## Smoke checks
+
+When the pack's Verify has a manual check a browser can run without writing data, the implementer also writes it as `smoke/<KEY>.ts`, the job's issue key, whose default export is `async (page, { url }) => void` and throws to fail (`smoke/INS-107.ts` is an example). It must hold up when production has no jobs in a given stage. It runs against the preview panel with `bun scripts/smoke.ts --url <preview url> <KEY>`, with `SMOKE_SESSION` naming a session file saved by `bun scripts/smoke-login.ts --url <preview url>` with the printed test owner's credentials in `SMOKE_EMAIL` and `SMOKE_PASSWORD`, and the report gives its exit code. Every rollout after the merge runs it again against the live panel (docs/operations.md, Rolling out a merge, step 7). A smoke run aborts every write, so a check that needs one is not a smoke check.
