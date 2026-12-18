@@ -12,6 +12,7 @@ const DB_FREE = [
   "error-detail-regressions.ts",
   "feed-recovery-regressions.ts",
   "github-source-regressions.ts",
+  "heartbeat-activity-regressions.ts",
   "job-files-regressions.ts",
   "local-browser-regressions.ts",
   "migrations-regressions.ts",
