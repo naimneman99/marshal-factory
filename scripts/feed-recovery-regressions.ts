@@ -26,10 +26,12 @@ function harness() {
   let rebuilds = 0;
   let refreshes = 0;
   let outcome: () => Promise<void> = () => Promise.resolve();
+  const signals: AbortSignal[] = [];
   const recovery = feedRecovery(
     {
-      rebuild: () => {
+      rebuild: (signal) => {
         rebuilds += 1;
+        signals.push(signal);
         return outcome();
       },
       refresh: () => void (refreshes += 1),
@@ -54,6 +56,7 @@ function harness() {
     recovery,
     pending,
     fire,
+    signals,
     get rebuilds() { return rebuilds; },
     get refreshes() { return refreshes; },
     setDown: (v: boolean) => void (down = v),
@@ -131,6 +134,38 @@ function harness() {
   h.recovery.online();
   assert.equal(h.pending().length, 0);
   assert.equal(h.rebuilds, 1);
+}
+
+{
+  // Unmounting cancels a pending backoff; a strict-mode remount resumes recovery.
+  const h = harness();
+  h.setDown(true);
+  h.recovery.failed();
+  assert.equal(h.pending().length, 1);
+  h.recovery.stop();
+  assert.equal(h.pending().length, 0);
+  h.recovery.failed();
+  h.recovery.online();
+  assert.equal(h.pending().length, 0);
+  assert.equal(h.rebuilds, 0);
+  h.recovery.start();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(h.rebuilds, 1);
+}
+
+{
+  // Unmounting mid-rebuild aborts it, and its failure schedules no retry.
+  const h = harness();
+  h.setDown(true);
+  let reject!: (e: Error) => void;
+  h.setOutcome(() => new Promise((_, r) => (reject = r)));
+  h.recovery.online();
+  assert.equal(h.signals[0].aborted, false);
+  h.recovery.stop();
+  assert.equal(h.signals[0].aborted, true);
+  reject(new Error("offline"));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(h.pending().length, 0);
 }
 
 console.log("feed-recovery regressions passed");

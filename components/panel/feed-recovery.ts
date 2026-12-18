@@ -31,8 +31,8 @@ export function needsSignIn(res: { status: number; redirected: boolean; url: str
 }
 
 export type FeedRecoveryDeps = {
-  /** Reseals every feed and swaps in a new client; rejects when it could not. */
-  rebuild: () => Promise<void>;
+  /** Reseals every feed and swaps in a new client unless `signal` aborts first; rejects when it could not. */
+  rebuild: (signal: AbortSignal) => Promise<void>;
   /** Re-reads the server-rendered data. */
   refresh: () => void;
   /** Whether any feed is not live. */
@@ -45,41 +45,42 @@ export type FeedRecoveryDeps = {
  * When to rebuild the realtime client. An error is final for a subscription and a failed seal
  * renewal is final for the feed, so the only way back is a new client with fresh seals: after a
  * feed fails, with backoff, and at once when the network or the tab comes back. A rebuild that
- * needs sign-in ends it, since the page is leaving.
+ * needs sign-in ends it, since the page is leaving. `stop` pauses it until `start`, so an unmount
+ * leaves no timer or rebuild behind and a strict-mode remount resumes it.
  */
 export function feedRecovery(deps: FeedRecoveryDeps, { baseMs = 1_000, capMs = 30_000, hiddenMs = 5 * 60_000 } = {}) {
   let failures = 0;
   let cancel: (() => void) | undefined;
-  let running = false;
-  let stopped = false;
+  let inflight: AbortController | undefined;
+  let signedOut = false;
+  let active = true;
   let hiddenAt: number | undefined;
 
   const run = async () => {
     cancel = undefined;
-    running = true;
+    const controller = new AbortController();
+    inflight = controller;
     try {
-      await deps.rebuild();
+      await deps.rebuild(controller.signal);
     } catch (error) {
-      if (error instanceof SignInRequired) {
-        stopped = true;
-        return;
-      }
-      running = false;
+      if (error instanceof SignInRequired) signedOut = true;
+      if (inflight !== controller) return;
+      inflight = undefined;
       later();
       return;
     }
-    running = false;
+    if (inflight === controller) inflight = undefined;
   };
 
   function later() {
-    if (stopped || running || cancel) return;
+    if (signedOut || !active || inflight || cancel) return;
     const delayMs = Math.min(baseMs * 2 ** failures, capMs);
     failures += 1;
     cancel = deps.schedule(() => void run(), delayMs);
   }
 
   const now = () => {
-    if (stopped || running || !deps.isDown()) return;
+    if (signedOut || !active || inflight || !deps.isDown()) return;
     cancel?.();
     void run();
   };
@@ -99,9 +100,16 @@ export function feedRecovery(deps: FeedRecoveryDeps, { baseMs = 1_000, capMs = 3
       if (away > hiddenMs) deps.refresh();
       now();
     },
+    start() {
+      active = true;
+      now();
+    },
     stop() {
-      stopped = true;
+      active = false;
       cancel?.();
+      cancel = undefined;
+      inflight?.abort();
+      inflight = undefined;
     },
   };
 }
