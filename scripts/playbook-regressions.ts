@@ -10,6 +10,7 @@ const { imageProblem, installPlaybooks, pinnedVersions, playbooksVersion, SANDBO
 const { conflictMessage } = await import("../lib/conflicts");
 const { resumeMessage } = await import("../lib/resume");
 const { nudgeMessage } = await import("../lib/watchdog");
+const { PLAYGROUND_CDN_HOSTS } = await import("../lib/playground");
 
 const root = resolve(import.meta.dirname, "..");
 const pins = factorySchema.parse({}).sandbox;
@@ -123,7 +124,19 @@ for (const file of ["agents/factory-implementer.md", ".claude/agents/factory-imp
   assert.ok(implementer.includes("Stop at about 45 turns when the brief is not done"), `${file} stops near 45 turns`);
   assert.ok(implementer.includes("put independent commands in one Bash call"), `${file} batches commands, since every turn re-reads the context`);
   assert.ok(implementer.includes("`demo.command` of the repo's `.factory/setup.json`") && implementer.includes("Open a screenshot at most once"), `${file} starts the app from the recipe and reads each screenshot once`);
+  assert.ok(implementer.includes("**Playground:** `playground/index.html`") && implementer.includes("info/exclude"), `${file} returns an uncommitted playground`);
+  for (const host of PLAYGROUND_CDN_HOSTS) assert.ok(implementer.includes(`\`${host}\``), `${file} names ${host}, which the playground's sandbox allows`);
 }
+
+// Every behaviour change carries a playground the implementer writes last, kept out of the PR diff.
+const playgroundRule = playbook.match(/^- \*\*Show the intent in a playground\.\*\*.*$/m)?.[0] ?? "";
+assert.ok(playgroundRule.includes("`playground/index.html`") && playgroundRule.includes("`.git/info/exclude`") && playgroundRule.includes("rather than a new subagent"), "the brief asks for an uncommitted playground as the last step");
+const assessmentSection = playbook.slice(playbook.indexOf("## Merge assessment"));
+assert.ok(assessmentSection.includes("`playground`: `{ file, title }`") && assessmentSection.includes("docs-only or test-only PR skips it, and `notes` says why"), "the assessment attaches the playground or says why not");
+for (const quality of ["shows the intent in its first screen", "before/after toggle", "offline with inline fixtures", "only from the CDN allowlist", "calls no real service"]) {
+  assert.ok(assessmentSection.includes(quality), `a good playground ${quality}`);
+}
+for (const host of PLAYGROUND_CDN_HOSTS) assert.ok(assessmentSection.includes(`\`${host}\``), `the playbook's CDN allowlist names ${host}, as the sandbox's CSP does`);
 
 // The merge gate: a reviewer that sees the diff, Acceptance, Invariants and factory-verify's result, two rounds at most.
 const gate = playbook.match(/^- \*\*Gate the PR on a reviewer\.\*\*.*$/m)?.[0] ?? "";
