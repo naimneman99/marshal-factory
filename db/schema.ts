@@ -15,6 +15,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { STAGES } from "../lib/events";
+import type { Activity } from "../lib/activity";
 import type { MergeAssessment } from "../lib/assessment";
 import type { DemoRecord } from "../lib/demo";
 import type { CheckSource, EvidenceCheck, EvidenceSummary, Producer } from "../lib/evidence";
@@ -401,6 +402,8 @@ export const machines = pgTable("machines", {
   heartbeat: jsonb("heartbeat").notNull(),
   inventory: jsonb("inventory"),
   inventory_at: ts("inventory_at"),
+  /** What the runner's queue is doing, kept within about a second by the runner's activity writer (lib/activity.ts). */
+  activity: jsonb("activity").$type<Activity>(),
   /** Who the machine's runner works for (factory.person), set at its startup; null for a runner that names nobody. */
   person_id: text("person_id").references(() => people.id, { onDelete: "set null" }),
 });

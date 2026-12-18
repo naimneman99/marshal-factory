@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { machines } from "../db/schema";
+import type { Activity } from "../lib/activity";
 import { loadConfig } from "../lib/config";
 import { UNKNOWN, type Heartbeat, type Inventory } from "../lib/machine";
 import { sandboxReadiness } from "../lib/sandbox";
@@ -168,6 +169,11 @@ export async function collectInventory(collectors: InventoryCollectors): Promise
     settle(collectors.push),
   ]);
   return { runnerSha, t3, connect, projects, repos, harnesses, sandbox, push };
+}
+
+/** Sets only `activity`, as writeHeartbeat sets only its own columns, so neither overwrites the other. */
+export async function writeActivity(machineId: string, activity: Activity) {
+  await db.update(machines).set({ activity }).where(eq(machines.id, machineId));
 }
 
 export async function writeHeartbeat(machine: Machine, heartbeat: Heartbeat, now: Date) {

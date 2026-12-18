@@ -1,3 +1,4 @@
+import type { QueueHooks } from "../lib/activity";
 import { errorDetail } from "../lib/error-detail";
 
 /**
@@ -32,8 +33,11 @@ export async function withTimeout<T>(step: () => Promise<T>, timeoutMs: number, 
  * Interactive steps (an owner's intent, a write-back or stop the panel waits on) go ahead of every
  * background step still pending, so they wait for the step in flight and nothing more. Each
  * priority stays first in, first out.
+ *
+ * `hooks` hear each step start and end with the count still waiting; they must not block, since
+ * the queue calls them in line.
  */
-export function serialQueue(log: (event: string, detail: Record<string, unknown>) => void, timeoutMs = 300_000) {
+export function serialQueue(log: (event: string, detail: Record<string, unknown>) => void, timeoutMs = 300_000, hooks?: QueueHooks) {
   const pending = { interactive: [] as (() => Promise<void>)[], background: [] as (() => Promise<void>)[] };
   let running = false;
   let drained = Promise.withResolvers<void>();
@@ -56,16 +60,22 @@ export function serialQueue(log: (event: string, detail: Record<string, unknown>
   function enqueue<T>(priority: keyof typeof pending, name: string, step: () => Promise<T>, fields: (result: T) => Record<string, unknown>) {
     const enqueued = Date.now();
     const { promise, resolve } = Promise.withResolvers<T | undefined>();
+    const waiting = () => pending.interactive.length + pending.background.length;
     if (!running && pending.interactive.length + pending.background.length === 0) drained = Promise.withResolvers<void>();
     pending[priority].push(async () => {
       const started = Date.now();
       const waitMs = started - enqueued;
+      hooks?.onStart(name, waiting());
       try {
         const result = await withTimeout(step, timeoutMs, (error) => log(`${name}:late-error`, errorDetail(error)));
-        log(name, { ms: Date.now() - started, waitMs, ...fields(result) });
+        const ms = Date.now() - started;
+        log(name, { ms, waitMs, ...fields(result) });
+        hooks?.onEnd(name, ms, { ok: true, value: result }, waiting());
         resolve(result);
       } catch (error) {
-        log(`${name}:error`, { ms: Date.now() - started, waitMs, ...errorDetail(error) });
+        const ms = Date.now() - started;
+        log(`${name}:error`, { ms, waitMs, ...errorDetail(error) });
+        hooks?.onEnd(name, ms, { ok: false, error }, waiting());
         resolve(undefined);
       }
     });
