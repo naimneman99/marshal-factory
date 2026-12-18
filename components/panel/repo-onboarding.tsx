@@ -2,7 +2,7 @@
 
 import { ExternalLinkIcon, LockIcon, PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { addableRepositories, addRepository, rebuildRepositoryImage, retryOnboarding, saveRepositorySecrets } from "@/app/actions/repositories";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,9 +27,8 @@ const BADGE: Record<OnboardingState, "info" | "warning" | "success" | "error"> =
   failed: "error",
 };
 
-/** States a runner is working through; the page refreshes itself while any repo is in one. */
+/** States a runner is working through. */
 const MOVING: readonly OnboardingState[] = ["analyzing", "building", "rebuilding"];
-const REFRESH_MS = 10_000;
 
 export function OnboardingBadge({ state }: { state: OnboardingState }) {
   return (
@@ -38,16 +37,6 @@ export function OnboardingBadge({ state }: { state: OnboardingState }) {
       {STATE_LABELS[state]}
     </Badge>
   );
-}
-
-export function useOnboardingRefresh(registry: readonly RepoSettingsRow[]) {
-  const router = useRouter();
-  const moving = registry.some((r) => r.onboarding_state && MOVING.includes(r.onboarding_state));
-  useEffect(() => {
-    if (!moving) return;
-    const id = setInterval(() => router.refresh(), REFRESH_MS);
-    return () => clearInterval(id);
-  }, [moving, router]);
 }
 
 export const onboardingLine = (row: RepoSettingsRow) => (row.onboarding_state ? stateLine(row.onboarding_state, parseDetail(row.onboarding_detail)) : null);

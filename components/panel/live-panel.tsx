@@ -3,9 +3,10 @@
 import { ArchiveIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { startTransition, Suspense, use, useMemo, useOptimistic, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { memo, startTransition, Suspense, use, useMemo, useOptimistic, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import type { AgentRow, AuditRow, BacklogIssueRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RepoSettingsRow, RunRow, SpendSliceRow } from "@/db/schema";
+import type { PanelRepo } from "@/lib/panel-repos";
 import { Board } from "./board";
 import { matchesFilter, panelCards, type JobFilter } from "./cards";
 import { splitArchived } from "@/lib/archive";
@@ -24,7 +25,8 @@ import { OtherActivity } from "./other-activity";
 import type { PullRequest } from "@/lib/github-activity";
 import { RunDetail } from "./run-detail";
 import { RunDetailSkeleton } from "./skeletons";
-import { worstFeed } from "./feed-recovery";
+import { worstFeed, type FeedHealth } from "./feed-recovery";
+import { usePanelRepos } from "./repo-feed";
 import { useFeed, type Feed } from "./sealed";
 import { PanelFooter, PanelHeader, type KeyHint } from "./panel-header";
 import { RepoSelect, repoOptions, useRepoFilter, useRepoLabels } from "./repo-filter";
@@ -59,9 +61,6 @@ function LoadedRunDetail({ data, ...props }: LoadedDetailProps) {
 }
 
 export type PanelView = "inbox" | "jobs" | "activity";
-
-/** What the jobs page and the inbox need of each registered repo. */
-export type PanelRepo = Pick<RepoSettingsRow, "repo" | "display_name" | "enabled" | "is_default">;
 
 const LIST_KEYS: readonly KeyHint[] = [
   { keys: ["J", "K"], label: "move" },
@@ -150,12 +149,22 @@ function useJobView(current: JobView) {
   return [jobView, switchTo] as const;
 }
 
-export function LivePanel({
+type LivePanelProps = Omit<ComponentProps<typeof LivePanelBody>, "registry" | "reposHealth"> & { repos: Feed<RepoSettingsRow> };
+
+/** Subscribes to the registry apart from the page, so a write that leaves the repo names and flags alone renders nothing below. */
+export function LivePanel({ repos, ...props }: LivePanelProps) {
+  const { repos: registry, status, error } = usePanelRepos(repos);
+  const reposHealth = useMemo(() => ({ status, error }), [status, error]);
+  return <LivePanelBody {...props} registry={registry} reposHealth={reposHealth} />;
+}
+
+const LivePanelBody = memo(function LivePanelBody({
   view,
   jobView: currentJobView,
   repo: currentRepo,
   archived,
   registry,
+  reposHealth,
   jobs,
   backlog,
   runs,
@@ -173,6 +182,7 @@ export function LivePanel({
   /** The jobs page shows the archive, from ?archived=1. */
   archived: boolean;
   registry: readonly PanelRepo[];
+  reposHealth: FeedHealth;
   /** The inbox item open on the right, by its itemId. */
   inboxItem: string | undefined;
   jobs: Feed<JobRow>;
@@ -189,7 +199,7 @@ export function LivePanel({
   const { rows: runRows, ...runsHealth } = useFeed(runs, "/api/live/runs");
   const { rows: agentRows, ...agentsHealth } = useFeed(agents, "/api/live/agents");
   const { rows: machineRows, ...machinesHealth } = useFeed(machines, "/api/live/machines");
-  const { status, error } = worstFeed([jobsHealth, backlogHealth, runsHealth, agentsHealth, machinesHealth]);
+  const { status, error } = worstFeed([jobsHealth, backlogHealth, runsHealth, agentsHealth, machinesHealth, reposHealth]);
   const machineById = useMemo(() => new Map(machineRows.map((m) => [m.id, m])), [machineRows]);
 
   const agentsBySession = useMemo(
@@ -384,4 +394,4 @@ export function LivePanel({
       />
     </>
   );
-}
+});
