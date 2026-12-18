@@ -1,5 +1,7 @@
+import { activityWriter } from "../lib/activity";
+import { errorDetail } from "../lib/error-detail";
 import * as ops from "./ops";
-import { createBeat, inventoryCollectors, runnerVersion, systemCollectors, thisMachine } from "./heartbeat";
+import { createBeat, inventoryCollectors, runnerVersion, systemCollectors, thisMachine, writeActivity } from "./heartbeat";
 import { launchQueued } from "./launch";
 import { pushFromEnv } from "./notify";
 import { serialQueue } from "./queue";
@@ -17,7 +19,11 @@ export const log: Log = (event, detail = {}) => console.log(JSON.stringify({ at:
  */
 export async function createContext(log: Log) {
   const machine = await thisMachine();
-  const queue = serialQueue(log);
+  const activity = activityWriter({
+    write: (value) => writeActivity(machine.id, value),
+    onError: (error) => log("activity:error", errorDetail(error)),
+  });
+  const queue = serialQueue(log, undefined, activity.hooks);
   const { serial, interactive } = queue;
   const version = await runnerVersion(log);
 

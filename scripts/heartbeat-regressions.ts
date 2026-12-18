@@ -9,7 +9,8 @@ const { db } = await import("../db/client");
 const { jobs, machines } = await import("../db/schema");
 const { isOnline, heartbeatSchema, inventorySchema, parseHeartbeat } = await import("../lib/machine");
 const { parseConnectStatus, readProjects } = await import("../lib/t3-state");
-const { collectHeartbeat, createBeat, identify, inventoryReporter, parseDf, parseMeminfo, parseOrigin, parseVmStat, writeHeartbeat, writeInventory } = await import("../runner/heartbeat");
+const { collectHeartbeat, createBeat, identify, inventoryReporter, parseDf, parseMeminfo, parseOrigin, parseVmStat, writeActivity, writeHeartbeat, writeInventory } = await import("../runner/heartbeat");
+const { idleActivity, stepStarted } = await import("../lib/activity");
 const { claimLaunch, releaseLaunch } = await import("../runner/ops");
 const { linearJob } = await import("./fixtures");
 
@@ -171,6 +172,12 @@ try {
   const [row] = await db.select().from(machines).where(eq(machines.id, machine.id));
   assert.equal(row!.last_seen_at.getTime(), seen.getTime(), "last_seen_at is written");
   assert.equal(heartbeatSchema.parse(row!.heartbeat).memory, "unknown", "the row holds the unknown memory");
+
+  const activity = stepStarted(idleActivity(seen), "tick:launch", 3, seen);
+  await writeActivity(machine.id, activity);
+  await writeHeartbeat(machine, heartbeat, new Date(seen.getTime() + 90_000));
+  const [beaten] = await db.select().from(machines).where(eq(machines.id, machine.id));
+  assert.deepEqual(beaten!.activity, activity, "a heartbeat leaves the activity the queue wrote");
 
   const absent = `${machine.id}-absent`;
   let writes = 0;
