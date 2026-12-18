@@ -419,6 +419,11 @@ try {
   await newerEvent();
   assert.deepEqual(await readsOf(false), [livePath], "the live pass leaves settled jobs out");
   assert.deepEqual(await readsOf(true), [settledPath], "and the settled pass reads only them");
+  // A job that settles after its last live read gets its final read on the next live pass, not 10 minutes later.
+  await db.update(jobs).set({ stage: "merged" }).where(eq(jobs.key, UL));
+  assert.deepEqual(await readsOf(false), [livePath], "the live pass takes the final read of a job that just settled");
+  assert.deepEqual(await readsOf(false), [], "and only once");
+  assert.deepEqual(await readsOf(true), [], "so the settled pass has nothing left to read");
 
   // A launch whose setup fails cleanly gives its room back, so the next job in the batch still launches.
   const [P1, P2] = [await insert("P1", { stage: "queued", machine_id: null }), await insert("P2", { stage: "queued", machine_id: null })];

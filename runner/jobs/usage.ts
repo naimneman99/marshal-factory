@@ -11,6 +11,11 @@ import { postEvent } from "../ingest-client";
 const SETTLED: Stage[] = ["merged", "failed"];
 /** Each settled run's last_event_at when this process last reconciled it; a restart reads them all once more. */
 const reconciledAt = new Map<string, number>();
+/**
+ * Runs this process last read while their job was live. The live pass still owes each its final
+ * read once the job settles; a restart owes none, since the settled pass reads every run once then.
+ */
+const owedFinal = new Set<string>();
 
 /**
  * Rebuilds usage from transcripts for factory runs whose numbers fell behind, such as a run
@@ -20,8 +25,9 @@ const reconciledAt = new Map<string, number>();
  * (`mcp:` session) is read from its rollouts instead, every pass while its job is live, since nothing
  * else reports it. A merged or failed job's usage is final once read, so its run is read again only
  * after an event newer than its last reconcile in this process. `settled` limits the pass to those
- * jobs (true) or to the live ones (false). A run whose sandbox is gone has no transcripts left to
- * read; it is skipped and the rest go on.
+ * jobs (true) or to the live ones (false); the live pass also takes the final read of a run it read
+ * while live, so a job that just settled waits one tick for it, not the settled pass's 10 minutes.
+ * A run whose sandbox is gone has no transcripts left to read; it is skipped and the rest go on.
  */
 export async function reconcileUsage({ only, settled }: { only?: string[]; settled?: boolean } = {}) {
   const recent = await db
@@ -33,15 +39,21 @@ export async function reconcileUsage({ only, settled }: { only?: string[]; settl
         isNotNull(runs.job_key),
         gt(runs.last_event_at, new Date(Date.now() - 7 * 86_400_000)),
         only ? inArray(runs.job_key, only) : undefined,
-        settled === undefined ? undefined : settled ? inArray(jobs.stage, SETTLED) : or(isNull(jobs.stage), notInArray(jobs.stage, SETTLED)),
+        settled === undefined
+          ? undefined
+          : settled
+            ? inArray(jobs.stage, SETTLED)
+            : or(isNull(jobs.stage), notInArray(jobs.stage, SETTLED), owedFinal.size > 0 ? inArray(runs.session_id, [...owedFinal]) : undefined),
       ),
     );
   const fixed: string[] = [];
   for (const { run, sandbox_id, sandbox_snapshot, stage } of recent) {
-    // A hibernated job's transcripts are in its snapshot; its thread is settled, so nothing is behind.
-    if (isHibernated({ key: run.job_key!, sandbox_id, sandbox_snapshot })) continue;
     // A merged or failed job's thread is done, so its subagents are settled.
     const final = stage !== null && SETTLED.includes(stage);
+    if (final) owedFinal.delete(run.session_id);
+    else owedFinal.add(run.session_id);
+    // A hibernated job's transcripts are in its snapshot; its thread is settled, so nothing is behind.
+    if (isHibernated({ key: run.job_key!, sandbox_id, sandbox_snapshot })) continue;
     if (final && run.last_event_at.getTime() <= (reconciledAt.get(run.session_id) ?? -Infinity)) continue;
     try {
       const host = hosts.forJob({ key: run.job_key!, sandbox_id });
