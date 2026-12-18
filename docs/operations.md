@@ -273,6 +273,14 @@ The order matters: a pin change without a rebuild leaves Modal jobs queued until
 
 Each script starts with `import "./test-guard"`, which exits before any write unless the harness started it and `DATABASE_URL` points at the harness's branch. The `.env.local` database is always refused. During a regression the real Linear client, the GitHub App, `t3 thread` commands and the deployed ingest URL throw (`lib/test-mode.ts`); tests use fakes such as `threads` in `runner/ops.ts` and `github` in `lib/github/pulls.ts`.
 
+**Preview panel.** `bun scripts/preview-panel.ts` runs the panel on a throwaway branch of production, so a UI change is checked on the real board before its PR (`.agents/playbooks/factory.md`). It creates the branch with the same helper as the regressions (`lib/neon-branch.ts`: 2 hour expiry, migrated to the checkout's schema) and then, on that branch only (`--branch <id>`; `main` is never named):
+
+- turns on email and password sign-up without email verification and trusts `http://localhost:<port>`;
+- signs up a test owner with a random password and marks it verified in the branch's `neon_auth.user`, since `isOwner` still requires a verified email;
+- allows `http://localhost:<port>` as a realtime origin (`neon config apply` with a policy that names realtime only).
+
+It starts `next dev` on a free port with the live checkout's `.env.local` (`liveEnvFile` in `lib/factory-root.ts`, read, never copied) overlaid with the branch's own values: `DATABASE_URL` and `DATABASE_URL_UNPOOLED`, the branch's Neon Auth and Realtime URLs and secret from `neon env pull`, `FACTORY_OWNER_EMAILS` set to the test owner alone, and `FACTORY_TEST_BRANCH_ID` and `FACTORY_TEST_ENDPOINT_ID`, so Linear, GitHub, T3 and the deployed ingest throw as in a regression. It refuses a branch on the `.env.local` database's endpoint. The browser's realtime socket goes to a relay on localhost that forwards it to the branch's realtime host, because the factory's `playwright` browser reaches only localhost. It prints the URL, the test owner's email and password, the branch id, its `DATABASE_URL` and its pid, and runs until SIGINT or SIGTERM or until the server exits; then it stops the server and deletes the branch. It needs what the regressions need (the `neon` CLI signed in, `.neon` or `NEON_PROJECT_ID`) and the live checkout's `.env.local`.
+
 ## Research
 
 Background reports from the initial investigation live in [`docs/research/`](research/).
