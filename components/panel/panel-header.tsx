@@ -3,6 +3,7 @@
 import { MenuIcon } from "lucide-react";
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
@@ -67,7 +68,7 @@ export function PanelHeader({ title, jobView, actions }: { title: string; jobVie
 /** One key and what it does, for the footer's hints. */
 export type KeyHint = { keys: readonly string[]; label: string };
 
-/** The page's hairline footer: a summary on the left, then how fresh the data is and the page's keys. */
+/** The page's part of the status bar: a summary after the runners' activity, then how fresh the data is and the page's keys. */
 export function PanelFooter({
   status,
   error,
@@ -82,16 +83,20 @@ export function PanelFooter({
   summary?: ReactNode;
   keys?: readonly KeyHint[];
 }) {
-  return (
-    <footer className="flex h-10 shrink-0 items-center gap-3 border-t px-4 text-xs text-muted-foreground md:px-5">
-      {summary && <span className="min-w-0 truncate tabular-nums">{summary}</span>}
+  const { footerSlot } = useShell();
+  if (!footerSlot) return null;
+  return createPortal(
+    <>
+      {summary && <span className="hidden min-w-0 shrink-[2] truncate border-s ps-3 tabular-nums sm:inline">{summary}</span>}
       <Tooltip disabled={status !== "error" || !error}>
         <TooltipTrigger
           render={
             <span className={cn("ms-auto flex shrink-0 items-center gap-1.5", status === "error" && "text-warning-foreground")}>
               <span className={cn("size-1.5 shrink-0 rounded-full", STATUS[status].dot)} />
-              {STATUS[status].label}
-              {note && ` · ${note}`}
+              <span className="max-sm:sr-only">
+                {STATUS[status].label}
+                {note && ` · ${note}`}
+              </span>
             </span>
           }
         />
@@ -107,6 +112,7 @@ export function PanelFooter({
           </span>
         ))}
       </span>
-    </footer>
+    </>,
+    footerSlot,
   );
 }
