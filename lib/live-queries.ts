@@ -2,7 +2,7 @@ import { createRealtime } from "@neon/realtime/server";
 import { drizzleAdapter } from "@neon/realtime-drizzle";
 import { and, asc, desc, eq, getTableColumns, ne } from "drizzle-orm";
 import { db } from "@/db/client";
-import { agents, auditLog, backlogIssues, events, jobEvidence, jobs, machines, runs, spendSlices } from "@/db/schema";
+import { agents, auditLog, backlogIssues, events, jobEvidence, jobs, machines, repoSettings, runs, spendSlices } from "@/db/schema";
 import { isJobKey } from "@/lib/factory";
 import type { JobId } from "@/lib/sources/shapes";
 import { assertOwner } from "@/lib/auth/server";
@@ -86,6 +86,10 @@ export const backlogQuery = () =>
 
 export const machinesQuery = () =>
   db.select(getTableColumns(machines)).from(machines).orderBy(asc(machines.name), asc(machines.id));
+
+/** The repo registry; every page derives its repo names, filter and onboarding state from it. */
+export const repoSettingsQuery = () =>
+  db.select(getTableColumns(repoSettings)).from(repoSettings).orderBy(asc(repoSettings.repo));
 
 export const STAGE_HISTORY_LIMIT = 100;
 
