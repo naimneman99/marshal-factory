@@ -40,7 +40,8 @@ const isActive = (href: NavItem["href"], pathname: string) => (href === "/" ? pa
 export const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
-type Shell = { openNav: () => void };
+/** `footerSlot` is where a page's PanelFooter portals its part of the status bar, so the bar and its feed outlive navigation. */
+type Shell = { openNav: () => void; footerSlot: HTMLElement | null };
 
 const ShellContext = createContext<Shell | null>(null);
 
@@ -133,10 +134,24 @@ function Nav({
   );
 }
 
-/** The app frame: a hairline rail on the left that collapses with `[`, and a column each page fills with its header, content and footer. */
-export function PanelShell({ defaultCollapsed, inboxCount, children }: { defaultCollapsed: boolean; inboxCount: ReactNode; children: ReactNode }) {
+/**
+ * The app frame: a hairline rail on the left that collapses with `[`, a column each page fills with
+ * its header and content, and a status bar under it with the runners' activity and the page's footer.
+ */
+export function PanelShell({
+  defaultCollapsed,
+  inboxCount,
+  activity,
+  children,
+}: {
+  defaultCollapsed: boolean;
+  inboxCount: ReactNode;
+  activity: ReactNode;
+  children: ReactNode;
+}) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [navOpen, setNavOpen] = useState(false);
+  const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     document.cookie = `${COLLAPSED_COOKIE}=${!collapsed}; path=/; max-age=${60 * 60 * 24 * 365}`;
@@ -151,7 +166,7 @@ export function PanelShell({ defaultCollapsed, inboxCount, children }: { default
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const shell: Shell = { openNav: () => setNavOpen(true) };
+  const shell: Shell = { openNav: () => setNavOpen(true), footerSlot };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -173,7 +188,13 @@ export function PanelShell({ defaultCollapsed, inboxCount, children }: { default
                 <Nav collapsed={false} inboxCount={inboxCount} onNavigate={() => setNavOpen(false)} />
               </SheetPopup>
             </Sheet>
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {children}
+              <footer className="flex h-10 shrink-0 items-center gap-3 border-t px-4 text-xs text-muted-foreground md:px-5">
+                {activity}
+                <div ref={setFooterSlot} className="contents" />
+              </footer>
+            </main>
           </div>
         </LayoutGroup>
       </ShellContext>

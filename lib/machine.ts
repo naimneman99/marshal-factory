@@ -16,6 +16,8 @@ export const heartbeatSchema = z.object({
   version: known(versionReportSchema),
   /** The Claude plan's usage windows, read with the machine's Claude login every few minutes (runner/plan-usage.ts). */
   planUsage: known(planUsageSchema),
+  /** The runner's tick, so the panel can count down to the next one from last_seen_at; it beats once a tick. */
+  tickSeconds: known(z.number().positive()),
 });
 export type Heartbeat = z.infer<typeof heartbeatSchema>;
 

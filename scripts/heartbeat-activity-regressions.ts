@@ -133,4 +133,22 @@ function harness(roundTripMs: number) {
   for (const leak of ["hunter2", "lin_api", "postgres://", "sign in", "password"]) assert.ok(!written.toLowerCase().includes(leak), `"${leak}" stays out of the activity row`);
 }
 
+{
+  // The status bar's view of a runner: offline after two minutes of silence, else busy or counting down to the next tick.
+  const { runnerState, idleActivity, stepStarted } = await import("../lib/activity");
+  const seen = new Date("2026-12-18T12:00:00Z");
+  const at = (s: number) => seen.getTime() + s * 1000;
+  const idle = idleActivity(seen);
+  const busy = stepStarted(idle, "tick:pullRequests", 2, new Date(at(1)));
+
+  assert.deepEqual(runnerState({ lastSeenAt: seen, activity: idle, tickSeconds: 90 }, at(50)), { kind: "idle", nextTickAt: new Date(at(90)) });
+  assert.deepEqual(runnerState({ lastSeenAt: seen, activity: idle, tickSeconds: 60 }, at(100)), { kind: "idle", nextTickAt: new Date(at(120)) }, "a missed beat rolls the countdown to the next tick");
+  assert.deepEqual(runnerState({ lastSeenAt: seen, activity: null, tickSeconds: null }, at(10)), { kind: "idle", nextTickAt: null }, "an older runner reports no tick");
+  assert.deepEqual(runnerState({ lastSeenAt: seen, activity: busy, tickSeconds: 90 }, at(4)), { kind: "busy", step: "tick:pullRequests", since: new Date(at(1)), waiting: 2 });
+  assert.deepEqual(runnerState({ lastSeenAt: seen, activity: busy, tickSeconds: 60 }, at(121)), { kind: "offline", since: seen }, "a busy runner that stops beating reads offline");
+  assert.equal(runnerState({ lastSeenAt: seen, activity: idle, tickSeconds: 60 }, at(120)).kind, "idle", "two minutes exactly is still online");
+  assert.equal(runnerState({ lastSeenAt: seen, activity: idle, tickSeconds: 120 }, at(150)).kind, "idle", "a slow tick is not offline between beats");
+  assert.equal(runnerState({ lastSeenAt: seen, activity: idle, tickSeconds: 90 }, at(125)).kind, "offline", "the default tick reads offline after two minutes");
+}
+
 console.log("heartbeat activity regressions passed");
