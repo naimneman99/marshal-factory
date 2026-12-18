@@ -18,6 +18,7 @@ const DB_FREE = [
   "playbook-anchors-regressions.ts",
   "preview-panel-regressions.ts",
   "smoke-regressions.ts",
+  "queue-regressions.ts",
 ];
 
 const env = { ...process.env };

@@ -18,7 +18,7 @@ export const log: Log = (event, detail = {}) => console.log(JSON.stringify({ at:
 export async function createContext(log: Log) {
   const machine = await thisMachine();
   const queue = serialQueue(log);
-  const serial = queue.serial;
+  const { serial, interactive } = queue;
   const version = await runnerVersion(log);
 
   /**
@@ -71,6 +71,7 @@ export async function createContext(log: Log) {
     log,
     queue,
     serial,
+    interactive,
     version,
     held,
     logWorktree,

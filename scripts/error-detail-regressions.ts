@@ -55,7 +55,7 @@ try {
 
   // The tick and every realtime snapshot fire takeIntents without awaiting it. Its failed read is
   // logged with pg's reason, and nothing rejects unhandled.
-  const ctx = { machine: { id: "machine" }, log, serial, hasPush: () => false } as unknown as RunnerContext;
+  const ctx = { machine: { id: "machine" }, log, serial, interactive: serial, hasPush: () => false } as unknown as RunnerContext;
   const takeIntents = intentDispatcher(ctx, new Map());
   void takeIntents();
   const take = await lineFor("takeIntents:error");
