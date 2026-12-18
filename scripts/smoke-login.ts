@@ -41,9 +41,9 @@ try {
 
   const signedIn = page.waitForURL((current) => !current.pathname.startsWith("/auth/"), { timeout: 30_000 }).then(() => "in" as const);
   const code = page.locator("#otp").waitFor({ timeout: 30_000 }).then(() => "code" as const);
-  const refused = page.getByRole("alert").waitFor({ timeout: 30_000 }).then(() => "refused" as const);
+  const refused = page.locator("form").getByRole("alert").waitFor({ timeout: 30_000 }).then(() => "refused" as const);
   const outcome = await Promise.any([signedIn, code, refused]);
-  if (outcome === "refused") throw new Error(`smoke-login: ${(await page.getByRole("alert").innerText()).replace(/\s+/g, " ")}`);
+  if (outcome === "refused") throw new Error(`smoke-login: ${(await page.locator("form").getByRole("alert").innerText()).replace(/\s+/g, " ")}`);
   if (outcome === "code") {
     await page.locator("#otp").fill(ask(`Code emailed to ${email}:`));
     await page.getByRole("button", { name: "Verify", exact: true }).click();
