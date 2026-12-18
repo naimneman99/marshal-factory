@@ -36,9 +36,13 @@ export async function checkPullRequests({ only }: { only?: readonly string[] } =
   const each = async (key: string, prUrl: string, step: () => Promise<void>) =>
     step().catch((error: unknown) => void errors.push({ key, prUrl, error: error instanceof Error ? error.message : String(error) }));
 
-  for (const job of open) {
+  // Each PR is read side by side, then acted on in order; a read that failed fails only its own PR.
+  const pulls = await Promise.allSettled(open.map((job) => github.pullRequest(job.pr_url!)));
+  for (const [i, job] of open.entries()) {
     await each(job.key, job.pr_url!, async () => {
-      const pr = await github.pullRequest(job.pr_url!);
+      const pulled = pulls[i]!;
+      if (pulled.status === "rejected") throw pulled.reason;
+      const pr = pulled.value;
       if (pr.state === "open" && pr.mergeable === "conflicting" && job.stage === "pr" && job.machine_id !== null) {
         if (await sendBackForConflict(job, pr.headSha)) conflicts.push(job.key);
         return;
@@ -47,9 +51,13 @@ export async function checkPullRequests({ only }: { only?: readonly string[] } =
     });
   }
 
-  for (const run of (await unclaimedRunsWithPr(db)).filter((r) => !only || only.includes(r.job_key!))) {
+  const unclaimed = (await unclaimedRunsWithPr(db)).filter((r) => !only || only.includes(r.job_key!));
+  const unclaimedPulls = await Promise.allSettled(unclaimed.map((run) => github.pullRequest(run.pr_url!)));
+  for (const [i, run] of unclaimed.entries()) {
     await each(run.job_key!, run.pr_url!, async () => {
-      if ((await github.pullRequest(run.pr_url!)).state === "merged") await postMerged(run.job_key!, run.pr_url!, run.session_id);
+      const pulled = unclaimedPulls[i]!;
+      if (pulled.status === "rejected") throw pulled.reason;
+      if (pulled.value.state === "merged") await postMerged(run.job_key!, run.pr_url!, run.session_id);
     });
   }
   return { conflicts, errors };

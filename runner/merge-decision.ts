@@ -9,7 +9,7 @@ import { CHECKS, type Recipe } from "../lib/recipe";
 import { scriptsOf, trustedEdits } from "../lib/trusted-checks";
 import type { ApproveDetail } from "../lib/inbox";
 import type { RepoName } from "../lib/github/app";
-import { github } from "../lib/github/pulls";
+import { github, type PullDetail } from "../lib/github/pulls";
 import {
   approvalBlockers,
   blockedReason,
@@ -87,14 +87,19 @@ export function requiredChecks(rows: readonly RepoSettingsRow[], repo: string): 
   return { recipe, required: recipe ? CHECKS.flatMap((name) => (recipe.checks[name] ? [{ name, command: recipe.checks[name] }] : [])) : null };
 }
 
-/** This attempt's evidence, one row per commit. */
-async function attemptEvidence(job: Job): Promise<EvidenceRow[]> {
-  const rows = await db
-    .select()
-    .from(jobEvidence)
-    .where(and(eq(jobEvidence.job_key, job.key), eq(jobEvidence.attempt, job.attempt)));
-  return rows.map((r) => ({ sha: r.sha, clean: r.clean, producer: r.producer, source: r.source, checks: r.checks, recordedAt: r.recorded_at }));
+/** Each job's evidence for its current attempt, one row per commit, read in one query. */
+async function attemptEvidence(rows: readonly Job[]): Promise<Map<string, EvidenceRow[]>> {
+  const attempts = new Map(rows.map((job) => [job.key, job.attempt]));
+  const byJob = new Map(rows.map((job) => [job.key, [] as EvidenceRow[]]));
+  const found = await db.select().from(jobEvidence).where(inArray(jobEvidence.job_key, [...attempts.keys()]));
+  for (const r of found) {
+    if (attempts.get(r.job_key) !== r.attempt) continue;
+    byJob.get(r.job_key)!.push({ sha: r.sha, clean: r.clean, producer: r.producer, source: r.source, checks: r.checks, recordedAt: r.recorded_at });
+  }
+  return byJob;
 }
+
+type Pulled = { detail: PromiseSettledResult<PullDetail | null>; evidence: EvidenceRow[] };
 
 /** Whether the PR edits what the trusted checks depend on; package.json is read at the base branch and at the head only when the PR touches it. */
 async function changedTrust(job: Job, detail: { headSha: string; baseRef: string }, pr: PrFacts, required: PlannedCheck[] | null) {
@@ -107,18 +112,19 @@ async function changedTrust(job: Job, detail: { headSha: string; baseRef: string
 
 const sameEvidence = (a: HeadEvidence | undefined, b: HeadEvidence) => JSON.stringify(a) === JSON.stringify(b);
 
-async function evaluate(job: Job, policy: RepoPolicy, previous: MergeDecision | null, now: number, required: PlannedCheck[] | null): Promise<Evaluated> {
+async function evaluate(job: Job, policy: RepoPolicy, previous: MergeDecision | null, now: number, required: PlannedCheck[] | null, pulled: Pulled): Promise<Evaluated> {
   const sameReport = previous !== null && previous.autonomy === policy.autonomy && previous.stageEventId === job.stage_event_id;
   if (policy.autonomy === "off") {
     return sameReport ? "unchanged" : { decision: OFF_DECISION, headSha: null, headSeenAt: null };
   }
-  const detail = await github.pullDetail(job.pr_url!);
+  if (pulled.detail.status === "rejected") throw pulled.detail.reason;
+  const detail = pulled.detail.value!;
   // A merged or closed PR is checkPullRequests' to follow.
   if (detail.state !== "open") return "unchanged";
   const sameHead = previous?.headSha === detail.headSha;
   const fresh = previous !== null && now - Date.parse(previous.evaluatedAt) < RECHECK_MS;
   const unsettled = previous?.outcome === "pending" || (previous?.outcome === "merge" && previous.autonomy === "auto");
-  const evidence = headEvidence(await attemptEvidence(job), detail.headSha, required);
+  const evidence = headEvidence(pulled.evidence, detail.headSha, required);
   if (sameReport && sameHead && fresh && !unsettled && sameEvidence(previous.evidence, evidence)) return "unchanged";
   const runner = runnerVerification(job, detail.headSha, policy, previous, now);
 
@@ -165,12 +171,15 @@ export async function decideMerges({ now = Date.now(), only }: { now?: number; o
   );
   if (rows.length === 0) return errors.length > 0 ? { changed, errors } : changed;
   const policies = await readRepoSettings(db);
-  for (const job of rows) {
+  const evidence = await attemptEvidence(rows);
+  // Read side by side; each job's own failure still stays with that job.
+  const details = await Promise.allSettled(rows.map(async (job) => (resolvePolicy(policies, job.repo).autonomy === "off" ? null : github.pullDetail(job.pr_url!))));
+  for (const [i, job] of rows.entries()) {
     try {
       const policy = resolvePolicy(policies, job.repo);
       const previous = storedDecision(job);
       const { recipe, required } = requiredChecks(policies, job.repo);
-      const result = await evaluate(job, policy, previous, now, required);
+      const result = await evaluate(job, policy, previous, now, required, { detail: details[i]!, evidence: evidence.get(job.key)! });
       if (result === "unchanged") {
         if (previous) await syncComments(job, previous);
         continue;
