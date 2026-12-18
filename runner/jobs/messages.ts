@@ -3,7 +3,7 @@ import { ownerNote } from "../../lib/inbox";
 import { JOB_DIR_ENV } from "../../lib/job-dir";
 import { routingSection, type Routing } from "../../lib/routing";
 import { sourceFor } from "../../lib/sources";
-import { errorDetail } from "../queue";
+import { errorDetail } from "../../lib/error-detail";
 import type { Job, JobSource } from "../../lib/sources/types";
 
 // The text a job's thread gets at launch, the context it names as files, and the source's private images saved for them.

@@ -5,7 +5,7 @@ import { intentReceipts, intents, jobs, type IntentRow } from "../db/schema";
 import { INTENT_KINDS, isIntentKind, type IntentKind, type IntentRoute } from "../lib/intent-kinds";
 import { ONLINE_WINDOW_MS } from "../lib/machine";
 import type { RunnerContext } from "./context";
-import { errorDetail } from "./queue";
+import { errorDetail } from "../lib/error-detail";
 
 // How the runner takes intents: one handler per kind, declared with defineIntent in runner/intents/
 // and enabled in factory.plugins.ts. A kind's route and attempts are data in lib/intent-kinds.ts,
