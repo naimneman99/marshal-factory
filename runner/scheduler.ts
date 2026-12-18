@@ -44,8 +44,8 @@ export function orderSteps<S extends Pick<Step<never>, "name" | "after">>(steps:
 
 /**
  * Runs the steps in their resolved order, each on its own: one failing (a source or GitHub down)
- * returns its error as its result and never skips the steps after it. The result has one key per
- * step that ran, for the log.
+ * returns its error as its result and never skips the steps after it. `results` and `stepsMs` each
+ * have one key per step that ran, for the log.
  */
 export function stepScheduler<C>(steps: readonly Step<C>[], ctx: C, now = Date.now) {
   const order = orderSteps(steps);
@@ -60,12 +60,17 @@ export function stepScheduler<C>(steps: readonly Step<C>[], ctx: C, now = Date.n
     async run({ skip = [] }: { skip?: readonly string[] } = {}) {
       for (const name of skip) if (!runs.has(name)) throw new Error(`no step ${name} to skip`);
       const results: Record<string, unknown> = {};
+      const stepsMs: Record<string, number> = {};
       for (const step of order) {
         if (skip.includes(step.name) || step.enabled?.() === false) continue;
+        const started = now();
         const result = await runs.get(step.name)!();
-        if (result !== undefined) results[step.name] = result;
+        // A step that is not due (or has nothing to say) is left out, so its zero never drags the averages down.
+        if (result === undefined) continue;
+        results[step.name] = result;
+        stepsMs[step.name] = now() - started;
       }
-      return results;
+      return { results, stepsMs };
     },
   };
 }

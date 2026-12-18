@@ -38,6 +38,7 @@ assert.throws(() => orderSteps([{ name: "a" }, { name: "a" }]), /two steps are n
     ...extra,
     run: async (ctx: { tag: string }) => {
       ran.push(`${ctx.tag}:${name}`);
+      now += 10;
       return result();
     },
   });
@@ -55,14 +56,19 @@ assert.throws(() => orderSteps([{ name: "a" }, { name: "a" }]), /two steps are n
     () => now,
   );
   assert.deepEqual(scheduler.order, ["first", "broken", "hourly", "optional", "quiet", "last"]);
-  assert.deepEqual(await scheduler.run(), { first: "first", broken: { error: "source down" }, last: "last" }, "a failure is a result; hourly is not due yet");
+  const first = await scheduler.run();
+  assert.deepEqual(first.results, { first: "first", broken: { error: "source down" }, last: "last" }, "a failure is a result; hourly is not due yet");
+  assert.deepEqual(first.stepsMs, { first: 10, broken: 0, last: 10 }, "timed per step that ran; the not-due hourly is left out");
   assert.deepEqual(ran, ["ctx:first", "ctx:quiet", "ctx:last"], "the context reaches every step");
   now = 1_000;
   enabled = true;
   const due = await scheduler.run({ skip: ["first"] });
-  assert.deepEqual(Object.keys(due), ["broken", "hourly", "optional", "last"], "due after its period, skipped and undefined results left out");
+  assert.deepEqual(Object.keys(due.results), ["broken", "hourly", "optional", "last"], "due after its period, skipped and undefined results left out");
+  assert.deepEqual(Object.keys(due.stepsMs), Object.keys(due.results), "one time per step that ran");
   now = 1_500;
-  assert.equal((await scheduler.run()).hourly, undefined, "not again within the period");
+  const again = await scheduler.run();
+  assert.equal(again.results.hourly, undefined, "not again within the period");
+  assert.ok(!("hourly" in again.stepsMs), "a step that is not due has no time");
   await assert.rejects(scheduler.run({ skip: ["nope"] }), /no step nope to skip/);
 }
 
