@@ -1,6 +1,9 @@
 import { everyAtMost } from "./queue";
 import { isolated } from "./reconcile";
 
+/** The queue's `serial`: runs `step` as one queue step, settling with its result or `undefined` when it failed. */
+type Enqueue = (name: string, step: () => Promise<boolean>, fields: () => Record<string, unknown>) => Promise<boolean | undefined>;
+
 // The timer's tick as declared steps. Each step names the steps it must run after, with the reason
 // next to the edge; the order is resolved once at startup and never changes while the runner runs.
 
@@ -60,22 +63,53 @@ export function stepScheduler<C>(steps: readonly Step<C>[], ctx: C, now = Date.n
       }];
     }),
   );
+  const checkSkip = (skip: readonly string[]) => {
+    for (const name of skip) if (!runs.has(name)) throw new Error(`no step ${name} to skip`);
+  };
+  /** Runs one step unless it is skipped or off, adding its time and result to the tick's. */
+  async function runStep(step: Step<C>, skip: readonly string[], results: Record<string, unknown>, stepsMs: Record<string, number>) {
+    if (skip.includes(step.name) || step.enabled?.() === false) return;
+    const started = now();
+    const ran = await runs.get(step.name)!();
+    // A step that is not due is left out, so its zero never drags the averages down.
+    if (!ran) return;
+    stepsMs[step.name] = now() - started;
+    if (ran.result !== undefined) results[step.name] = ran.result;
+  }
   return {
     order: order.map((step) => step.name),
+    /** Runs the steps one after another in the caller's turn, as the startup reconcile does inside its own queue step. */
     async run({ skip = [] }: { skip?: readonly string[] } = {}) {
-      for (const name of skip) if (!runs.has(name)) throw new Error(`no step ${name} to skip`);
+      checkSkip(skip);
       const results: Record<string, unknown> = {};
       const stepsMs: Record<string, number> = {};
-      for (const step of order) {
-        if (skip.includes(step.name) || step.enabled?.() === false) continue;
-        const started = now();
-        const ran = await runs.get(step.name)!();
-        // A step that is not due is left out, so its zero never drags the averages down.
-        if (!ran) continue;
-        stepsMs[step.name] = now() - started;
-        if (ran.result !== undefined) results[step.name] = ran.result;
-      }
+      for (const step of order) await runStep(step, skip, results, stepsMs);
       return { results, stepsMs };
+    },
+    /**
+     * Queues each step as its own background queue step, all at once and in order, so interactive
+     * work can run between two steps while the order still holds. Settles when the last has run;
+     * `ms` is from the first step's start to the last one's end and `waitMs` the first step's wait.
+     */
+    async queued(serial: Enqueue, { skip = [] }: { skip?: readonly string[] } = {}) {
+      checkSkip(skip);
+      const results: Record<string, unknown> = {};
+      const stepsMs: Record<string, number> = {};
+      const enqueued = now();
+      let started: number | undefined;
+      await Promise.all(
+        order.filter((step) => !skip.includes(step.name)).map(async (step) => {
+          const ran = await serial(`tick:${step.name}`, async () => {
+            started ??= now();
+            await runStep(step, skip, results, stepsMs);
+            return true;
+          }, () => ({}));
+          // The queue logged the timeout; the tick's result says which step it was.
+          if (!ran) results[step.name] = { error: "step timed out on the queue" };
+        }),
+      );
+      const end = now();
+      return { results, stepsMs, ms: end - (started ?? end), waitMs: (started ?? end) - enqueued };
     },
   };
 }

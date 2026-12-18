@@ -37,10 +37,10 @@ export function liveUpdates(ctx: RunnerContext, takeIntents: () => Promise<void>
       if (snapshot.status !== "live") return;
       const rows = snapshot.data ?? [];
       if (rows.some((i) => i.stage_event_id && i.stage_event_id !== i.synced_event_id)) {
-        void ctx.serial("writeBack", ctx.writeBack);
+        void ctx.interactive("writeBack", ctx.writeBack);
       }
       // A thread's own session start can bind it (ingest), outside bindThread; deliver its stop now.
-      if (rows.some(stopDeliverable)) void ctx.serial("deliverStops", () => ops.deliverStops());
+      if (rows.some(stopDeliverable)) void ctx.interactive("deliverStops", () => ops.deliverStops());
     });
     return [intentsLive, jobsLive];
   }

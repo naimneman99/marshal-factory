@@ -71,7 +71,8 @@ await realtime.start();
 void runner.queuePasses("start");
 
 setInterval(() => {
-  void serial("tick", () => runner.tick.run(), ({ results, stepsMs }) => ({ result: results, stepsMs }));
+  // Each step is its own queue step, so an owner's intent waits for one step, not the whole tick.
+  void runner.tick.queued(serial).then(({ results, stepsMs, ms, waitMs }) => log("tick", { ms, waitMs, result: results, stepsMs }));
   void runner.queuePasses("tick");
   // Intents the subscription may not have delivered.
   void runner.takeIntents();
