@@ -20,14 +20,19 @@ export function useFullView(): FullView {
 
 const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
+/** A bare Esc that no field, dialog or menu has claimed. */
+export function isFreeEscape(e: KeyboardEvent) {
+  if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return false;
+  return !(e.target instanceof Element && e.target.closest(OVERLAY));
+}
+
 /** Esc in full view goes back to the side panel, unless a field, dialog or menu has the key. */
 export function useEscapeToSidePanel({ full, toggleHref }: FullView) {
   const router = useRouter();
   useEffect(() => {
     if (!full) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return;
-      if (e.target instanceof Element && e.target.closest(OVERLAY)) return;
+      if (!isFreeEscape(e)) return;
       router.push(toggleHref, { scroll: false });
     };
     window.addEventListener("keydown", onKeyDown);
@@ -35,10 +40,21 @@ export function useEscapeToSidePanel({ full, toggleHref }: FullView) {
   }, [router, full, toggleHref]);
 }
 
-export function FullViewToggle({ full, toggleHref }: FullView) {
+/** Flips full view by link (the open detail's `?full=1`), or by `onToggle` for a view held in state. */
+export function FullViewToggle(props: FullView | { full: boolean; onToggle: () => void }) {
+  const { full } = props;
+  const label = full ? "Back to side panel" : "Open full view";
+  const icon = full ? <Minimize2Icon /> : <Maximize2Icon />;
+  if ("onToggle" in props) {
+    return (
+      <Button variant="ghost" size="icon-sm" aria-label={label} onClick={props.onToggle}>
+        {icon}
+      </Button>
+    );
+  }
   return (
-    <Button render={<Link href={toggleHref} scroll={false} />} variant="ghost" size="icon-sm" aria-label={full ? "Back to side panel" : "Open full view"}>
-      {full ? <Minimize2Icon /> : <Maximize2Icon />}
+    <Button render={<Link href={props.toggleHref} scroll={false} />} variant="ghost" size="icon-sm" aria-label={label}>
+      {icon}
     </Button>
   );
 }
