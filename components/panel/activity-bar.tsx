@@ -19,7 +19,7 @@ const DOT: Record<RunnerState["kind"], string> = {
 
 const seconds = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
-  return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`;
+  return s < 120 ? `${s} s` : `${Math.round(s / 60)} min`;
 };
 
 const clock = (date: Date, withSeconds = false) =>
