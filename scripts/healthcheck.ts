@@ -76,21 +76,53 @@ async function code() {
   return { tsc: tsc.code, lint: lint.code, ...(suites && { suites: suites.code }) };
 }
 
-/** Runner log events whose name says error, from journald: null when the journal can't be read. */
-async function runnerErrors() {
+/** Nearest-rank p50 and p90, in whole ms; null for no samples. */
+const percentiles = (values: readonly number[]) => {
+  if (values.length === 0) return null;
+  const ordered = [...values].sort((a, b) => a - b);
+  const at = (p: number) => Math.round(ordered[Math.max(0, Math.ceil(p * ordered.length) - 1)]!);
+  return { n: ordered.length, p50: at(0.5), p90: at(0.9) };
+};
+const percentilesBy = (samples: Map<string, number[]>) => sorted([...samples].map(([key, values]) => [key, percentiles(values)]));
+const push = (samples: Map<string, number[]>, key: string, value: unknown) => {
+  if (typeof value !== "number") return;
+  const values = samples.get(key);
+  if (values) values.push(value);
+  else samples.set(key, [value]);
+};
+
+/**
+ * From the runner's journald log: events whose name says error, and where the time goes (tick ms,
+ * each tick step's ms, and each queue item's wait, keyed by its event name without `:error`). Null
+ * when the journal can't be read.
+ */
+async function runnerLog() {
   const since = Math.floor((until.getTime() - 48 * HOUR_MS) / 1000);
   const { code, stdout } = await run("journalctl", ["--user", "-u", "marshal-factory-runner", "--since", `@${since}`, "--until", `@${Math.floor(until.getTime() / 1000)}`, "-o", "cat"]);
   if (code !== 0) return null;
-  const names = stdout.split("\n").flatMap((line) => {
-    if (!line.startsWith("{")) return [];
+  const errors: string[] = [];
+  const tickMs: number[] = [];
+  const stepsMs = new Map<string, number[]>();
+  const waitMs = new Map<string, number[]>();
+  for (const line of stdout.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    let parsed: { event?: unknown; ms?: unknown; waitMs?: unknown; stepsMs?: unknown };
     try {
-      const event: unknown = (JSON.parse(line) as { event?: unknown }).event;
-      return typeof event === "string" && ERROR_EVENT.test(event) ? [event] : [];
+      parsed = JSON.parse(line) as typeof parsed;
     } catch {
-      return [];
+      continue;
     }
-  });
-  return countBy(names);
+    const { event } = parsed;
+    if (typeof event !== "string") continue;
+    if (ERROR_EVENT.test(event)) errors.push(event);
+    push(waitMs, event.replace(/:error$/, ""), parsed.waitMs);
+    if (event !== "tick") continue;
+    if (typeof parsed.ms === "number") tickMs.push(parsed.ms);
+    if (parsed.stepsMs && typeof parsed.stepsMs === "object") {
+      for (const [step, ms] of Object.entries(parsed.stepsMs)) push(stepsMs, step, ms);
+    }
+  }
+  return { errors: countBy(errors), tickMs: percentiles(tickMs), stepsMs: percentilesBy(stepsMs), waitMs: percentilesBy(waitMs) };
 }
 
 /** Actions workflows in the repo, by GET; null when gh can't answer. */
@@ -99,7 +131,7 @@ async function workflows(repo: string) {
   return code === 0 ? Number(stdout.trim()) : null;
 }
 
-const checks = Promise.all([version(), code(), runnerErrors()]);
+const checks = Promise.all([version(), code(), runnerLog()]);
 
 const facts = await db.transaction(
   async (tx) => {
@@ -172,7 +204,7 @@ const totals = spendTotals(priceSlices(slices, facts.agentRows));
 const costJobs = new Set(facts.jobRuns.map((r) => r.job_key)).size;
 
 const repos = [...new Set(jobs.map((j) => j.repo))].sort(byKey);
-const [[versionInfo, codeInfo, errors], workflowCounts] = await Promise.all([checks, Promise.all(repos.map(workflows))]);
+const [[versionInfo, codeInfo, runnerInfo], workflowCounts] = await Promise.all([checks, Promise.all(repos.map(workflows))]);
 
 const health = {
   version: versionInfo,
@@ -211,7 +243,11 @@ const health = {
   },
   ops: {
     window: { from: new Date(until.getTime() - 48 * HOUR_MS).toISOString(), to: until.toISOString() },
-    runnerErrors: errors,
+    runnerErrors: runnerInfo?.errors ?? null,
+    /** p50 and p90 over the window: whole ticks, each tick step that ran, and each queue item's wait from enqueue to start. */
+    tickMs: runnerInfo?.tickMs ?? null,
+    tickStepsMs: runnerInfo?.stepsMs ?? null,
+    queueWaitMs: runnerInfo?.waitMs ?? null,
     workflows: sorted(repos.map((repo, i) => [repo, workflowCounts[i]!])),
   },
   code: codeInfo,

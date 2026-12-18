@@ -52,15 +52,18 @@ export function errorDetail(error: unknown): { error: string; code?: string | nu
 export function serialQueue(log: (event: string, detail: Record<string, unknown>) => void, timeoutMs = 300_000) {
   let chain: Promise<unknown> = Promise.resolve();
 
-  function serial<T>(name: string, step: () => Promise<T>): Promise<T | undefined> {
+  /** `fields` turns the step's result into its line's fields; by default the line has it as `result`. */
+  function serial<T>(name: string, step: () => Promise<T>, fields: (result: T) => Record<string, unknown> = (result) => ({ result })): Promise<T | undefined> {
+    const enqueued = Date.now();
     const next = chain.then(async () => {
       const started = Date.now();
+      const waitMs = started - enqueued;
       try {
         const result = await withTimeout(step, timeoutMs, (error) => log(`${name}:late-error`, errorDetail(error)));
-        log(name, { ms: Date.now() - started, result });
+        log(name, { ms: Date.now() - started, waitMs, ...fields(result) });
         return result;
       } catch (error) {
-        log(`${name}:error`, { ms: Date.now() - started, ...errorDetail(error) });
+        log(`${name}:error`, { ms: Date.now() - started, waitMs, ...errorDetail(error) });
         return undefined;
       }
     });

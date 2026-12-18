@@ -385,6 +385,17 @@ try {
   assert.deepEqual(lateEvents, ["late:error", "late:late-error"]);
   assert.equal(unhandled, 0, "no unhandled rejection");
 
+  // Each line says how long its step waited behind the queue, and `fields` shapes the rest of it.
+  const waited: { event: string; detail: Record<string, unknown> }[] = [];
+  const w = serialQueue((event, detail) => void waited.push({ event, detail }));
+  void w.serial("slow", () => new Promise((resolve) => setTimeout(resolve, 40)));
+  await w.serial("queued", async () => ({ a: 1, b: 2 }), ({ a, b }) => ({ result: a, extra: b }));
+  const queued = waited.find((l) => l.event === "queued")!.detail;
+  assert.ok((queued.waitMs as number) >= 35, `waited behind the slow step: ${String(queued.waitMs)}`);
+  assert.equal(queued.result, 1);
+  assert.equal(queued.extra, 2);
+  assert.equal(typeof waited.find((l) => l.event === "slow")!.detail.waitMs, "number");
+
   // The hourly cleanup advances its clock only on success and never overlaps itself.
   let t = 0;
   let runs = 0;

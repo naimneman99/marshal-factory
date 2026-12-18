@@ -35,7 +35,7 @@ const runner = loadPlugins(plugins, ctx);
 const { beat, serial, queue } = ctx;
 
 const startupReconcile = () =>
-  reconcile({ tick: () => runner.tick.run({ skip: LAUNCH_STEPS }), cleanup: () => ops.cleanup(), launch: ctx.launchAndAnnounce });
+  reconcile({ tick: async () => (await runner.tick.run({ skip: LAUNCH_STEPS })).results, cleanup: () => ops.cleanup(), launch: ctx.launchAndAnnounce });
 
 // The startup beat marks this machine online at once; the slower inventory waits until the reconcile is done.
 // The person goes after the startup beat, which creates the machine row it marks, and before the first claim.
@@ -71,7 +71,7 @@ await realtime.start();
 void runner.queuePasses("start");
 
 setInterval(() => {
-  void serial("tick", () => runner.tick.run());
+  void serial("tick", () => runner.tick.run(), ({ results, stepsMs }) => ({ result: results, stepsMs }));
   void runner.queuePasses("tick");
   // Intents the subscription may not have delivered.
   void runner.takeIntents();
