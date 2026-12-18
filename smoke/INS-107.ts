@@ -25,7 +25,9 @@ const check: SmokeCheck = async (page, { url }) => {
   const footer = page.locator("footer");
   const live = footer.getByText(/^Live\b/);
   const reads = async () => (await footer.innerText()).replace(/\s+/g, " ");
-  await live.waitFor({ timeout: 30_000 });
+  await live.waitFor({ timeout: 30_000 }).catch(async () => {
+    throw new Error(`footer did not read Live within 30 s of opening Jobs, before going offline; it reads "${await reads()}"`);
+  });
 
   offline = true;
   await page.context().setOffline(true);
