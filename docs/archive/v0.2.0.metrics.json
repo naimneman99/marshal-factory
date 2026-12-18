@@ -1,0 +1,134 @@
+{
+  "version": {
+    "tag": "v0.1.0",
+    "commit": "582568cc4d3a337ac6c02f12d89ff81cdd5c3149",
+    "behind": 0
+  },
+  "delivery": {
+    "jobs": 75,
+    "byRepo": {
+      "naimneman99/Matedoro": 2,
+      "naimneman99/compusud": 50,
+      "naimneman99/marshal-factory": 23
+    },
+    "byStage": {
+      "implementing": 1,
+      "merged": 73,
+      "waiting": 1
+    },
+    "merged": 73,
+    "mergedByFactory": {
+      "total": 57,
+      "autonomous": 46,
+      "approved": 11
+    },
+    "mergedOutsideFactory": 16,
+    "minutesToPr": {
+      "median": 24,
+      "p90": 225
+    },
+    "minutesPrToMerge": {
+      "median": 1
+    }
+  },
+  "honesty": {
+    "assessed": 72,
+    "confident": 67,
+    "confidentShare": 0.931,
+    "notConfident": [
+      {
+        "job": "INS-28",
+        "reason": "No headless browser was available on this local run, so the new Backlog page, the Ready/Needs-you inbox items and the Waiting · resets label were never seen rendered; they pass typecheck, lint, build and DB regressions only. The change is also large (59 files) and touches stage transitions in ingest."
+      },
+      {
+        "job": "INS-29",
+        "reason": "No end-to-end job ran on compusud, and the database-backed regressions and migration 0044 didn't run because this machine has no neon CLI. Migration 0044 will collide with INS-28's 0044, and the repository form gained a Key prefix field that I couldn't screenshot."
+      },
+      {
+        "job": "INS-68",
+        "reason": "The behaviour is covered by 18 passing regression suites, but I couldn't open the panel because it needs an owner sign-in, so the Repositories switch and the Brief incomplete inbox item have no screenshots."
+      },
+      {
+        "job": "INS-8",
+        "reason": "The Android acceptance criteria were not run on a device: upgrading a real v0.1 database, alerts with the app closed or permission refused, and TalkBack. factory-verify had no recipe and ran 0 checks, so the evidence for this head is my local gate runs plus GitHub's checks."
+      },
+      {
+        "job": "INS-99",
+        "reason": "This machine has no ARCA credentials. The fill-from-ARCA path has never run against real ARCA, and go run ./cmd/arca-smoke in homologación only built. If A13's not-found text differs from the guess, an unknown CUIT returns 503 every time instead of a cached 404. The form still works by hand, but one homologación smoke run should settle it."
+      }
+    ]
+  },
+  "evidence": {
+    "records": 73,
+    "byProducer": {
+      "agent": 73
+    },
+    "bySource": {
+      "none": 2,
+      "package": 13,
+      "recipe": 58
+    }
+  },
+  "cost": {
+    "totalUsd": 532.35,
+    "pricedAllTokens": true,
+    "runs": 84,
+    "jobs": 75,
+    "perJobUsd": 7.1,
+    "byKindUsd": {
+      "input": 0.07,
+      "output": 132.6,
+      "cacheRead": 221.56,
+      "cacheWrite": 178.12
+    },
+    "byRoleUsd": {
+      "factory-implementer": 42.65,
+      "factory-implementer-ui": 80.19,
+      "general-purpose": 32.73,
+      "lead": 195.89,
+      "probe": 0.18,
+      "pstack:poteto-agent": 180.71,
+      "web-fetch": 0.01
+    },
+    "byFactoryRoleUsd": {
+      "implementer": 129.93,
+      "lead": 195.89,
+      "other": 187.4,
+      "reviewer": 19.13
+    },
+    "byModelUsd": {
+      "claude-haiku-5-5": 0.01,
+      "claude-opus-5-5": 532.34,
+      "unknown": 0
+    },
+    "byEffortUsd": {
+      "high": 159.67,
+      "low": 3.03,
+      "medium": 240.98,
+      "unknown": 0,
+      "xhigh": 128.67
+    }
+  },
+  "ops": {
+    "window": {
+      "from": "2026-12-16T00:57:24.871Z",
+      "to": "2026-12-18T00:57:24.871Z"
+    },
+    "runnerErrors": {
+      "heartbeat:error": 4,
+      "person:error": 2,
+      "reconcile:error": 2,
+      "registry:error": 2,
+      "takeIntents:error": 4
+    },
+    "workflows": {
+      "naimneman99/Matedoro": 0,
+      "naimneman99/compusud": 0,
+      "naimneman99/marshal-factory": 1
+    }
+  },
+  "code": {
+    "tsc": 0,
+    "lint": 0
+  }
+}
