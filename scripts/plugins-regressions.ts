@@ -159,7 +159,7 @@ assert.ok(Object.keys(BUILTIN_INTENT_KINDS).every(isIntentKind));
   const ctx = {
     machine: { id: `plugins-${randomUUID()}` },
     hasPush: () => false,
-    serial: async (name: string) => void queued.push(name),
+    interactive: async (name: string) => void queued.push(name),
   } as unknown as RunnerContext;
   const known = `plugins:${randomUUID()}`;
   const unknown = `plugins:${randomUUID()}`;

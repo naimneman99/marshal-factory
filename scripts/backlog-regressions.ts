@@ -20,6 +20,7 @@ const { parseJob, SOURCES } = await import("../lib/sources");
 const { backlogKind, kindSince, ownerTasks } = await import("../lib/backlog");
 const { INBOX_ACTIONS, inboxItems, inboxKind, inboxReason, itemHref, itemId } = await import("../lib/inbox");
 const inbox = await import("../lib/inbox-actions");
+const { describeOutcome } = await import("../lib/intent-state");
 const { issueEvents, renderNotice, routeEvent } = await import("../lib/notify");
 const { parseNotificationConfig } = await import("../lib/notifications");
 const { completeBlocker, queueIssue, refreshBacklog } = await import("../runner/backlog");
@@ -415,7 +416,7 @@ try {
   assert.equal(completed.length, 1, "and closes nothing twice");
 
   // --- what the owner reads back
-  const outcome = (kind: "queue_issue" | "complete_blocker", raw: object) => inbox.describeOutcome(kind, JSON.stringify(raw));
+  const outcome = (kind: "queue_issue" | "complete_blocker", raw: object) => describeOutcome(kind, JSON.stringify(raw));
   assert.deepEqual(outcome("queue_issue", { queue: { queued: "FAC-1", claimed: true } }), { status: "done", message: "Queued FAC-1. The factory picked it up." });
   assert.deepEqual(outcome("queue_issue", { queue: { queued: "FAC-1", claimed: false } }), { status: "done", message: "Queued FAC-1. The factory picks it up when a runner has room." });
   assert.deepEqual(outcome("complete_blocker", { complete: { completed: "FAC-3", issue: "FAC-1", ready: true } }), { status: "done", message: "Marked FAC-3 done. FAC-1 is ready to start." });

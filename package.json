@@ -54,6 +54,7 @@
     "drizzle-kit": "0.31.11",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "playwright": "1.64.0-alpha-1790635538000",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"

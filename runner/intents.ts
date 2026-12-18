@@ -213,7 +213,7 @@ export function intentDispatcher(ctx: RunnerContext, registry: ReadonlyMap<strin
       inProgress.add(intent.id);
       const step: () => Promise<unknown> = delivery === "receipt" ? () => runBroadcast(definition, intent) : () => runIntent(definition, intent);
       // Cleared once the queue is done with the step, even if the step timed out and still runs.
-      void ctx.serial(`intent:${intent.kind}`, step).finally(() => inProgress.delete(intent.id));
+      void ctx.interactive(`intent:${intent.kind}`, step).finally(() => inProgress.delete(intent.id));
     }
   }
 

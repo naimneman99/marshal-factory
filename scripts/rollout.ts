@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { loadLimits } from "../lib/config";
+import { loadConfig, loadLimits } from "../lib/config";
 import { checkOutDetached, ensureLiveCheckout, fetchRef, stableRoot } from "../lib/factory-root";
 import { anchorEvents, checkPlaybookAnchors } from "../lib/playbook-anchors";
 import { CHECK_NAME, checkRefusal, checkState, readRollout, ROLLOUT_PATH, startupVerdict, touchedInputs } from "../lib/rollout";
@@ -20,6 +20,8 @@ import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 //   5. rebuild the sandbox image when its pins drifted or its bundles' inputs changed since it was built,
 //      and warn about each sentence the factory playbook patches that the installed PStack no longer has
 //   6. reinstall the runner and wait for its first clean tick
+//   7. run the smoke checks (smoke/<KEY>.ts) added or changed since the last rollout against the live
+//      panel, comment each result on its key's Linear issue, and on a failure suggest a revert
 // Then it records the commit in ~/.config/marshal-factory/rollout.json for the next run, and whether
 // it skipped the checks.
 //   bun scripts/rollout.ts [--ref <tag or branch>] [--wait] [--canary] [--force] [--skip-checks]
@@ -27,7 +29,7 @@ import { imageProblem, IMAGE_BUNDLES, readSandboxImage } from "../lib/sandbox";
 // when it is missing or still a link. It is the only target: the installers point the units at it.
 // --ref names what origin calls the commit to roll out; main when omitted. --canary runs
 // scripts/canary.ts afterwards. --force rolls out even when the commit was rolled out already.
-// Steps 3 to 6 run in a fresh process from the pulled checkout's script, so they are the new code's.
+// Steps 3 to 7 run in a fresh process from the pulled checkout's script, so they are the new code's.
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
@@ -196,10 +198,43 @@ async function afterPull() {
   if (verdict.state === "failed") throw new StepError(`the runner came up unhealthy: ${verdict.why}`);
   log(`runner ticked cleanly at ${verdict.at}`);
 
+  // Unrecorded on a failure, so the next rollout runs the failing check again.
+  await smoke(head, last?.commit);
+
   mkdirSync(dirname(ROLLOUT_PATH), { recursive: true });
   writeFileSync(ROLLOUT_PATH, `${JSON.stringify({ commit: head, at: new Date().toISOString(), ...(flag("--skip-checks") && { skippedChecks: true }) }, null, 2)}\n`);
   chmodSync(ROLLOUT_PATH, 0o600);
   log(`rolled out ${head.slice(0, 7)}${flag("--skip-checks") ? " with its checks skipped" : ""}; recorded in ${ROLLOUT_PATH}`);
+}
+
+/** Runs the smoke checks the diff since the last rollout added or changed. It reports and suggests a revert; it never reverts. */
+async function smoke(head: string, lastCommit: string | undefined) {
+  // Imported here so a checkout without Playwright installed still runs the steps before this one.
+  const { revertCommand, rolloutSmokeKeys, runSmoke, smokeComment, smokeStepPasses } = await import("./smoke");
+  const { smokeCommenter } = await import("../lib/sources/linear");
+  const changed = changedSince(lastCommit);
+  if (changed === null) return log("smoke: no earlier rollout to compare with, so no checks run");
+  const keys = rolloutSmokeKeys(changed);
+  if (keys.length === 0) return log("smoke: no smoke check added or changed since the last rollout");
+  log(`smoke: running ${keys.join(", ")} against the live panel`);
+  const run = await runSmoke({ keys });
+  if (run.kind === "session") return log(run.message);
+
+  for (const result of run.results) {
+    const comment = smokeComment(result);
+    log(comment.body);
+    try {
+      await smokeCommenter(loadConfig().linearApiKey)(comment.issue, head, comment.body);
+    } catch (error) {
+      log(`smoke: could not comment on ${comment.issue}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (result.ok) continue;
+    if (result.error !== undefined) console.error(result.error instanceof Error ? (result.error.stack ?? result.error.message) : String(result.error));
+    const file = `smoke/${result.key}.ts`;
+    const added = git("log", "--first-parent", "--diff-filter=A", "--format=%H %P", "-1", "HEAD", "--", file).split(" ").filter(Boolean);
+    if (added.length > 0) log(`smoke: to undo the change that added ${file}: ${revertCommand(added[0]!, added.length - 1)}`);
+  }
+  if (!smokeStepPasses(run)) throw new StepError("a smoke check failed; the runner is running the new commit, and nothing was reverted");
 }
 
 /** Reads the runner's log from now on: the journal on Linux, launchd's log file on macOS. */
