@@ -44,16 +44,21 @@ export function orderSteps<S extends Pick<Step<never>, "name" | "after">>(steps:
 
 /**
  * Runs the steps in their resolved order, each on its own: one failing (a source or GitHub down)
- * returns its error as its result and never skips the steps after it. `results` and `stepsMs` each
- * have one key per step that ran, for the log.
+ * returns its error as its result and never skips the steps after it. `stepsMs` has one key per
+ * step that ran and `results` one per step that ran and returned something, for the log.
  */
 export function stepScheduler<C>(steps: readonly Step<C>[], ctx: C, now = Date.now) {
   const order = orderSteps(steps);
-  const runs = new Map(
-    order.map((step) => [
-      step.name,
-      step.every === undefined ? () => isolated(() => step.run(ctx)) : everyAtMost(step.every, () => step.run(ctx), now),
-    ]),
+  // Each run is `undefined` when the step was not due, so a step that ran and returned nothing still gets its time.
+  const runs = new Map<string, () => Promise<{ result: unknown } | undefined>>(
+    order.map((step) => {
+      if (step.every === undefined) return [step.name, async () => ({ result: await isolated(() => step.run(ctx)) })];
+      const due = everyAtMost(step.every, async () => ({ result: await step.run(ctx) }), now);
+      return [step.name, async () => {
+        const ran = await due();
+        return ran && ("result" in ran ? ran : { result: ran });
+      }];
+    }),
   );
   return {
     order: order.map((step) => step.name),
@@ -64,11 +69,11 @@ export function stepScheduler<C>(steps: readonly Step<C>[], ctx: C, now = Date.n
       for (const step of order) {
         if (skip.includes(step.name) || step.enabled?.() === false) continue;
         const started = now();
-        const result = await runs.get(step.name)!();
-        // A step that is not due (or has nothing to say) is left out, so its zero never drags the averages down.
-        if (result === undefined) continue;
-        results[step.name] = result;
+        const ran = await runs.get(step.name)!();
+        // A step that is not due is left out, so its zero never drags the averages down.
+        if (!ran) continue;
         stepsMs[step.name] = now() - started;
+        if (ran.result !== undefined) results[step.name] = ran.result;
       }
       return { results, stepsMs };
     },
