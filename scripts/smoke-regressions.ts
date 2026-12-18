@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { allowRequest, exitCode, resultLine, smokeKeys } from "./smoke";
+import { allowRequest, exitCode, NO_SESSION, resultLine, revertCommand, rolloutSmokeKeys, SESSION_EXPIRED, smokeComment, smokeKeys, smokeStepPasses } from "./smoke";
 
 // The smoke run's read-only rule, which smoke files a rollout's diff selects, and how outcomes map to exit codes.
 
@@ -42,5 +42,29 @@ assert.equal(exitCode({ kind: "ran", results: [] }), 0, "nothing to run");
 assert.equal(exitCode({ kind: "ran", results: [{ key: "A-1", ok: true }, { key: "A-2", ok: true }] }), 0, "all passed");
 assert.equal(exitCode({ kind: "ran", results: [{ key: "A-1", ok: true }, { key: "A-2", ok: false, reason: "boom" }] }), 1, "one failed");
 assert.equal(exitCode({ kind: "session", message: "smoke: session expired, run bun scripts/smoke-login.ts" }), 2, "an expired session counts no check as failed");
+
+// The rollout's Smoke step: no recorded rollout runs nothing, rather than every check.
+assert.deepEqual(rolloutSmokeKeys(null, exists), [], "no earlier rollout to compare with");
+assert.deepEqual(rolloutSmokeKeys(["smoke/INS-107.ts", "lib/a.ts", "smoke/INS-300.ts"], exists), ["INS-107"], "the diff since the last rollout");
+
+// Each result comments on its own key's issue, once per rolled-out commit, with the result line.
+const failed = { key: "INS-9", ok: false as const, reason: "boom" };
+assert.equal(smokeComment(failed, "abc").issue, "INS-9");
+assert.equal(smokeComment(failed, "abc").body, "smoke:INS-9 failed boom");
+assert.equal(smokeComment({ key: "INS-107", ok: true }, "abc").body, "smoke:INS-107 passed");
+assert.equal(smokeComment(failed, "abc").id, smokeComment(failed, "abc").id, "a rerun on the same commit does not comment twice");
+assert.notEqual(smokeComment(failed, "abc").id, smokeComment(failed, "def").id, "a later rollout comments again");
+assert.match(smokeComment(failed, "abc").id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, "Linear takes a UUID as the comment id");
+
+// The revert it suggests: -m 1 for a merge commit; a squash merge has one parent and takes none.
+assert.equal(revertCommand("abc123", 2), "git revert -m 1 abc123");
+assert.equal(revertCommand("abc123", 1), "git revert abc123");
+
+// The step fails only on a failed check; a missing or expired session prints the hint and passes.
+assert.ok(smokeStepPasses({ kind: "ran", results: [] }));
+assert.ok(smokeStepPasses({ kind: "ran", results: [{ key: "A-1", ok: true }] }));
+assert.ok(!smokeStepPasses({ kind: "ran", results: [{ key: "A-1", ok: true }, failed] }));
+assert.ok(smokeStepPasses({ kind: "session", message: NO_SESSION }));
+assert.ok(smokeStepPasses({ kind: "session", message: SESSION_EXPIRED }));
 
 console.log("smoke regressions passed");
