@@ -27,6 +27,7 @@ import { jobsHref } from "./job-view";
 import { Confidence } from "./merge-decision";
 import { useRowKeys } from "./row-keys";
 import { ShortTime } from "./time";
+import { usePlayground } from "./playground";
 import { useTryDemo } from "./try-demo";
 
 const KIND_DOT: Record<InboxKind, string> = {
@@ -306,6 +307,7 @@ function JobDetail({ item, card, fullView }: { item: JobEntry; card: BoardCard |
   const loaded = useReview(job, wantsReview);
   const review = loaded.kind === "ready" ? loaded.review : null;
   const demo = useTryDemo(job, null);
+  const playground = usePlayground(job);
   return (
     <aside aria-label={`${job.key} details`} className={cn("flex min-h-0 min-w-0 flex-col bg-card", !fullView.full && "border-l")}>
       <ScrollArea className="min-h-0 flex-1">
@@ -344,10 +346,12 @@ function JobDetail({ item, card, fullView }: { item: JobEntry; card: BoardCard |
                   </Button>
                 )}
                 {demo.button}
+                {playground.button}
               </span>
             </div>
           </div>
           {demo.status}
+          {playground.panel}
           <Section title="Why it's here">
             <Why item={item} />
           </Section>

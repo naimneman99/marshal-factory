@@ -35,10 +35,21 @@ export function useEscapeToSidePanel({ full, toggleHref }: FullView) {
   }, [router, full, toggleHref]);
 }
 
-export function FullViewToggle({ full, toggleHref }: FullView) {
+/** Flips full view by link (the open detail's `?full=1`), or by `onToggle` for a view held in state. */
+export function FullViewToggle(props: FullView | { full: boolean; onToggle: () => void }) {
+  const { full } = props;
+  const label = full ? "Back to side panel" : "Open full view";
+  const icon = full ? <Minimize2Icon /> : <Maximize2Icon />;
+  if ("onToggle" in props) {
+    return (
+      <Button variant="ghost" size="icon-sm" aria-label={label} onClick={props.onToggle}>
+        {icon}
+      </Button>
+    );
+  }
   return (
-    <Button render={<Link href={toggleHref} scroll={false} />} variant="ghost" size="icon-sm" aria-label={full ? "Back to side panel" : "Open full view"}>
-      {full ? <Minimize2Icon /> : <Maximize2Icon />}
+    <Button render={<Link href={props.toggleHref} scroll={false} />} variant="ghost" size="icon-sm" aria-label={label}>
+      {icon}
     </Button>
   );
 }
