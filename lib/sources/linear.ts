@@ -580,6 +580,12 @@ export function linearReplier(apiKey: string, options?: LinearOptions) {
   };
 }
 
+/** Posts a smoke result on the issue with this key (Linear takes the key as the issue id), once per rolled-out commit. */
+export function smokeCommenter(apiKey: string, options?: LinearOptions) {
+  const client = linearClient(apiKey, options);
+  return (issueKey: string, commit: string, body: string) => client.comment(issueKey, commentId(issueKey, "smoke", commit), body);
+}
+
 const replyFromEnv = (job: Job, requestId: string, body: string) => {
   const key = process.env.LINEAR_API_KEY;
   if (!key) throw new Error("LINEAR_API_KEY is not set, so the panel cannot answer in Linear");

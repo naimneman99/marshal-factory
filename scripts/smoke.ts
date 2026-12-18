@@ -49,6 +49,26 @@ export function exitCode(run: SmokeRun) {
   return run.results.every((result) => result.ok) ? 0 : 1;
 }
 
+/** The checks a rollout runs: those the diff since the last rollout added or changed; none when no rollout is recorded. */
+export function rolloutSmokeKeys(changed: readonly string[] | null, exists?: (path: string) => boolean) {
+  return changed === null ? [] : smokeKeys(changed, exists);
+}
+
+/** The Linear comment a result posts: on its own key's issue, with its result line. */
+export function smokeComment(result: SmokeResult) {
+  return { issue: result.key, body: resultLine(result) };
+}
+
+/** The revert to suggest for the commit that added a failing check; a squash merge has one parent and takes no -m. */
+export function revertCommand(sha: string, parents: number) {
+  return parents > 1 ? `git revert -m 1 ${sha}` : `git revert ${sha}`;
+}
+
+/** Whether the rollout's Smoke step passes: a missing or expired session fails no check, so only a failed check fails it. */
+export function smokeStepPasses(run: SmokeRun) {
+  return run.kind === "session" || exitCode(run) === 0;
+}
+
 /** Every check in smoke/, by key. */
 export function allSmokeKeys() {
   if (!existsSync(SMOKE_DIR)) return [];

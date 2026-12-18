@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { smokeCommenter } from "../lib/sources/linear";
 import { allowRequest, exitCode, NO_SESSION, resultLine, revertCommand, rolloutSmokeKeys, SESSION_EXPIRED, smokeComment, smokeKeys, smokeStepPasses } from "./smoke";
 
 // The smoke run's read-only rule, which smoke files a rollout's diff selects, and how outcomes map to exit codes.
@@ -49,12 +50,21 @@ assert.deepEqual(rolloutSmokeKeys(["smoke/INS-107.ts", "lib/a.ts", "smoke/INS-30
 
 // Each result comments on its own key's issue, once per rolled-out commit, with the result line.
 const failed = { key: "INS-9", ok: false as const, reason: "boom" };
-assert.equal(smokeComment(failed, "abc").issue, "INS-9");
-assert.equal(smokeComment(failed, "abc").body, "smoke:INS-9 failed boom");
-assert.equal(smokeComment({ key: "INS-107", ok: true }, "abc").body, "smoke:INS-107 passed");
-assert.equal(smokeComment(failed, "abc").id, smokeComment(failed, "abc").id, "a rerun on the same commit does not comment twice");
-assert.notEqual(smokeComment(failed, "abc").id, smokeComment(failed, "def").id, "a later rollout comments again");
-assert.match(smokeComment(failed, "abc").id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, "Linear takes a UUID as the comment id");
+assert.deepEqual(smokeComment(failed), { issue: "INS-9", body: "smoke:INS-9 failed boom" });
+assert.deepEqual(smokeComment({ key: "INS-107", ok: true }), { issue: "INS-107", body: "smoke:INS-107 passed" });
+const sent: { id: string; issueId: string; body: string }[] = [];
+const post = smokeCommenter("key", {
+  fetch: async (_url, init) => {
+    sent.push((JSON.parse(String(init?.body)) as { variables: { input: { id: string; issueId: string; body: string } } }).variables.input);
+    return Response.json({ data: { commentCreate: { success: true } } });
+  },
+});
+await post("INS-9", "abc", "smoke:INS-9 failed boom");
+await post("INS-9", "abc", "smoke:INS-9 failed boom");
+await post("INS-9", "def", "smoke:INS-9 failed boom");
+assert.deepEqual(sent.map(({ issueId, body }) => [issueId, body]), Array(3).fill(["INS-9", "smoke:INS-9 failed boom"]), "on the key's issue, with the result line");
+assert.equal(sent[0]!.id, sent[1]!.id, "a rerun on the same commit posts the same comment id, which Linear refuses twice");
+assert.notEqual(sent[0]!.id, sent[2]!.id, "a later rollout comments again");
 
 // The revert it suggests: -m 1 for a merge commit; a squash merge has one parent and takes none.
 assert.equal(revertCommand("abc123", 2), "git revert -m 1 abc123");
