@@ -31,7 +31,8 @@ import { worstFeed } from "./feed-recovery";
 import { useFeed, type Feed } from "./sealed";
 import { PanelFooter, PanelHeader, type KeyHint } from "./panel-header";
 import { RepoDemoSection } from "./repo-demo";
-import { AddRepository, OnboardingBadge, OnboardingSection, onboardingLine, useOnboardingRefresh } from "./repo-onboarding";
+import { AddRepository, OnboardingBadge, OnboardingSection, onboardingLine } from "./repo-onboarding";
+import { REPOS_PATH, useRefreshOnRegistryChange } from "./repo-feed";
 import { ShortTime, useNow } from "./time";
 
 const CLOCK_TICK_MS = 30_000;
@@ -440,7 +441,7 @@ export function Repositories({
   selected,
   panelTakesSecrets,
 }: {
-  registry: readonly RepoSettingsRow[];
+  registry: Feed<RepoSettingsRow>;
   stats: readonly RepoStats[];
   /** Each repo's default branch head and newest PRs, from GitHub's deliveries (lib/github-activity.ts). */
   heads: readonly MainHead[];
@@ -452,15 +453,16 @@ export function Repositories({
   /** The panel holds a Modal token, so it takes secret values itself. */
   panelTakesSecrets: boolean;
 }) {
-  useOnboardingRefresh(registry);
+  const { rows: registryRows, ...registryHealth } = useFeed(registry, REPOS_PATH);
+  useRefreshOnRegistryChange(registryRows);
   const { rows, ...machinesHealth } = useFeed(machines, "/api/live/machines");
   const { rows: jobRows, ...jobsHealth } = useFeed(jobs, "/api/live/jobs");
-  const { status, error } = worstFeed([machinesHealth, jobsHealth]);
+  const { status, error } = worstFeed([registryHealth, machinesHealth, jobsHealth]);
   const now = useNow(CLOCK_TICK_MS) ?? 0;
   const harnesses = useMemo(() => (reportedHarnesses(rows, now) ?? []).filter((h) => h.enabled), [rows, now]);
   const entries = useMemo(
     () =>
-      registry.map(
+      registryRows.map(
         (row): Entry => ({
           row,
           stats: stats.find((s) => s.repo === row.repo),
@@ -469,13 +471,13 @@ export function Repositories({
           lastPr: forRepo(pullRequests, row.repo)[0],
         }),
       ),
-    [registry, stats, rows, now, heads, pullRequests],
+    [registryRows, stats, rows, now, heads, pullRequests],
   );
   const listRef = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState<string | null>(selected ?? null);
   useRowKeys(listRef, { cursor, setCursor, hrefOf: itemHref, closeHref: selected ? "/repositories" : null });
   const open = entries.find((e) => e.row.repo === selected);
-  const enabledCount = registry.filter((r) => r.enabled).length;
+  const enabledCount = registryRows.filter((r) => r.enabled).length;
 
   return (
     <>
@@ -508,7 +510,7 @@ export function Repositories({
       <PanelFooter
         status={status}
         error={error}
-        summary={`${registry.length} ${registry.length === 1 ? "repository" : "repositories"}, ${enabledCount} taking new jobs`}
+        summary={`${registryRows.length} ${registryRows.length === 1 ? "repository" : "repositories"}, ${enabledCount} taking new jobs`}
         keys={LIST_KEYS}
       />
     </>

@@ -15,6 +15,7 @@ import {
   machinesQuery,
   parseJobKey,
   recentIntentsQuery,
+  repoSettingsQuery,
   runJob,
   runsQuery,
   sessionAgentsQuery,
@@ -24,7 +25,6 @@ import {
 } from "@/lib/live-queries";
 import { REPO_FILTER_COOKIE, repoFilter } from "@/lib/repo-filter";
 import { parseSessionId, runFeedPath } from "@/lib/run-links";
-import { readRegistry } from "@/lib/repositories";
 import { readPullRequests } from "@/lib/github-activity";
 
 async function loadDetail(sessionId: string): Promise<DetailProps> {
@@ -59,28 +59,26 @@ async function Panel({ view, searchParams }: { view: PanelView; searchParams: Pr
   const sessionId = parseSessionId(typeof run === "string" ? run : undefined);
   // Not awaited: the page streams while the run's own feeds load, and the side panel waits for them on its own.
   const detail = sessionId ? { sessionId, data: loadDetail(sessionId) } : undefined;
-  const [jobs, backlog, runs, agents, machines, intents, jar] = await Promise.all([
+  const [jobs, backlog, runs, agents, machines, intents, repos, jar] = await Promise.all([
     load(jobsQuery()),
     load(backlogQuery()),
     load(runsQuery()),
     load(agentsOverviewQuery()),
     load(machinesQuery()),
     load(recentIntentsQuery()),
+    load(repoSettingsQuery()),
     cookies(),
   ]);
   const jobView = parseJobView(rawView) ?? parseJobView(jar.get(JOB_VIEW_COOKIE)?.value) ?? "board";
   // After the loads, which check the owner.
-  const [registry, outsidePrs] = await Promise.all([
-    readRegistry(db),
-    view === "activity" ? readPullRequests(db, { outsideOnly: true, limit: OUTSIDE_PR_LIMIT }) : [],
-  ]);
+  const outsidePrs = view === "activity" ? await readPullRequests(db, { outsideOnly: true, limit: OUTSIDE_PR_LIMIT }) : [];
   return (
     <LivePanel
       view={view}
       jobView={jobView}
       repo={repoFilter(repo, jar.get(REPO_FILTER_COOKIE)?.value)}
       archived={view === "jobs" && archived === "1"}
-      registry={registry.map((r) => ({ repo: r.repo, display_name: r.display_name, enabled: r.enabled, is_default: r.is_default }))}
+      repos={repos}
       jobs={jobs}
       backlog={backlog}
       runs={runs}

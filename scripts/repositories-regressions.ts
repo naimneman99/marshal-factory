@@ -13,6 +13,7 @@ const { repoFilter } = await import("../lib/repo-filter");
 const { createJob } = await import("../lib/new-job");
 const { announceFallbacks, overrideRuntime, planLaunch, syncOverrideLabels } = await import("../runner/overrides");
 const ops = await import("../runner/ops");
+const { panelRepos, registryKey } = await import("../lib/panel-repos");
 type Adapter = NonNullable<NonNullable<Parameters<typeof ops.claim>[0]>["sources"]>[number];
 
 const OWNER = "owner@example.com";
@@ -47,6 +48,16 @@ const row = (repo: string, over: Partial<RepoRow> = {}): RepoRow => ({
 });
 const registry = [row(A, { is_default: true }), row(B, { display_name: "Shop app", provider: "codex", execution: "modal" }), row(OFF, { enabled: false })];
 const L = (name: string, group: string | null = null) => ({ name, group });
+
+// The live registry: pages derive names and flags in the browser, and refresh server reads only on a real change.
+assert.deepEqual(panelRepos(registry).map((r) => Object.keys(r).sort()), registry.map(() => ["display_name", "enabled", "is_default", "repo"]), "the panel gets names and flags only");
+const onboarding = row(B, { onboarding_state: "building" });
+const progressed = { ...onboarding, onboarding_detail: { image: { status: "building" } } as unknown as RepoRow["onboarding_detail"], updated_at: new Date(1), onboarding_at: new Date(2) };
+assert.equal(registryKey([onboarding]), registryKey([progressed]), "the runner rewriting onboarding detail does not refresh the page");
+for (const change of [{ display_name: "Shop" }, { onboarding_state: "ready" as const }, { enabled: false }, { is_default: true }]) {
+  assert.notEqual(registryKey([onboarding]), registryKey([{ ...onboarding, ...change }]), `${Object.keys(change)[0]} changing refreshes the page`);
+}
+assert.notEqual(registryKey([onboarding]), registryKey([onboarding, row(A)]), "a new repo refreshes the page");
 const asked = (labels: ReturnType<typeof L>[]) =>
   linearOverrides({ state: "Todo", labels: labels.map((l) => l.name), labelGroups: labels.flatMap((l) => (l.group ? [{ name: l.name, group: l.group }] : [])) });
 
@@ -292,6 +303,19 @@ try {
   assert.equal(await requireBriefOf(), true, "a caller that sends no requireBrief leaves it as it is");
   await repos.writeRepository(db, { ...shopInput, requireBrief: false }, OWNER, new Date());
   assert.equal(await requireBriefOf(), false);
+
+  // The live feed reads the registry the server reads, in the same order, and its route renews the seal.
+  process.env.NEON_AUTH_BASE_URL ??= "https://auth.invalid/neondb/auth";
+  process.env.NEON_AUTH_COOKIE_SECRET ??= "x".repeat(32);
+  process.env.NEON_REALTIME_SECRET ??= `nrt_live_1${Buffer.alloc(32, 7).toString("base64url")}`;
+  const { auth } = await import("../lib/auth/server");
+  Object.assign(auth, { getSession: async () => ({ data: { user: owner }, error: null }) });
+  const { load, repoSettingsQuery } = await import("../lib/live-queries");
+  const live = await load(repoSettingsQuery());
+  assert.deepEqual(live.initialData, await repos.readRegistry(db), "the feed starts from the registry, ordered by repo");
+  assert.ok(live.initialData.some((r) => r.repo === B), "with this run's repos in it");
+  const renewal = await (await import("../app/api/live/repos/route")).POST();
+  assert.equal(renewal.status, 200, "the repos route renews the seal");
 
   // Claim: each job goes to its labeled repo, else the default; a retry routes again from the labels it has now.
   ops.config.factory.maxInFlight = 1000;
