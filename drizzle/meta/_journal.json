@@ -372,6 +372,13 @@
       "when": 1797577069941,
       "tag": "0052_sleepy_rage",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797577467957,
+      "tag": "0053_dry_hobgoblin",
+      "breakpoints": true
     }
   ]
 }
