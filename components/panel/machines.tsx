@@ -250,7 +250,7 @@ function MachineSection({ machine, now }: { machine: MachineRow; now: number | n
 }
 
 export function Machines({ machines }: { machines: Feed<MachineRow> }) {
-  const { rows, status } = useFeed(machines, "/api/live/machines");
+  const { rows, status, error } = useFeed(machines, "/api/live/machines");
   const now = useNow(CLOCK_TICK_MS);
   const onlineMachines =
     now === null ? null : rows.filter((m) => isOnline(m.last_seen_at, now)).length;
@@ -288,6 +288,7 @@ export function Machines({ machines }: { machines: Feed<MachineRow> }) {
       </div>
       <PanelFooter
         status={status}
+        error={error}
         summary={`${rows.length} ${rows.length === 1 ? "machine" : "machines"}${onlineMachines === null ? "" : ` · ${onlineMachines} online`}`}
       />
     </>

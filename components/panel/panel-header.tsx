@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { JobView } from "./job-view";
 import { useShell } from "./panel-shell";
@@ -13,6 +14,7 @@ import type { FeedStatus } from "./sealed";
 const STATUS: Record<FeedStatus, { dot: string; label: string }> = {
   live: { dot: "animate-pulse bg-success", label: "Live" },
   connecting: { dot: "bg-warning", label: "Connecting" },
+  error: { dot: "bg-warning", label: "Reconnecting" },
 };
 
 const JOB_VIEWS = [
@@ -66,15 +68,35 @@ export function PanelHeader({ title, jobView, actions }: { title: string; jobVie
 export type KeyHint = { keys: readonly string[]; label: string };
 
 /** The page's hairline footer: a summary on the left, then how fresh the data is and the page's keys. */
-export function PanelFooter({ status, note, summary, keys = [] }: { status: FeedStatus; note?: string; summary?: ReactNode; keys?: readonly KeyHint[] }) {
+export function PanelFooter({
+  status,
+  error,
+  note,
+  summary,
+  keys = [],
+}: {
+  status: FeedStatus;
+  /** Why a feed failed, shown on hover while it reconnects. */
+  error?: string;
+  note?: string;
+  summary?: ReactNode;
+  keys?: readonly KeyHint[];
+}) {
   return (
     <footer className="flex h-10 shrink-0 items-center gap-3 border-t px-4 text-xs text-muted-foreground md:px-5">
       {summary && <span className="min-w-0 truncate tabular-nums">{summary}</span>}
-      <span className="ms-auto flex shrink-0 items-center gap-1.5">
-        <span className={cn("size-1.5 shrink-0 rounded-full", STATUS[status].dot)} />
-        {STATUS[status].label}
-        {note && ` · ${note}`}
-      </span>
+      <Tooltip disabled={status !== "error" || !error}>
+        <TooltipTrigger
+          render={
+            <span className={cn("ms-auto flex shrink-0 items-center gap-1.5", status === "error" && "text-warning-foreground")}>
+              <span className={cn("size-1.5 shrink-0 rounded-full", STATUS[status].dot)} />
+              {STATUS[status].label}
+              {note && ` · ${note}`}
+            </span>
+          }
+        />
+        <TooltipPopup side="top">{error}</TooltipPopup>
+      </Tooltip>
       <span className="hidden items-center gap-3 lg:flex">
         {[...keys, { keys: ["["], label: "sidebar" }].map(({ keys: combo, label }) => (
           <span key={label} className="flex items-center gap-1">

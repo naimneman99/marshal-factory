@@ -27,6 +27,7 @@ import type { RepoStats } from "@/lib/repositories";
 import { RUNS_ON_LABELS } from "@/lib/ticket-overrides";
 import { cn } from "@/lib/utils";
 import { useRowKeys } from "./row-keys";
+import { worstFeed } from "./feed-recovery";
 import { useFeed, type Feed } from "./sealed";
 import { PanelFooter, PanelHeader, type KeyHint } from "./panel-header";
 import { RepoDemoSection } from "./repo-demo";
@@ -452,8 +453,9 @@ export function Repositories({
   panelTakesSecrets: boolean;
 }) {
   useOnboardingRefresh(registry);
-  const { rows, status } = useFeed(machines, "/api/live/machines");
-  const { rows: jobRows } = useFeed(jobs, "/api/live/jobs");
+  const { rows, ...machinesHealth } = useFeed(machines, "/api/live/machines");
+  const { rows: jobRows, ...jobsHealth } = useFeed(jobs, "/api/live/jobs");
+  const { status, error } = worstFeed([machinesHealth, jobsHealth]);
   const now = useNow(CLOCK_TICK_MS) ?? 0;
   const harnesses = useMemo(() => (reportedHarnesses(rows, now) ?? []).filter((h) => h.enabled), [rows, now]);
   const entries = useMemo(
@@ -505,6 +507,7 @@ export function Repositories({
       )}
       <PanelFooter
         status={status}
+        error={error}
         summary={`${registry.length} ${registry.length === 1 ? "repository" : "repositories"}, ${enabledCount} taking new jobs`}
         keys={LIST_KEYS}
       />

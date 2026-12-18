@@ -74,7 +74,7 @@ function IssueRow({ issue, repoLabels }: { issue: BacklogIssueRow; repoLabels: R
 
 /** Every open issue nobody has queued yet, grouped by what blocks it, live. */
 export function Backlog({ backlog, registry, repo: currentRepo }: { backlog: Feed<BacklogIssueRow>; registry: readonly PanelRepo[]; repo: string | null }) {
-  const { rows, status } = useFeed(backlog, "/api/live/backlog");
+  const { rows, status, error } = useFeed(backlog, "/api/live/backlog");
   const options = useMemo(() => repoOptions(registry, rows), [registry, rows]);
   const repoLabels = useRepoLabels(options);
   const [choice, pick] = useRepoFilter(currentRepo);
@@ -115,7 +115,7 @@ export function Backlog({ backlog, registry, repo: currentRepo }: { backlog: Fee
           ))
         )}
       </div>
-      <PanelFooter status={status} summary={`${shown.length} ${shown.length === 1 ? "issue" : "issues"}`} />
+      <PanelFooter status={status} error={error} summary={`${shown.length} ${shown.length === 1 ? "issue" : "issues"}`} />
     </>
   );
 }
