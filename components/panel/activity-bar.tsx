@@ -104,7 +104,9 @@ export function ActivityBar({ machines }: { machines: Feed<MachineRow> }) {
   // The clock only exists after hydration, so the server and the first paint show no state.
   if (runners === null || now === null) return <ActivityBarFallback />;
   const named = runners.length > 1;
-  const shown = runners.filter((r) => filter === null || r.id === filter);
+  // A machine that left the feed drops its filter, so the drawer never filters to nothing.
+  const active = runners.some((r) => r.id === filter) ? filter : null;
+  const shown = runners.filter((r) => active === null || r.id === active);
 
   return (
     <>
@@ -131,11 +133,11 @@ export function ActivityBar({ machines }: { machines: Feed<MachineRow> }) {
                     key={id ?? "all"}
                     type="button"
                     role="radio"
-                    aria-checked={filter === id}
+                    aria-checked={active === id}
                     onClick={() => setFilter(id)}
                     className={cn(
                       "h-6 rounded-md border px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      filter === id ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+                      active === id ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     {name}
@@ -145,7 +147,7 @@ export function ActivityBar({ machines }: { machines: Feed<MachineRow> }) {
             )}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <Log runners={shown} named={named && filter === null} />
+            <Log runners={shown} named={named && active === null} />
           </div>
         </SheetPopup>
       </Sheet>

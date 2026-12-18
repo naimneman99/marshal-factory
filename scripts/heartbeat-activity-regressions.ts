@@ -148,6 +148,7 @@ function harness(roundTripMs: number) {
   assert.deepEqual(runnerState({ lastSeenAt: seen, activity: busy, tickSeconds: 60 }, at(121)), { kind: "offline", since: seen }, "a busy runner that stops beating reads offline");
   assert.equal(runnerState({ lastSeenAt: seen, activity: idle, tickSeconds: 60 }, at(120)).kind, "idle", "two minutes exactly is still online");
   assert.equal(runnerState({ lastSeenAt: seen, activity: idle, tickSeconds: 120 }, at(150)).kind, "idle", "a slow tick is not offline between beats");
+  assert.equal(runnerState({ lastSeenAt: seen, activity: idle, tickSeconds: 90 }, at(125)).kind, "offline", "the default tick reads offline after two minutes");
 }
 
 console.log("heartbeat activity regressions passed");
