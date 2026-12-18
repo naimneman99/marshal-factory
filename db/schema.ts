@@ -321,6 +321,24 @@ export const jobScreenshots = pgTable(
   (t) => [primaryKey({ columns: [t.stage_event_id, t.file] }), index("job_screenshots_job_idx").on(t.job_key)],
 );
 
+/**
+ * The HTML playground a pr report's assessment attached (lib/playground.ts), keyed by that stage
+ * event, so the panel finds the current assessment's playground from jobs.assessment_event_id.
+ */
+export const jobPlaygrounds = pgTable(
+  "job_playgrounds",
+  {
+    stage_event_id: text("stage_event_id").primaryKey(),
+    job_key: text("job_key").notNull(),
+    file: text("file").notNull(),
+    title: text("title").notNull(),
+    html: text("html").notNull(),
+    event_id: text("event_id").notNull(),
+    recorded_at: ts("recorded_at").notNull(),
+  },
+  (t) => [index("job_playgrounds_job_idx").on(t.job_key)],
+);
+
 /** Every webhook delivery, keyed by its id, so a redelivery is recognised and changes nothing. */
 export const webhookDeliveries = pgTable("webhook_deliveries", {
   delivery_id: text("delivery_id").primaryKey(),

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { assessmentInputSchema, storedAssessmentSchema } from "./assessment";
 import { evidenceShape } from "./evidence";
+import { playgroundShape } from "./playground";
 import { screenshotShape } from "./screenshots";
 
 export const usageSchema = z.object({
@@ -164,6 +165,12 @@ const otherEvents = [
     // One image a pr report's assessment attached; see lib/screenshots.ts.
     kind: z.literal("screenshot"),
     ...screenshotShape,
+  }),
+  z.object({
+    ...base,
+    // The HTML playground a pr report's assessment attached; see lib/playground.ts.
+    kind: z.literal("playground"),
+    ...playgroundShape,
   }),
 ] as const;
 

@@ -29,6 +29,8 @@ function summarize(payload: unknown, kind: string) {
       return { who: "evidence", text: `${e.checks.filter((c) => c.passed).length}/${e.checks.length} checks at ${shortSha(e.sha)}${e.clean ? "" : " (uncommitted changes)"}` };
     case "screenshot":
       return { who: "screenshot", text: e.file };
+    case "playground":
+      return { who: "playground", text: e.title };
     default: {
       const never: never = e;
       throw new Error(`unknown event ${String(never)}`);

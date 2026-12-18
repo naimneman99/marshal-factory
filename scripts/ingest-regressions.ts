@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { eq, inArray } from "drizzle-orm";
 
 const { db } = await import("../db/client");
-const { agents, events, jobs, runs, spendSlices } = await import("../db/schema");
+const { agents, events, jobPlaygrounds, jobs, runs, spendSlices } = await import("../db/schema");
 const { ingest } = await import("../lib/ingest");
 const { branchCosts } = await import("../lib/spend");
 const { eventSchema } = await import("../lib/events");
@@ -184,6 +184,36 @@ try {
   assert.equal(old.success, false, "a stage event with the old issueKey field is refused");
   assert.match(JSON.stringify(old.error?.issues), /issueKey was renamed to jobKey/, "and the error names jobKey");
 
+  // A playground: stored once under its stage event, its HTML kept out of the event log, no run opened.
+  const html = "<!doctype html><title>Try it</title><script>document.title = 'é'</script>";
+  const playground = eventSchema.parse({
+    sessionId: `${run}-pg`,
+    eventId: `playground:${run}-pr`,
+    kind: "playground",
+    at: t0 + 50_000,
+    jobKey,
+    stageEventId: `${run}-pr`,
+    file: "playground/index.html",
+    title: "Try the sort",
+    data: Buffer.from(html).toString("base64"),
+  });
+  assert.equal((await ingest(db, [playground])).inserted, 1);
+  assert.equal((await ingest(db, [playground])).inserted, 0, "a redelivered playground changes nothing");
+  const playgrounds = await db.select().from(jobPlaygrounds).where(eq(jobPlaygrounds.job_key, jobKey));
+  assert.deepEqual(
+    playgrounds.map((p) => [p.stage_event_id, p.file, p.title, p.html, p.event_id]),
+    [[`${run}-pr`, "playground/index.html", "Try the sort", html, playground.eventId]],
+    "the HTML round-trips under its stage event",
+  );
+  assert.equal(((await eventRow(playground.eventId)).payload as { data: string }).data, "", "the event log keeps no HTML");
+  assert.equal((await eventRow(playground.eventId)).job_key, jobKey);
+  assert.equal((await db.select().from(runs).where(eq(runs.session_id, `${run}-pg`))).length, 0, "a playground opens no run");
+  assert.equal(
+    eventSchema.safeParse({ ...playground, data: Buffer.alloc(2_000_003).toString("base64") }).success,
+    false,
+    "ingest refuses a playground over 2 MB",
+  );
+
   console.log("ingest regressions passed");
 } catch (error) {
   console.error(error);
@@ -193,6 +223,7 @@ try {
   await db.delete(agents).where(eq(agents.session_id, run));
   await db.delete(spendSlices).where(eq(spendSlices.session_id, run));
   await db.delete(runs).where(inArray(runs.session_id, [run, `${run}-b`]));
-  await db.delete(events).where(inArray(events.session_id, [run, `${run}-b`]));
+  await db.delete(events).where(inArray(events.session_id, [run, `${run}-b`, `${run}-pg`]));
+  await db.delete(jobPlaygrounds).where(eq(jobPlaygrounds.job_key, jobKey));
   process.exit(process.exitCode ?? 0);
 }
