@@ -459,4 +459,7 @@ export function pullsClient({ api, tokens }: { api: string; tokens: TokenSource 
 
 export type PullsClient = ReturnType<typeof pullsClient>;
 
+/** GitHub's secondary rate limit counts concurrent requests, so a pass reads only this many PRs at once. */
+export const GITHUB_READS_AT_ONCE = 6;
+
 export const github: PullsClient = pullsClient({ api: GITHUB_API, tokens: installationTokens });

@@ -86,6 +86,7 @@ assert.deepEqual(runner.tick.order, [
   "demos",
   "latePullRequests",
   "reconciled",
+  "settledReconciled",
   "mergeDecisions",
   "mainWatched",
   "untracked",

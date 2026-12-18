@@ -400,6 +400,31 @@ try {
   assert.deepEqual(await reconcileUsage({ only: [UG, UL] }), [], "a gone sandbox does not abort the pass");
   assert.deepEqual(readPaths, ["/root/.claude/projects/x/session-UL.jsonl"], "the live run's transcript is still read");
 
+  // A settled job's run is read once, then again only once it has a newer event; a live one every pass.
+  const US = await insert("US", { stage: "merged", sandbox_id: sbUsage.sandboxId });
+  const [livePath, settledPath] = ["/root/.claude/projects/x/session-UL.jsonl", "/root/.claude/projects/x/session-US.jsonl"];
+  sbUsage.files.set(settledPath, "");
+  await db.insert(runs).values(runRow(US, settledPath));
+  runKeys.push(US);
+  const readsOf = async (settled?: boolean) => {
+    readPaths.length = 0;
+    await reconcileUsage({ only: [UL, US], settled });
+    return [...readPaths].sort();
+  };
+  const newerEvent = () => db.update(runs).set({ last_event_at: sql`${runs.last_event_at} + interval '1 second'` }).where(eq(runs.job_key, US));
+  assert.deepEqual(await readsOf(), [livePath, settledPath], "the first pass reads the settled run too");
+  assert.deepEqual(await readsOf(), [livePath], "the next pass reads only the live run");
+  await newerEvent();
+  assert.deepEqual(await readsOf(), [livePath, settledPath], "a settled run with a newer event is read again");
+  await newerEvent();
+  assert.deepEqual(await readsOf(false), [livePath], "the live pass leaves settled jobs out");
+  assert.deepEqual(await readsOf(true), [settledPath], "and the settled pass reads only them");
+  // A job that settles after its last live read gets its final read on the next live pass, not 10 minutes later.
+  await db.update(jobs).set({ stage: "merged" }).where(eq(jobs.key, UL));
+  assert.deepEqual(await readsOf(false), [livePath], "the live pass takes the final read of a job that just settled");
+  assert.deepEqual(await readsOf(false), [], "and only once");
+  assert.deepEqual(await readsOf(true), [], "so the settled pass has nothing left to read");
+
   // A launch whose setup fails cleanly gives its room back, so the next job in the batch still launches.
   const [P1, P2] = [await insert("P1", { stage: "queued", machine_id: null }), await insert("P2", { stage: "queued", machine_id: null })];
   const maxParallel = limits.maxParallel;

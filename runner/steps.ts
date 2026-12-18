@@ -45,7 +45,9 @@ export const builtinSteps = [
   defineStep({ name: "pullRequests", after: ["outbox"], run: () => ops.checkPullRequests() }),
   // A failed job's late PR. After the PR check, which follows a PR the job already had.
   defineStep({ name: "latePullRequests", after: ["outbox", "pullRequests"], run: () => ops.adoptLatePullRequests() }),
-  defineStep({ name: "reconciled", after: ["outbox"], run: () => ops.reconcileUsage() }),
+  defineStep({ name: "reconciled", after: ["outbox"], run: () => ops.reconcileUsage({ settled: false }) }),
+  // A merged or failed job's usage is final, so only a late event changes it.
+  defineStep({ name: "settledReconciled", after: ["outbox"], every: 600_000, run: () => ops.reconcileUsage({ settled: true }) }),
   defineStep({
     name: "mergeDecisions",
     // After the PR check, so a merged or conflicting PR has already left pr, and an adopted one is in
