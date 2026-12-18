@@ -105,7 +105,11 @@ export type InventoryCollectors = { [K in keyof Inventory]-?: () => Promise<Inve
 
 const settle = <T>(collect: () => Promise<T>) => collect().catch((): typeof UNKNOWN => UNKNOWN);
 
-export function systemCollectors(capacity: () => Promise<Heartbeat["capacity"]>, version: () => Promise<Heartbeat["version"]>): HeartbeatCollectors {
+export function systemCollectors(
+  capacity: () => Promise<Heartbeat["capacity"]>,
+  version: () => Promise<Heartbeat["version"]>,
+  tickSeconds: number,
+): HeartbeatCollectors {
   const linux = process.platform === "linux";
   return {
     cpu: async () => ({ load1: loadavg()[0]!, cores: cpus().length }),
@@ -115,19 +119,21 @@ export function systemCollectors(capacity: () => Promise<Heartbeat["capacity"]>,
     capacity,
     version,
     planUsage: planUsageCollector(),
+    tickSeconds: async () => tickSeconds,
   };
 }
 
 export async function collectHeartbeat(collectors: HeartbeatCollectors): Promise<Heartbeat> {
-  const [cpu, memory, disk, capacity, version, planUsage] = await Promise.all([
+  const [cpu, memory, disk, capacity, version, planUsage, tickSeconds] = await Promise.all([
     settle(collectors.cpu),
     settle(collectors.memory),
     settle(collectors.disk),
     settle(collectors.capacity),
     settle(collectors.version),
     settle(collectors.planUsage),
+    settle(collectors.tickSeconds),
   ]);
-  return { cpu, memory, disk, capacity, version, planUsage };
+  return { cpu, memory, disk, capacity, version, planUsage, tickSeconds };
 }
 
 export function parseOrigin(url: string) {

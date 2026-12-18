@@ -66,7 +66,7 @@ export async function createContext(log: Log) {
     heartbeatCollectors: systemCollectors(async () => ({
       max: ops.config.factory.maxInFlight,
       inFlight: await ops.machineInFlight(machine.id),
-    }), async () => version.report()),
+    }), async () => version.report(), ops.config.factory.tickSeconds),
     inventoryCollectors: inventoryCollectors(),
     inventoryMs: ops.config.factory.inventoryMinutes * 60_000,
     log,

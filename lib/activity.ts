@@ -36,6 +36,30 @@ export function stepEnded(activity: Activity, step: string, ms: number, outcome:
   return { state: "idle", step: null, since: at.toISOString(), waiting, lines: [...activity.lines, line].slice(-ACTIVITY_LINES) };
 }
 
+/** A runner with no heartbeat for this long reads offline in the panel's status bar. */
+export const OFFLINE_AFTER_MS = 120_000;
+
+/** One runner as the panel's status bar shows it, from its machines row and the viewer's clock. */
+export type RunnerState =
+  | { kind: "offline"; since: Date }
+  | { kind: "idle"; nextTickAt: Date | null }
+  | { kind: "busy"; step: string; since: Date; waiting: number };
+
+export function runnerState(
+  { lastSeenAt, activity, tickSeconds }: { lastSeenAt: Date; activity: Activity | null; tickSeconds: number | null },
+  now: number,
+): RunnerState {
+  const seen = lastSeenAt.getTime();
+  const tickMs = tickSeconds === null ? null : tickSeconds * 1000;
+  // The runner beats once a tick, so a tick slower than the window must not read offline between beats.
+  if (now - seen > Math.max(OFFLINE_AFTER_MS, 1.5 * (tickMs ?? 0))) return { kind: "offline", since: lastSeenAt };
+  if (activity?.state === "busy" && activity.step !== null) return { kind: "busy", step: activity.step, since: new Date(activity.since), waiting: activity.waiting };
+  if (tickMs === null) return { kind: "idle", nextTickAt: null };
+  // The tick timer starts just after the beat's, so the next tick is the first beat-aligned one ahead.
+  const ticks = Math.max(1, Math.ceil((now - seen) / tickMs));
+  return { kind: "idle", nextTickAt: new Date(seen + ticks * tickMs) };
+}
+
 type Timers = { now: () => number; schedule: (run: () => void, ms: number) => void };
 
 /**
