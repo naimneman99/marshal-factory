@@ -11,7 +11,7 @@ const exec = promisify(execFile);
 const EXPIRES_AFTER_MS = 2 * 3_600_000;
 const contextFile = join(import.meta.dirname, "../.neon");
 
-function projectId() {
+export function projectId() {
   const project =
     process.env.NEON_PROJECT_ID ??
     (existsSync(contextFile) ? z.object({ projectId: z.string() }).parse(JSON.parse(readFileSync(contextFile, "utf8"))).projectId : undefined);
@@ -86,13 +86,12 @@ export async function createNeonBranch(prefix: string): Promise<NeonBranch> {
   );
   console.log(`created test branch ${branch.id} (${branch.name}), expires in 2 h`);
 
-  let deleted = false;
-  async function remove() {
-    if (deleted) return;
-    deleted = true;
-    await neon("branches", "delete", branch.id, "--output", "json");
-    console.log(`deleted test branch ${branch.id}`);
-  }
+  // Every caller awaits the one deletion, so a second caller cannot exit while it is in flight.
+  let removing: Promise<void> | undefined;
+  const remove = () =>
+    (removing ??= neon("branches", "delete", branch.id, "--output", "json").then(() => {
+      console.log(`deleted test branch ${branch.id}`);
+    }));
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => void remove().finally(() => process.exit(130)));
   }

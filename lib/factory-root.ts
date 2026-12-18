@@ -20,6 +20,9 @@ export const stableRoot = (home = homedir()) => join(home, STABLE);
  */
 const LOCAL_FILES = [".env.local", ".neon"];
 
+/** The live checkout's `.env.local`: the service secrets a checkout without its own reads from. */
+export const liveEnvFile = (home = homedir()) => join(stableRoot(home), ".env.local");
+
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 
 /**
