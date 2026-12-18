@@ -28,30 +28,60 @@ export async function withTimeout<T>(step: () => Promise<T>, timeoutMs: number, 
  * The runner's serial queue: one step at a time, so intents, the timer and the reconcile never
  * touch the same issue at once. Every step runs with a hard timeout and caught errors, so no single
  * promise can stall the queue; a step that times out is logged and the queue moves on.
+ *
+ * Interactive steps (an owner's intent, a write-back or stop the panel waits on) go ahead of every
+ * background step still pending, so they wait for the step in flight and nothing more. Each
+ * priority stays first in, first out.
  */
 export function serialQueue(log: (event: string, detail: Record<string, unknown>) => void, timeoutMs = 300_000) {
-  let chain: Promise<unknown> = Promise.resolve();
+  const pending = { interactive: [] as (() => Promise<void>)[], background: [] as (() => Promise<void>)[] };
+  let running = false;
+  let drained = Promise.withResolvers<void>();
+  drained.resolve();
 
-  /** `fields` turns the step's result into its line's fields; by default the line has it as `result`. */
-  function serial<T>(name: string, step: () => Promise<T>, fields: (result: T) => Record<string, unknown> = (result) => ({ result })): Promise<T | undefined> {
+  function pump() {
+    if (running) return;
+    const next = pending.interactive.shift() ?? pending.background.shift();
+    if (!next) {
+      drained.resolve();
+      return;
+    }
+    running = true;
+    void next().finally(() => {
+      running = false;
+      pump();
+    });
+  }
+
+  function enqueue<T>(priority: keyof typeof pending, name: string, step: () => Promise<T>, fields: (result: T) => Record<string, unknown>) {
     const enqueued = Date.now();
-    const next = chain.then(async () => {
+    const { promise, resolve } = Promise.withResolvers<T | undefined>();
+    if (!running && pending.interactive.length + pending.background.length === 0) drained = Promise.withResolvers<void>();
+    pending[priority].push(async () => {
       const started = Date.now();
       const waitMs = started - enqueued;
       try {
         const result = await withTimeout(step, timeoutMs, (error) => log(`${name}:late-error`, errorDetail(error)));
         log(name, { ms: Date.now() - started, waitMs, ...fields(result) });
-        return result;
+        resolve(result);
       } catch (error) {
         log(`${name}:error`, { ms: Date.now() - started, waitMs, ...errorDetail(error) });
-        return undefined;
+        resolve(undefined);
       }
     });
-    chain = next;
-    return next;
+    pump();
+    return promise;
   }
 
-  return { serial, idle: () => chain };
+  /** `fields` turns the step's result into its line's fields; by default the line has it as `result`. */
+  const serial = <T>(name: string, step: () => Promise<T>, fields: (result: T) => Record<string, unknown> = (result) => ({ result })) =>
+    enqueue("background", name, step, fields);
+  /** Like `serial`, ahead of every background step still pending. */
+  const interactive = <T>(name: string, step: () => Promise<T>, fields: (result: T) => Record<string, unknown> = (result) => ({ result })) =>
+    enqueue("interactive", name, step, fields);
+
+  /** Settles once nothing is running or pending, including steps queued after the call. */
+  return { serial, interactive, idle: () => drained.promise };
 }
 
 /**
