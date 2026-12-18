@@ -16,6 +16,8 @@ import { reportedHarnesses } from "@/lib/machine";
 import { cn } from "@/lib/utils";
 import { groupBy, spendOf } from "./format";
 import { Inbox } from "./inbox";
+import { IntentsProvider } from "./intents";
+import type { IntentFeedRow } from "@/lib/intent-feed";
 import { FullViewToggle, useEscapeToSidePanel, useFullView } from "./full-view";
 import { JobList } from "./job-list";
 import { JOB_VIEW_COOKIE, jobsHref, type JobView } from "./job-view";
@@ -161,6 +163,7 @@ export function LivePanel({
   runs,
   agents,
   machines,
+  intents,
   outsidePrs,
   detail,
   inboxItem,
@@ -180,6 +183,8 @@ export function LivePanel({
   runs: Feed<RunRow>;
   agents: Feed<AgentRow>;
   machines: Feed<MachineRow>;
+  /** The latest requests to the runners, which actions and cards follow. */
+  intents: Feed<IntentFeedRow>;
   /** PRs no factory job opened, newest first; loaded for the activity view only. */
   outsidePrs: readonly PullRequest[];
   detail: OpenRun | undefined;
@@ -189,7 +194,8 @@ export function LivePanel({
   const { rows: runRows, ...runsHealth } = useFeed(runs, "/api/live/runs");
   const { rows: agentRows, ...agentsHealth } = useFeed(agents, "/api/live/agents");
   const { rows: machineRows, ...machinesHealth } = useFeed(machines, "/api/live/machines");
-  const { status, error } = worstFeed([jobsHealth, backlogHealth, runsHealth, agentsHealth, machinesHealth]);
+  const { rows: intentRows, ...intentsHealth } = useFeed(intents, "/api/live/intents");
+  const { status, error } = worstFeed([jobsHealth, backlogHealth, runsHealth, agentsHealth, machinesHealth, intentsHealth]);
   const machineById = useMemo(() => new Map(machineRows.map((m) => [m.id, m])), [machineRows]);
 
   const agentsBySession = useMemo(
@@ -282,7 +288,7 @@ export function LivePanel({
   })();
 
   return (
-    <>
+    <IntentsProvider rows={intentRows} machineById={machineById}>
       <PanelHeader
         title={showArchive ? "Archived jobs" : meta.title}
         jobView={view === "jobs" && !showArchive ? { current: jobView, onChange: switchJobView } : undefined}
@@ -382,6 +388,6 @@ export function LivePanel({
               : undefined
         }
       />
-    </>
+    </IntentsProvider>
   );
 }

@@ -14,6 +14,7 @@ const { config } = await import("../runner/config");
 const { SOURCES, parseJob } = await import("../lib/sources");
 const { allows, inboxItems, inboxKind, INBOX_ACTIONS, MAX_RETRY_NOTE_CHARS } = await import("../lib/inbox");
 const inbox = await import("../lib/inbox-actions");
+const { describeOutcome } = await import("../lib/intent-state");
 const { retryJob } = await import("../runner/inbox");
 const { claim, jobFiles, launchMessage } = await import("../runner/ops");
 const { INTENT_KINDS } = await import("../lib/intent-kinds");
@@ -139,7 +140,7 @@ try {
   assert.equal((await row(held)).attempt, 1);
 
   // --- what the owner reads back
-  const done = (raw: object) => inbox.describeOutcome("retry_job", JSON.stringify(raw));
+  const done = (raw: object) => describeOutcome("retry_job", JSON.stringify(raw));
   assert.deepEqual(done({ attempt: { started: 2 } }), { status: "done", message: "Attempt 2 is queued." });
   assert.deepEqual(done({ attempt: { refused: "no" } }), { status: "failed", message: "no" });
   console.log("retry regressions passed");

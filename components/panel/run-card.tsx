@@ -17,6 +17,7 @@ import { decisionLine } from "./merge-decision";
 import { ModelChip } from "./model-chip";
 import { STAGE_META } from "./stages";
 import { ATTENTION, StatusDot } from "./status-dot";
+import { PendingIntent } from "./intents";
 import { Time, UsageWait } from "./time";
 
 const cardClass = (selected: boolean) =>
@@ -165,6 +166,7 @@ export function StageCard({
           <UsageWait resetsAt={card.usageResetsAt} />
         </p>
       )}
+      <PendingIntent jobId={card.jobId} />
       {card.stage === "waiting" && card.question && <p className="line-clamp-2 text-xs font-medium text-warning">{card.question}</p>}
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         {(live || card.needsYou) && (

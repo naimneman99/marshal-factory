@@ -1,14 +1,13 @@
 "use client";
 
 import { CheckIcon, FilePlusIcon, GitMergeIcon, MessageSquareReplyIcon, OctagonXIcon, PlayIcon, RotateCcwIcon, SendIcon, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import {
   answerQuestion,
   approveMerge,
   closeJob,
   dismissJob,
   fileFollowUp,
-  inboxIntentOutcome,
   markBlockerDone,
   queueIssue,
   requestChanges,
@@ -29,7 +28,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Kbd } from "@/components/ui/kbd";
-import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { toastManager } from "@/components/ui/toast";
 import type { BacklogIssueRow, JobRow } from "@/db/schema";
@@ -44,96 +42,72 @@ import {
   type IssueInboxKind,
   type JobInboxKind,
 } from "@/lib/inbox";
-import type { InboxOutcome, IntentOutcome } from "@/lib/inbox-actions";
+import type { InboxOutcome } from "@/lib/inbox-actions";
+import { intentState, type InboxIntentKind } from "@/lib/intent-state";
 import type { MergeDecision } from "@/lib/merge-decision";
+import { IntentLine, useInboxIntent, useIntents } from "./intents";
 
-const POLL_MS = 1_500;
-/** The runner works one step at a time, so a busy queue can hold a request for a few minutes. */
-const GIVE_UP_MS = 4 * 60_000;
-const SLOW_MS = 15_000;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-type Busy = { action: InboxAction; slow: boolean };
+/** The panel's action for each inbox intent, so another tab's request shows on the button that sent it. */
+const ACTION_OF: Record<InboxIntentKind, InboxAction> = {
+  approve_merge: "approve",
+  request_changes: "request_changes",
+  close_job: "close",
+  answer: "answer",
+  retry_stop: "retry_stop",
+  retry_job: "retry",
+  queue_issue: "queue",
+  complete_blocker: "mark_done",
+};
 
 /**
- * Runs one inbox action at a time: records it, then follows the runner's intent until it is
- * handled. Success is a toast; a refusal stays inline until the next try. Run detail's Merge
+ * Runs one inbox action at a time on a job or backlog issue: records it, then follows its intent in
+ * the live intents feed, as every other tab does. A request still with a runner, from any tab,
+ * holds the buttons; a refusal to record stays inline until the next try. Run detail's Merge
  * follows its approval the same way.
  */
-export function useInboxAction() {
-  const [busy, setBusy] = useState<Busy | null>(null);
+export function useInboxAction(subject: string) {
+  const { rows, track } = useIntents();
+  const latest = useInboxIntent(subject);
+  const [sending, setSending] = useState<{ action: InboxAction; intentId: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A second click can land before React re-renders the disabled button.
   const running = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
 
-  async function follow(intentId: string): Promise<IntentOutcome> {
-    const started = Date.now();
-    while (mounted.current) {
-      await sleep(POLL_MS);
-      const outcome = await inboxIntentOutcome(intentId).catch((): IntentOutcome => ({ status: "pending" }));
-      if (outcome.status !== "pending") return outcome;
-      if (Date.now() - started > GIVE_UP_MS) {
-        return { status: "failed", message: "The runner hasn't picked this up yet. Check that it is online on the Machines page; it acts on the request once it is." };
-      }
-      if (mounted.current && Date.now() - started > SLOW_MS) setBusy((b) => b && { ...b, slow: true });
-    }
-    return { status: "pending" };
-  }
+  const state = latest && intentState(latest).status;
+  const working = latest && (state === "queued" || state === "taken") ? latest : undefined;
+  // Between recording the intent and the feed carrying it, the request is still this tab's.
+  const recorded = sending?.intentId != null && !rows.some((r) => r.id === sending.intentId);
+  const busyAction = sending && (sending.intentId === null || recorded) ? sending.action : working ? ACTION_OF[working.kind] : null;
+  const busy: Busy | null = busyAction && { action: busyAction };
 
   async function run(action: InboxAction, send: () => Promise<InboxOutcome>, done: string, onDone?: () => void) {
-    if (running.current) return;
+    if (running.current || busy) return;
     running.current = true;
-    setBusy({ action, slow: false });
+    setSending({ action, intentId: null });
     setError(null);
     try {
       const sent = await send().catch((e: unknown): InboxOutcome => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
-      if (!sent.ok) return setError(sent.message);
-      const outcome: IntentOutcome = sent.intentId ? await follow(sent.intentId) : { status: "done", message: sent.message ?? done };
-      if (!mounted.current) {
-        // The item left the inbox, which is how success usually looks; say so anyway.
-        if (outcome.status === "done") toastManager.add({ type: "success", title: outcome.message });
+      if (!sent.ok) {
+        setSending(null);
+        return setError(sent.message);
+      }
+      if (sent.intentId) {
+        track(sent.intentId, onDone);
+        setSending({ action, intentId: sent.intentId });
         return;
       }
-      switch (outcome.status) {
-        case "done":
-          toastManager.add({ type: "success", title: outcome.message });
-          onDone?.();
-          return;
-        case "failed":
-          return setError(outcome.message);
-        case "pending":
-          return;
-        default: {
-          const never: never = outcome;
-          throw new Error(`unknown outcome ${JSON.stringify(never)}`);
-        }
-      }
+      setSending(null);
+      toastManager.add({ type: "success", title: sent.message ?? done });
+      onDone?.();
     } finally {
       running.current = false;
-      if (mounted.current) setBusy(null);
     }
   }
 
-  return { busy, error, run };
+  return { busy, error, latest, run };
 }
 
-export function Waiting({ busy }: { busy: Busy | null }) {
-  if (!busy) return null;
-  return (
-    <p className="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
-      <Spinner className="size-3" />
-      {busy.slow ? "Still waiting; the runner finishes its current step first." : "Waiting for the runner…"}
-    </p>
-  );
-}
+type Busy = { action: InboxAction };
 
 /** A textarea that sends with ⌘↵ and says what it sends. */
 function Compose({
@@ -287,7 +261,7 @@ export function InboxActions({
   headSha: string | null;
   reviewReady: boolean;
 }) {
-  const { busy, error, run } = useInboxAction();
+  const { busy, error, latest, run } = useInboxAction(job.id);
   const actions: readonly InboxAction[] = INBOX_ACTIONS[kind];
   const has = (a: InboxAction) => actions.includes(a);
   const disabled = busy !== null;
@@ -377,7 +351,7 @@ export function InboxActions({
         />
       )}
       {buttons}
-      <Waiting busy={busy} />
+      <IntentLine row={latest} />
       {error && (
         <Alert variant="error">
           <AlertDescription>{error}</AlertDescription>
@@ -389,7 +363,7 @@ export function InboxActions({
 
 /** Queue on an issue ready to start, or Mark done on each owner task blocking it; any runner carries them out. */
 export function IssueActions({ issue, kind }: { issue: BacklogIssueRow; kind: IssueInboxKind }) {
-  const { busy, error, run } = useInboxAction();
+  const { busy, error, latest, run } = useInboxAction(issue.id);
   const [marking, setMarking] = useState<string | null>(null);
   const disabled = busy !== null;
   const requestId = () => crypto.randomUUID();
@@ -429,7 +403,7 @@ export function IssueActions({ issue, kind }: { issue: BacklogIssueRow; kind: Is
           ))}
         </ul>
       )}
-      <Waiting busy={busy} />
+      <IntentLine row={latest} />
       {error && (
         <Alert variant="error">
           <AlertDescription>{error}</AlertDescription>
