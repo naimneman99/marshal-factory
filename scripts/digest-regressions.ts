@@ -99,6 +99,7 @@ const lacks = (flag: FlagName, flags: FlagName[], message: string) => assert.ok(
   lacks("maybeSuperseded", flagsOf(old, [job(old, { stage: "merged", title: old.title })], [pr(old, "merged")]), "its own merged job");
   lacks("maybeSuperseded", flagsOf(issue({ title: "Runner publishes queue activity" }), [merged]), "unrelated titles");
   assert.equal(titlesOverlap("[owner] Trial run", "Trial run of the panel"), true, "two shared words over a short title");
+  assert.equal(titlesOverlap("[marshal-factory] Bench page", "[marshal-factory] Digest card"), false, "a shared leading tag is not overlap");
   assert.equal(titlesOverlap("Fix the panel login", "Panel shows activity bar"), false, "one shared word is not overlap");
 }
 

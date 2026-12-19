@@ -106,8 +106,9 @@ export const FLAGS = {
 export type FlagName = keyof typeof FLAGS;
 export const FLAG_NAMES = Object.keys(FLAGS) as FlagName[];
 
-const STOPWORDS = new Set(["the", "and", "for", "with", "from", "into", "onto", "its", "his", "her", "their", "our", "a", "an", "of", "to", "in", "on", "at", "by", "is", "be", "as", "or", "it", "that", "this", "when", "not", "no", "owner"]);
-const words = (title: string) => new Set(title.toLowerCase().match(/[a-z0-9]+/g)?.filter((w) => w.length > 2 && !STOPWORDS.has(w)) ?? []);
+const STOPWORDS = new Set(["the", "and", "for", "with", "from", "into", "onto", "its", "his", "her", "their", "our", "a", "an", "of", "to", "in", "on", "at", "by", "is", "be", "as", "or", "it", "that", "this", "when", "not", "no"]);
+// A leading tag such as [owner] or [marshal-factory] names who or where, not the work.
+const words = (title: string) => new Set(title.replace(/^\s*\[[^\]]*\]/, "").toLowerCase().match(/[a-z0-9]+/g)?.filter((w) => w.length > 2 && !STOPWORDS.has(w)) ?? []);
 
 /** At least two shared words, covering most of the shorter title. */
 export function titlesOverlap(a: string, b: string) {
