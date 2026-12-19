@@ -108,6 +108,8 @@ export interface SourceAdapter<S extends JobSource> {
   queue?(externalId: string): Promise<void>;
   /** Closes an issue as done, as a person would; does nothing once it is closed. */
   complete?(externalId: string): Promise<void>;
+  /** Cancels an open issue by its key after posting `note` on it once, as a person would; does nothing once it is closed. */
+  archive?(key: string, note: { key: string; body: string }): Promise<void>;
   /** The noun phrase naming the job in messages to the thread, such as "Linear issue FAC-7". */
   describe(job: Pick<Job<S>, "key">): string;
   /**

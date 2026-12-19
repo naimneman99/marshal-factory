@@ -57,6 +57,7 @@ const ACTION_OF: Record<InboxIntentKind, InboxAction> = {
   retry_job: "retry",
   queue_issue: "queue",
   complete_blocker: "mark_done",
+  archive_issue: "archive",
 };
 
 /**

@@ -236,19 +236,20 @@ export function linearClient(apiKey: string, { fetch: fetchImpl = realFetch, sle
       return issues;
     },
 
-    /** The issue's state type and its own team's workflow states, which may not be the factory team's. */
+    /** The issue's id, state type and its own team's workflow states, which may not be the factory team's. Takes the id or the key. */
     async issueStates(issueId: string) {
       const data = await gql(
-        `query($id: String!) { issue(id: $id) { state { type } team { states { nodes { id name type position } } } } }`,
+        `query($id: String!) { issue(id: $id) { id state { type } team { states { nodes { id name type position } } } } }`,
         { id: issueId },
         z.object({
           issue: z.object({
+            id: z.string(),
             state: z.object({ type: z.string() }),
             team: z.object({ states: z.object({ nodes: z.array(stateSchema.extend({ position: z.number() })) }) }),
           }),
         }),
       );
-      return { type: data.issue.state.type, states: data.issue.team.states.nodes };
+      return { id: data.issue.id, type: data.issue.state.type, states: data.issue.team.states.nodes };
     },
 
     /** The user the API key belongs to. */

@@ -10,7 +10,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { BacklogIssueRow, JobRow } from "@/db/schema";
+import type { BacklogIssueRow, DigestRow, JobRow } from "@/db/schema";
 import { parseAssessment } from "@/lib/assessment";
 import { INBOX_LABELS, inboxItems, inboxReason, itemHref, itemId, type InboxItem, type InboxKind, type IssueItem, type JobItem } from "@/lib/inbox";
 import { stopLine, stopView } from "@/lib/stop";
@@ -18,6 +18,7 @@ import { AUTONOMY_LABELS, type ReviewSummary } from "@/lib/merge-decision";
 import { sourceLink } from "@/lib/sources/shapes";
 import { cn } from "@/lib/utils";
 import { BlockerList } from "./backlog";
+import { DigestCard } from "./digest-card";
 import type { BoardCard } from "./cards";
 import { Screenshots } from "./screenshots";
 import { EvidenceSummaryList } from "./evidence";
@@ -26,6 +27,7 @@ import { FullViewToggle, useEscapeToSidePanel, type FullView } from "./full-view
 import { jobsHref } from "./job-view";
 import { Confidence } from "./merge-decision";
 import { useRowKeys } from "./row-keys";
+import type { Feed } from "./sealed";
 import { ShortTime } from "./time";
 import { usePlayground } from "./playground";
 import { useTryDemo } from "./try-demo";
@@ -438,7 +440,10 @@ export function Inbox({
   selected,
   repoLabels,
   fullView,
+  digest,
 }: {
+  /** The latest digest, shown as one card above the items. */
+  digest: Feed<DigestRow>;
   jobs: readonly JobRow[];
   /** Backlog issues; those ready to start or needing the owner first are items. */
   issues: readonly BacklogIssueRow[];
@@ -460,8 +465,9 @@ export function Inbox({
 
   if (items.length === 0) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
-        <Empty className="border">
+      <div className="@container min-h-0 flex-1 overflow-y-auto">
+        <DigestCard feed={digest} />
+        <Empty className="m-5 border">
           <EmptyHeader>
             <EmptyTitle>Nothing needs you right now.</EmptyTitle>
             <EmptyDescription>Questions, pull requests ready for your review, failures and backlog issues ready to start land here.</EmptyDescription>
@@ -475,6 +481,7 @@ export function Inbox({
     <div className={cn("grid min-h-0 flex-1", open && !full ? "grid-cols-[minmax(0,1fr)_440px] xl:grid-cols-[minmax(0,1fr)_520px]" : "grid-cols-1")}>
       {!full && (
         <div ref={listRef} className="@container min-h-0 min-w-0 overflow-y-auto">
+          <DigestCard feed={digest} />
           <ul aria-label="Needs you">
             {items.map((item) => {
               const id = itemId(item);

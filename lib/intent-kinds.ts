@@ -49,6 +49,8 @@ export const BUILTIN_INTENT_KINDS = {
   // A backlog issue has no machine yet; the owner sees the error on the inbox item and can press again.
   queue_issue: { route: "any", attempts: 3 },
   complete_blocker: { route: "any", attempts: 3 },
+  // A digest's archive suggestion has no job; the owner sees the error on the digest and can press again.
+  archive_issue: { route: "any", attempts: 3 },
 } as const satisfies Record<string, IntentKindSpec>;
 
 /** The kinds a mod adds, one line each, such as `deploy_preview: { route: "owner", attempts: 3 }`. */

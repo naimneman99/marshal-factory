@@ -1,10 +1,11 @@
-import { eq } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import * as schema from "@/db/schema";
-import { auditLog, backlogIssues, intents, jobs, type AuditRow, type IntentKind, type JobRow } from "@/db/schema";
+import { auditLog, backlogIssues, digests, intents, jobs, type AuditRow, type IntentKind, type JobRow } from "@/db/schema";
 import { isOwner, type SessionUser } from "@/lib/auth/owner";
 import { backlogKind, inInbox, ownerTasks, type CompleteDetail, type QueueDetail } from "@/lib/backlog";
+import { KEEP_DAYS, type ArchiveDetail } from "@/lib/digest";
 import { knownIntentKind } from "@/lib/intent-kinds";
 import type { RepoName } from "@/lib/github/app";
 import type { Mergeable, PullsClient } from "@/lib/github/pulls";
@@ -58,6 +59,8 @@ const NOT_OFFERED: Record<InboxAction, string> = {
   retry: "Only a failed job can be retried.",
   queue: "The issue is no longer ready to start.",
   mark_done: "The issue no longer waits only on your tasks.",
+  archive: "The digest no longer suggests archiving that issue.",
+  keep: "The digest no longer suggests archiving that issue.",
 };
 
 async function ownerJob(deps: InboxDeps, jobId: JobId, action: InboxAction) {
@@ -112,7 +115,7 @@ async function ownerIssue(deps: InboxDeps, issueId: string, action: "queue" | "m
 }
 
 /** Records an intent about a backlog issue for any runner; the issue has no job, so no audit row. */
-async function recordIssueIntent(deps: InboxDeps, kind: "queue_issue" | "complete_blocker", requestId: string, detail: QueueDetail | CompleteDetail): Promise<InboxOutcome> {
+async function recordIssueIntent(deps: InboxDeps, kind: "queue_issue" | "complete_blocker" | "archive_issue", requestId: string, detail: QueueDetail | CompleteDetail | ArchiveDetail): Promise<InboxOutcome> {
   const id = `panel:${kind}:${requestId}`;
   const now = (deps.now ?? (() => new Date()))();
   await deps.db.insert(intents).values({ id, kind: knownIntentKind(kind), detail: JSON.stringify(detail), created_at: now }).onConflictDoNothing();
@@ -134,6 +137,43 @@ export async function markBlockerDone(deps: InboxDeps, issueId: string, blockerI
   if (!found.ok) return found;
   if (!ownerTasks(found.issue.blockers).some((b) => b.externalId === blockerId)) return { ok: false, message: "That task no longer blocks the issue." };
   return recordIssueIntent(deps, "complete_blocker", requestId, { actor: found.actor, issueId, blockerId });
+}
+
+/** Hides the latest digest until the next one replaces it; the first Seen is the one recorded. */
+export async function seeDigest(deps: InboxDeps, digestId: string): Promise<InboxOutcome> {
+  if (!isOwner(await deps.user())) return { ok: false, message: OWNER_ONLY };
+  const now = (deps.now ?? (() => new Date()))();
+  await deps.db.update(digests).set({ seen_at: now }).where(and(eq(digests.id, digestId), isNull(digests.seen_at)));
+  return { ok: true, intentId: null };
+}
+
+/** An archive suggestion of the latest digest the owner has not kept, which only it offers Archive and Keep on. */
+async function ownerSuggestion(deps: InboxDeps, digestId: string, issue: string, action: "archive" | "keep") {
+  const user = await deps.user();
+  if (!isOwner(user)) return { ok: false, message: OWNER_ONLY } as const;
+  const [latest] = await deps.db.select({ id: digests.id, narrative: digests.narrative, kept: digests.kept }).from(digests).orderBy(desc(digests.at)).limit(1);
+  if (latest?.id !== digestId) return { ok: false, message: "A newer digest replaced this one." } as const;
+  const suggestion = latest.narrative?.status === "written" ? latest.narrative.brief.archive.find((a) => a.issue === issue) : undefined;
+  if (!suggestion || latest.kept[issue]) return { ok: false, message: NOT_OFFERED[action] } as const;
+  return { ok: true, actor: user!.email, suggestion } as const;
+}
+
+/** Asks a runner to cancel the suggested issue in its source, with a comment quoting the digest's reason. */
+export async function archiveSuggested(deps: InboxDeps, digestId: string, issue: string, requestId: string): Promise<InboxOutcome> {
+  if (badRequest(requestId)) return { ok: false, message: "The request is not valid." };
+  const found = await ownerSuggestion(deps, digestId, issue, "archive");
+  if (!found.ok) return found;
+  return recordIssueIntent(deps, "archive_issue", requestId, { actor: found.actor, digestId, issue, reason: found.suggestion.reason });
+}
+
+/** Records Keep on a suggestion at once; digests for the next KEEP_DAYS don't suggest the issue again. */
+export async function keepSuggested(deps: InboxDeps, digestId: string, issue: string): Promise<InboxOutcome> {
+  const found = await ownerSuggestion(deps, digestId, issue, "keep");
+  if (!found.ok) return found;
+  const at = (deps.now ?? (() => new Date()))().toISOString();
+  const choice = JSON.stringify({ [issue]: { at, actor: found.actor } });
+  await deps.db.update(digests).set({ kept: sql`${digests.kept} || ${choice}::jsonb` }).where(eq(digests.id, digestId));
+  return { ok: true, intentId: null, message: `Kept ${issue}. The digest won't suggest archiving it for ${KEEP_DAYS} days.` };
 }
 
 /** Asks the runner to merge the PR at the head the owner reviewed; null merges whatever head it has. */

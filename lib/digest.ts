@@ -176,6 +176,24 @@ export const digestNarrativeSchema = z.object({
 });
 export type DigestBrief = z.infer<typeof digestNarrativeSchema>;
 
+/** An archive_issue intent: Archive on one of the digest's suggestions, with the reason the digest gave. */
+export const archiveDetailSchema = z.object({ actor: z.string(), digestId: z.string(), issue: z.string(), reason: z.string() });
+export type ArchiveDetail = z.infer<typeof archiveDetailSchema>;
+
+/** The comment Archive leaves on the issue it cancels, quoting the digest's reason. */
+export const archiveComment = ({ reason }: Pick<ArchiveDetail, "reason">) => `Archived from the factory digest:\n\n${reason.split("\n").map((l) => `> ${l}`).join("\n")}`;
+
+/** Keep on an archive suggestion: who chose it and when, by issue key. */
+export type DigestKept = Record<string, { at: string; actor: string }>;
+
+/** How long Keep holds: later digests don't suggest archiving the issue again in this time. */
+export const KEEP_DAYS = 30;
+
+/** The issues kept within KEEP_DAYS of now, across every digest's choices. */
+export function keptIssues(kept: readonly DigestKept[], now: Date) {
+  return new Set(kept.flatMap((k) => Object.entries(k).filter(([, { at }]) => daysSince(at, now) < KEEP_DAYS).map(([key]) => key)));
+}
+
 /** What the digests row's narrative holds: the brief, or why the digest is facts only. */
 export type DigestNarrative =
   | { status: "written"; brief: DigestBrief; costUsd: number | null }
@@ -218,8 +236,8 @@ export function readClaudeResult(stdout: string) {
   }
 }
 
-/** The model's answer as a narrative: the brief with unsafe archive suggestions dropped, or invalid with why. */
-export function digestNarrative(answer: { text: string; isError: boolean; costUsd: number | null }, facts: DigestFacts, now: Date): DigestNarrative {
+/** The model's answer as a narrative: the brief with unsafe or kept archive suggestions dropped, or invalid with why. */
+export function digestNarrative(answer: { text: string; isError: boolean; costUsd: number | null }, facts: DigestFacts, now: Date, kept: ReadonlySet<string> = new Set()): DigestNarrative {
   const { text, isError, costUsd } = answer;
   if (parseUsageLimit(text, now)) return { status: "skipped", reason: `the plan's usage limit: ${text.trim().split("\n")[0]}` };
   if (isError) return { status: "invalid", reason: `claude failed: ${text.trim().slice(0, 300)}`, costUsd };
@@ -233,6 +251,6 @@ export function digestNarrative(answer: { text: string; isError: boolean; costUs
   }
   const parsed = digestNarrativeSchema.safeParse(json);
   if (!parsed.success) return { status: "invalid", reason: `the answer does not match the schema: ${z.prettifyError(parsed.error).slice(0, 300)}`, costUsd };
-  const brief = { ...parsed.data, archive: parsed.data.archive.filter((a) => archivable(facts, a.issue)) };
+  const brief = { ...parsed.data, archive: parsed.data.archive.filter((a) => archivable(facts, a.issue) && !kept.has(a.issue)) };
   return { status: "written", brief, costUsd };
 }

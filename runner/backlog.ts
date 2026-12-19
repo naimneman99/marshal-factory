@@ -2,6 +2,7 @@ import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { backlogIssues, jobs, people } from "../db/schema";
 import { backlogKind, kindSince, ownerTasks, type CompleteDetail, type QueueDetail } from "../lib/backlog";
+import { archiveComment, type ArchiveDetail } from "../lib/digest";
 import { matchPerson } from "../lib/people";
 import { readRegistry, routeRepo, type Registry } from "../lib/repositories";
 import { allSources, jobId, sourceFor } from "../lib/sources";
@@ -186,4 +187,14 @@ export async function completeBlocker({ issueId, blockerId }: CompleteDetail, { 
   await refresh();
   const after = await readIssue(issueId);
   return { completed: blocker.key, issue: issue.key, ready: after !== undefined && backlogKind(after.blockers) === "ready" };
+}
+
+export type ArchiveResult = { archived: string } | { refused: string };
+
+/** The digest's Archive: the source posts the digest's reason on the issue, then cancels it. */
+export async function archiveIssue(detail: ArchiveDetail, sources: readonly Source[] = allSources()): Promise<ArchiveResult> {
+  const source = sources.find((s) => s.digestIssues && s.archive);
+  if (!source?.archive) return { refused: "No source can archive issues from the panel." };
+  await source.archive(detail.issue, { key: detail.digestId, body: archiveComment(detail) });
+  return { archived: detail.issue };
 }
