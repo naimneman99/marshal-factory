@@ -23,8 +23,10 @@ const inbox = await import("../lib/inbox-actions");
 const { describeOutcome } = await import("../lib/intent-state");
 const { issueEvents, renderNotice, routeEvent } = await import("../lib/notify");
 const { parseNotificationConfig } = await import("../lib/notifications");
-const { completeBlocker, queueIssue, refreshBacklog } = await import("../runner/backlog");
+const { archiveIssue, completeBlocker, queueIssue, refreshBacklog } = await import("../runner/backlog");
 const { INTENT_KINDS } = await import("../lib/intent-kinds");
+const { archiveComment } = await import("../lib/digest");
+const { commentId } = await import("../lib/linear");
 
 const stamp = Date.now() % 1_000_000;
 const ns = `blg${stamp}`;
@@ -112,6 +114,8 @@ const workflow = [
   { id: "s-review", name: "Review", type: "started", position: 2 },
   { id: "s-shipped", name: "Shipped", type: "completed", position: 4 },
   { id: "s-done", name: "Done", type: "completed", position: 5 },
+  { id: "s-dup", name: "Duplicate", type: "canceled", position: 6 },
+  { id: "s-canceled", name: "Canceled", type: "canceled", position: 7 },
 ];
 let blockerState = "started";
 const recorded =
@@ -122,7 +126,7 @@ const recorded =
   };
 const fakeClient = {
   backlogIssues: recorded("backlogIssues", () => backlogNodes),
-  issueStates: recorded("issueStates", (id: string) => ({ type: blockerState, states: id === "other-team" ? workflow.filter((s) => s.name !== "Done") : workflow })),
+  issueStates: recorded("issueStates", (id: string) => ({ id: `uuid-${id}`, type: blockerState, states: id === "other-team" ? workflow.filter((s) => s.name !== "Done") : workflow })),
   team: recorded("team", () => ({ id: "T1", states: [{ id: "s-todo", name: "Todo", type: "unstarted" }] })),
   labelsOf: recorded("labelsOf", () => [{ id: "l-bug", name: "bug" }]),
   labelId: recorded("labelId", () => "l-factory"),
@@ -172,6 +176,23 @@ assert.deepEqual(updates(), [], "a closed blocker is left alone");
 
 await adapter.queue!("i1");
 assert.deepEqual(updates(), [["i1", { stateId: "s-todo", addedLabelIds: ["l-factory"], removedLabelIds: [] }]], "queue: Todo with the factory label");
+
+// The digest's Archive: by key, a comment quoting the reason once, then the team's Canceled.
+blockerState = "backlog";
+calls.length = 0;
+await adapter.archive!("FAC-3", { key: "digest-1", body: archiveComment({ reason: "Untouched for 40 days." }) });
+assert.deepEqual(
+  calls.filter(([name]) => name !== "issueStates"),
+  [
+    ["comment", "uuid-FAC-3", commentId("uuid-FAC-3", "archive", "digest-1"), "Archived from the factory digest:\n\n> Untouched for 40 days."],
+    ["update", "uuid-FAC-3", { stateId: "s-canceled" }],
+  ],
+  "archive comments with the digest's reason, then moves the issue to Canceled",
+);
+blockerState = "canceled";
+calls.length = 0;
+await adapter.archive!("FAC-3", { key: "digest-1", body: "x" });
+assert.deepEqual(calls.filter(([name]) => name !== "issueStates"), [], "a closed issue is left alone");
 
 // A usage-limit wait writes nothing back; any other wait posts its question.
 const waiting = parseJob(
@@ -421,6 +442,18 @@ try {
   assert.deepEqual(outcome("queue_issue", { queue: { queued: "FAC-1", claimed: false } }), { status: "done", message: "Queued FAC-1. The factory picks it up when a runner has room." });
   assert.deepEqual(outcome("complete_blocker", { complete: { completed: "FAC-3", issue: "FAC-1", ready: true } }), { status: "done", message: "Marked FAC-3 done. FAC-1 is ready to start." });
   assert.deepEqual(outcome("complete_blocker", { complete: { refused: "no" } }), { status: "failed", message: "no" });
+
+  // --- the digest's Archive, handled by any runner through the source that writes the digest
+  assert.equal(INTENT_KINDS.archive_issue.route, "any");
+  const archived: [string, { key: string; body: string }][] = [];
+  const archiving = { ...SOURCES.linear, digestIssues: async () => [], archive: async (key: string, note: { key: string; body: string }) => void archived.push([key, note]) };
+  const detail = { actor: OWNER, digestId: "d-1", issue: "FAC-7", reason: "Superseded by FAC-9." };
+  assert.deepEqual(await archiveIssue(detail, [SOURCES.github, archiving] as never), { archived: "FAC-7" });
+  assert.deepEqual(archived, [["FAC-7", { key: "d-1", body: "Archived from the factory digest:\n\n> Superseded by FAC-9." }]]);
+  assert.deepEqual(await archiveIssue(detail, []), { refused: "No source can archive issues from the panel." });
+  const archiveOutcome = (raw: object) => describeOutcome("archive_issue", JSON.stringify(raw));
+  assert.deepEqual(archiveOutcome({ archive: { archived: "FAC-7" } }), { status: "done", message: "Archived FAC-7 as Canceled." });
+  assert.deepEqual(archiveOutcome({ archive: { refused: "no" } }), { status: "failed", message: "no" });
   console.log("backlog regressions passed");
 } catch (error) {
   console.error(error);

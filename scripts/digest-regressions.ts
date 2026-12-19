@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { archivable, digestDue, digestFacts, digestNarrative, digestNarrativeSchema, digestPrompt, FLAG_NAMES, readClaudeResult, titlesOverlap, type DigestBrief, type DigestIssue, type DigestJob, type DigestPr, type FlagName } from "../lib/digest";
+import { archivable, archiveComment, digestDue, keptIssues, digestFacts, digestNarrative, digestNarrativeSchema, digestPrompt, FLAG_NAMES, readClaudeResult, titlesOverlap, type DigestBrief, type DigestIssue, type DigestJob, type DigestPr, type FlagName } from "../lib/digest";
 import { usageLimitUntil } from "../lib/usage-limit";
 
 const now = new Date("2026-12-18T12:00:00Z");
@@ -204,6 +204,13 @@ const lacks = (flag: FlagName, flags: FlagName[], message: string) => assert.ok(
   assert.equal(digestNarrative(readClaudeResult("not json at all"), facts, now).status, "invalid", "no envelope");
   const limited = digestNarrative(readClaudeResult(envelope("You've hit your session limit · resets 7:40am (UTC)", { is_error: true })), facts, now);
   assert.equal(limited.status, "skipped", "the usage-limit notice skips the brief");
+
+  // Keep holds for 30 days from the choice, whichever digest it was made on.
+  const kept = keptIssues([{ [loose.key]: { at: daysAgo(29), actor: "o" } }, { [shipped.key]: { at: daysAgo(31), actor: "o" } }, {}], now);
+  assert.deepEqual([...kept], [loose.key], "a keep older than 30 days has lapsed");
+  const afterKeep = digestNarrative(read, facts, now, kept);
+  assert.deepEqual(afterKeep.status === "written" && afterKeep.brief.archive.map((a) => a.issue), [shipped.key], "a kept issue is not suggested again within 30 days");
+  assert.equal(archiveComment({ reason: "Untouched for 40 days.\nNo PR." }), "Archived from the factory digest:\n\n> Untouched for 40 days.\n> No PR.", "the comment quotes the reason");
 
   assert.equal(archivable(facts, loose.key), true);
   assert.equal(archivable(facts, versioned.key), false, "version work with no merged job only looks stale");

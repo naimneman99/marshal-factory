@@ -11,10 +11,16 @@ import type { FileDraft } from "../lib/sources/types";
 const OWNER = "owner@example.com";
 process.env.FACTORY_OWNER_EMAILS = OWNER;
 const SECRET = "inbox-webhook-secret";
+// lib/live-queries.ts builds the auth and Realtime clients on import; nothing here signs in or subscribes.
+process.env.NEON_AUTH_BASE_URL ??= "https://auth.invalid/neondb/auth";
+process.env.NEON_AUTH_COOKIE_SECRET ??= "x".repeat(32);
+process.env.NEON_REALTIME_SECRET ??= `nrt_live_1${Buffer.alloc(32, 7).toString("base64url")}`;
 process.env.GITHUB_APP_WEBHOOK_SECRET = SECRET;
 
 const { db } = await import("../db/client");
-const { auditLog, events, intents, jobs, repoSettings, webhookDeliveries } = await import("../db/schema");
+const { auditLog, digests, events, intents, jobs, repoSettings, webhookDeliveries } = await import("../db/schema");
+const { latestDigestQuery } = await import("../lib/live-queries");
+const { archiveSubject } = await import("../lib/intent-feed");
 const { linearJob } = await import("./fixtures");
 const { jobId } = await import("../lib/sources/shapes");
 const { SOURCES } = await import("../lib/sources");
@@ -650,6 +656,48 @@ try {
     assert.equal((await feedRow(changes)).issue_id, null);
   } finally {
     await db.delete(intents).where(eq(intents.id, issueIntent));
+  }
+
+  // --- the digest: the latest one alone, Seen, and Archive and Keep on its suggestions
+  const digestIds = [`inbox-regress-digest-old-${stamp}`, `inbox-regress-digest-new-${stamp}`];
+  const facts = { at: "2099-01-01T00:00:00Z", issues: [], counts: {} } as never;
+  const brief = (archive: { issue: string; reason: string; kind: "stale" | "superseded" | "duplicate" }[]) => ({ status: "written" as const, costUsd: 0.01, brief: { headline: "h", moved: [], waitingOnYou: [], headed: [], archive } });
+  const suggestion = { issue: "FAC-77", reason: "Untouched for 40 days.", kind: "stale" as const };
+  await db.insert(digests).values([
+    { id: digestIds[0]!, at: new Date("2099-01-01T07:00:00Z"), facts, narrative: brief([suggestion]) },
+    { id: digestIds[1]!, at: new Date("2099-01-01T19:00:00Z"), facts, narrative: brief([suggestion, { issue: "FAC-78", reason: "Done in FAC-80.", kind: "superseded" }]) },
+  ]);
+  try {
+    assert.deepEqual((await latestDigestQuery()).map((d) => d.id), [digestIds[1]], "after two digests the inbox reads only the newer");
+
+    const [oldId, newId] = digestIds as [string, string];
+    assert.deepEqual(await inbox.seeDigest(deps(stranger), newId), { ok: false, message: "Only the factory owner can act on the inbox." });
+    assert.deepEqual(await inbox.seeDigest({ ...deps(), now: () => T(5) }, newId), { ok: true, intentId: null });
+    await inbox.seeDigest({ ...deps(), now: () => T(9) }, newId);
+    assert.deepEqual((await latestDigestQuery())[0]!.seen_at, T(5), "Seen sets seen_at once");
+
+    const rid = crypto.randomUUID();
+    assert.deepEqual(await inbox.archiveSuggested(deps(), oldId, "FAC-77", rid), { ok: false, message: "A newer digest replaced this one." });
+    assert.deepEqual(await inbox.archiveSuggested(deps(), newId, "FAC-99", rid), { ok: false, message: "The digest no longer suggests archiving that issue." });
+    assert.deepEqual(await inbox.archiveSuggested(deps(stranger), newId, "FAC-77", rid), { ok: false, message: "Only the factory owner can act on the inbox." });
+    const archived = await inbox.archiveSuggested(deps(), newId, "FAC-77", rid);
+    assert.deepEqual(archived, { ok: true, intentId: `panel:archive_issue:${rid}` });
+    assert.deepEqual(await inbox.archiveSuggested(deps(), newId, "FAC-77", rid), archived, "a double submit records one intent");
+    try {
+      const [row] = await db.select().from(intents).where(eq(intents.id, `panel:archive_issue:${rid}`));
+      assert.deepEqual([row!.kind, row!.job_id, JSON.parse(row!.detail!)], ["archive_issue", null, { actor: OWNER, digestId: newId, issue: "FAC-77", reason: "Untouched for 40 days." }], "the reason comes from the digest");
+      assert.equal((await feedRow(`panel:archive_issue:${rid}`)).issue_id, archiveSubject("FAC-77"), "the card follows the request by the issue's key");
+    } finally {
+      await db.delete(intents).where(eq(intents.id, `panel:archive_issue:${rid}`));
+    }
+
+    const kept = await inbox.keepSuggested({ ...deps(), now: () => T(7) }, newId, "FAC-78");
+    assert.deepEqual(kept, { ok: true, intentId: null, message: "Kept FAC-78. The digest won't suggest archiving it for 30 days." });
+    assert.deepEqual((await latestDigestQuery())[0]!.kept, { "FAC-78": { at: T(7).toISOString(), actor: OWNER } }, "Keep is recorded on the digest");
+    assert.deepEqual(await inbox.keepSuggested(deps(), newId, "FAC-78"), { ok: false, message: "The digest no longer suggests archiving that issue." }, "once kept, it is decided");
+    assert.deepEqual(await inbox.archiveSuggested(deps(), newId, "FAC-78", crypto.randomUUID()), { ok: false, message: "The digest no longer suggests archiving that issue." });
+  } finally {
+    await db.delete(digests).where(inArray(digests.id, digestIds));
   }
 
   console.log("inbox regressions passed");
