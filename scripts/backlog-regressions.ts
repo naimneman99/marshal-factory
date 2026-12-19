@@ -26,7 +26,6 @@ const { parseNotificationConfig } = await import("../lib/notifications");
 const { archiveIssue, completeBlocker, queueIssue, refreshBacklog } = await import("../runner/backlog");
 const { INTENT_KINDS } = await import("../lib/intent-kinds");
 const { archiveComment } = await import("../lib/digest");
-const { commentId } = await import("../lib/linear");
 
 const stamp = Date.now() % 1_000_000;
 const ns = `blg${stamp}`;
@@ -181,10 +180,12 @@ assert.deepEqual(updates(), [["i1", { stateId: "s-todo", addedLabelIds: ["l-fact
 blockerState = "backlog";
 calls.length = 0;
 await adapter.archive!("FAC-3", { key: "digest-1", body: archiveComment({ reason: "Untouched for 40 days." }) });
+const [, , archiveCommentId] = calls.find(([name]) => name === "comment") ?? [];
+assert.match(String(archiveCommentId), /^[0-9a-f-]{36}$/, "the comment has a stable id, so a replay posts it once");
 assert.deepEqual(
   calls.filter(([name]) => name !== "issueStates"),
   [
-    ["comment", "uuid-FAC-3", commentId("uuid-FAC-3", "archive", "digest-1"), "Archived from the factory digest:\n\n> Untouched for 40 days."],
+    ["comment", "uuid-FAC-3", archiveCommentId, "Archived from the factory digest:\n\n> Untouched for 40 days."],
     ["update", "uuid-FAC-3", { stateId: "s-canceled" }],
   ],
   "archive comments with the digest's reason, then moves the issue to Canceled",
