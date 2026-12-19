@@ -102,7 +102,7 @@ export const builtinSteps = [
     run: () => ops.announceClaims(),
   }),
   // At each of factory.digestHours; reads Linear, never writes to it.
-  defineStep({ name: "digest", after: ["outbox"], run: () => writeDigest() }),
+  defineStep({ name: "digest", after: ["outbox"], run: (ctx) => writeDigest({ log: ctx.log }) }),
   // Cleanup only frees disk; the startup reconcile runs it too.
   defineStep({ name: "cleaned", every: 3_600_000, run: () => ops.cleanup() }),
   defineStep({

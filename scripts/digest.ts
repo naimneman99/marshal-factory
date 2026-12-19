@@ -24,7 +24,7 @@ if (missing.length) {
 const { gatherDigest } = await import("../runner/digest");
 const { db } = await import("../db/client");
 try {
-  console.log(JSON.stringify(await gatherDigest(new Date()), null, 2));
+  console.log(JSON.stringify((await gatherDigest(new Date())).facts, null, 2));
 } finally {
   await db.$client.end();
 }
