@@ -379,6 +379,13 @@
       "when": 1797577467957,
       "tag": "0053_dry_hobgoblin",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797641810973,
+      "tag": "0054_first_wild_child",
+      "breakpoints": true
     }
   ]
 }
