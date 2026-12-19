@@ -5,10 +5,11 @@ import { z } from "zod";
 import type * as schema from "../../db/schema";
 import { jobs } from "../../db/schema";
 import type { Blocker } from "../backlog";
+import type { DigestIssue } from "../digest";
 import { loadConfig, type FactoryLimits } from "../config";
 import type { Stage } from "../events";
 import { attemptBranch } from "../factory";
-import { commentId, LinearError, linearClient, type LinearBacklogIssue, type LinearClient, type LinearOptions } from "../linear";
+import { commentId, LinearError, linearClient, type LinearBacklogIssue, type LinearClient, type LinearDigestIssue, type LinearOptions } from "../linear";
 import { forbidInTest } from "../test-mode";
 import { OVERRIDE_GROUPS, type SourceOverrides } from "../ticket-overrides";
 import { hmacHex, sameHex, type IntentDraft, type Verdict } from "../webhooks";
@@ -199,6 +200,25 @@ export function linearBacklog(nodes: readonly LinearBacklogIssue[], label: strin
         })),
     }));
 }
+
+const projectLabel = (project: NonNullable<LinearDigestIssue["project"]>, group: string) =>
+  project.labels.nodes.find((l) => l.parent && same(l.parent.name, group))?.name ?? null;
+
+/** A digest issue from Linear: the repo and version are the project's labels in the Repo and Version groups. */
+export const linearDigestIssue = (n: LinearDigestIssue): DigestIssue => ({
+  id: n.id,
+  key: n.identifier,
+  title: n.title,
+  url: n.url,
+  state: n.state,
+  labels: n.labels.nodes.map((l) => l.name),
+  createdAt: n.createdAt,
+  updatedAt: n.updatedAt,
+  project: n.project?.name ?? null,
+  repo: n.project ? projectLabel(n.project, "Repo") : null,
+  version: n.project ? projectLabel(n.project, "Version") : null,
+  milestone: n.projectMilestone?.name ?? null,
+});
 
 export type LinearDeps = {
   client: LinearClient;
@@ -423,6 +443,11 @@ export function createLinearAdapter(load: () => LinearDeps | Promise<LinearDeps>
     async backlog() {
       const { client, limits } = await deps();
       return linearBacklog(await client.backlogIssues(limits.teamKey), limits.label);
+    },
+
+    async digestIssues(externalIds) {
+      const { client, limits } = await deps();
+      return (await client.digestIssues(limits.teamKey, externalIds)).map(linearDigestIssue);
     },
 
     async complete(issueId) {
