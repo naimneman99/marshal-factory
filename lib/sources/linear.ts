@@ -460,6 +460,18 @@ export function createLinearAdapter(load: () => LinearDeps | Promise<LinearDeps>
       await client.update(issueId, { stateId: done.id });
     },
 
+    async archive(key, note) {
+      const { client } = await deps();
+      const { id, type, states } = await client.issueStates(key);
+      if (CLOSED_STATE_TYPES.has(type)) return;
+      const canceled = states.filter((s) => s.type === "canceled").sort((a, b) => a.position - b.position);
+      const target = canceled.find((s) => s.name === "Canceled") ?? canceled[0];
+      if (!target) throw new Error(`the Linear team of issue ${key} has no canceled state`);
+      // The comment first: a replay after the move finds the issue closed and would never post it.
+      await client.comment(id, commentId(id, "archive", note.key), note.body);
+      await client.update(id, { stateId: target.id });
+    },
+
     async acknowledgeReplies(job, replyIds) {
       await postComment(await deps(), job, resumeCommentId(job.writeback.issueId, replyIds), "Answer received, resuming.");
     },

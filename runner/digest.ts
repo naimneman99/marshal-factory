@@ -1,9 +1,9 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, ne, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { db } from "../db/client";
 import { digests, jobs } from "../db/schema";
-import { digestDue, digestFacts, digestNarrative, digestPrompt, readClaudeResult, type DigestFacts, type DigestIssue, type DigestJob, type DigestNarrative, type DigestPr } from "../lib/digest";
+import { digestDue, digestFacts, digestNarrative, keptIssues, digestPrompt, readClaudeResult, type DigestFacts, type DigestIssue, type DigestJob, type DigestNarrative, type DigestPr } from "../lib/digest";
 import { exec, type ExecError } from "../lib/exec";
 import { allSources } from "../lib/sources";
 import { activeUsageLimit, usageLimitUntil, type UsageLimitRecord } from "../lib/usage-limit";
@@ -60,7 +60,8 @@ async function narrate(facts: DigestFacts, previous: DigestFacts | null, limited
   if (limitedUntil) return { status: "skipped", reason: `the plan's usage limit holds until ${limitedUntil.toISOString()}` };
   const answer = readClaudeResult(await askSonnet(facts, previous));
   log("digest:cost", { usd: answer.costUsd });
-  return digestNarrative(answer, facts, now);
+  const kept = await db.select({ kept: digests.kept }).from(digests).where(ne(digests.kept, sql`'{}'::jsonb`));
+  return digestNarrative(answer, facts, now, keptIssues(kept.map((k) => k.kept), now));
 }
 
 /** Writes the digest owed for the latest configured hour, if any; the unique slot keeps a restart or a second runner from writing it twice. */

@@ -40,7 +40,7 @@ export function intentState(row: StateColumns): IntentState {
 /** Still with a runner: waiting, being worked on, or failed with a retry to come. */
 export const isOpen = (row: Pick<IntentFeedRow, "handled_at">) => row.handled_at === null;
 
-export const INBOX_INTENTS = ["approve_merge", "request_changes", "close_job", "answer", "retry_stop", "retry_job", "queue_issue", "complete_blocker"] as const satisfies readonly IntentKind[];
+export const INBOX_INTENTS = ["approve_merge", "request_changes", "close_job", "answer", "retry_stop", "retry_job", "queue_issue", "complete_blocker", "archive_issue"] as const satisfies readonly IntentKind[];
 export type InboxIntentKind = (typeof INBOX_INTENTS)[number];
 
 export const isInboxIntent = (row: Pick<IntentFeedRow, "id" | "kind">): row is typeof row & { kind: InboxIntentKind } =>
@@ -83,6 +83,7 @@ const resultSchema = z.object({
   attempt: z.union([z.object({ started: z.number() }), z.object({ refused: z.string() })]).optional(),
   queue: z.union([z.object({ queued: z.string(), claimed: z.boolean() }), z.object({ refused: z.string() })]).optional(),
   complete: z.union([z.object({ completed: z.string(), issue: z.string(), ready: z.boolean() }), z.object({ refused: z.string() })]).optional(),
+  archive: z.union([z.object({ archived: z.string() }), z.object({ refused: z.string() })]).optional(),
 });
 
 /** What the runner made of an intent: the result it stored, said for the owner. */
@@ -131,6 +132,11 @@ export function describeOutcome(kind: InboxIntentKind, raw: string | null): Desc
       if (!c) break;
       if ("refused" in c) return { status: "failed", message: c.refused };
       return { status: "done", message: `Marked ${c.completed} done.${c.ready ? ` ${c.issue} is ready to start.` : ""}` };
+    }
+    case "archive_issue": {
+      const a = result.archive;
+      if (!a) break;
+      return "refused" in a ? { status: "failed", message: a.refused } : { status: "done", message: `Archived ${a.archived} as Canceled.` };
     }
     default: {
       const never: never = kind;

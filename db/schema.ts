@@ -34,7 +34,7 @@ import type { UsageLimitRecord } from "../lib/usage-limit";
 import type { Blocker } from "../lib/backlog";
 import type { PackSection } from "../lib/context-pack";
 import type { SourcePerson } from "../lib/sources/types";
-import type { DigestFacts, DigestNarrative } from "../lib/digest";
+import type { DigestFacts, DigestKept, DigestNarrative } from "../lib/digest";
 
 // Keys equal column names: the Neon Realtime Drizzle adapter requires it.
 // Token counters are float8 because int8 and numeric reach live subscribers as strings.
@@ -620,6 +620,8 @@ export const digests = pgTable(
     narrative: jsonb("narrative").$type<DigestNarrative>(),
     /** When the owner first read it; null while unread. */
     seen_at: ts("seen_at"),
+    /** The archive suggestions the owner chose to keep, by issue key; later digests skip them for KEEP_DAYS. */
+    kept: jsonb("kept").$type<DigestKept>().notNull().default({}),
   },
   (t) => [uniqueIndex("digests_at_idx").on(t.at)],
 );

@@ -3,6 +3,9 @@
 import { auth } from "@/lib/auth/server";
 import {
   answerQuestion as answer,
+  archiveSuggested as archive,
+  keepSuggested as keep,
+  seeDigest as see,
   approveFromRunDetail as approveInRunDetail,
   approveMerge as approve,
   closeJob as close,
@@ -61,4 +64,16 @@ export async function queueIssue(issueId: string, requestId: string) {
 
 export async function markBlockerDone(issueId: string, blockerId: string, requestId: string) {
   return markDone(deps, issueId, blockerId, requestId);
+}
+
+export async function seeDigest(digestId: string) {
+  return see(deps, digestId);
+}
+
+export async function archiveSuggested(digestId: string, issue: string, requestId: string) {
+  return archive(deps, digestId, issue, requestId);
+}
+
+export async function keepSuggested(digestId: string, issue: string) {
+  return keep(deps, digestId, issue);
 }

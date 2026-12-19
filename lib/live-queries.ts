@@ -2,7 +2,7 @@ import { createRealtime } from "@neon/realtime/server";
 import { drizzleAdapter } from "@neon/realtime-drizzle";
 import { and, asc, desc, eq, getTableColumns, ne } from "drizzle-orm";
 import { db } from "@/db/client";
-import { agents, auditLog, backlogIssues, events, intents, jobEvidence, jobs, machines, repoSettings, runs, spendSlices } from "@/db/schema";
+import { agents, auditLog, backlogIssues, digests, events, intents, jobEvidence, jobs, machines, repoSettings, runs, spendSlices } from "@/db/schema";
 import { isJobKey } from "@/lib/factory";
 import { INTENT_FEED_LIMIT, intentFeedColumns } from "@/lib/intent-feed";
 import type { JobId } from "@/lib/sources/shapes";
@@ -84,6 +84,14 @@ export const backlogQuery = () =>
     .from(backlogIssues)
     .orderBy(asc(backlogIssues.id))
     .limit(BACKLOG_LIMIT);
+
+/** The latest digest alone: the next one replaces it on the inbox, so older ones are never listed. */
+export const latestDigestQuery = () =>
+  db
+    .select(getTableColumns(digests))
+    .from(digests)
+    .orderBy(desc(digests.at))
+    .limit(1);
 
 /** The latest requests to the runners, so every tab follows an action to Done or Failed. */
 export const recentIntentsQuery = () =>

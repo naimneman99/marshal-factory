@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { memo, startTransition, Suspense, use, useMemo, useOptimistic, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
-import type { AgentRow, AuditRow, BacklogIssueRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RepoSettingsRow, RunRow, SpendSliceRow } from "@/db/schema";
+import type { AgentRow, AuditRow, BacklogIssueRow, DigestRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RepoSettingsRow, RunRow, SpendSliceRow } from "@/db/schema";
 import type { PanelRepo } from "@/lib/panel-repos";
 import { Board } from "./board";
 import { matchesFilter, panelCards, type JobFilter } from "./cards";
@@ -173,6 +173,7 @@ const LivePanelBody = memo(function LivePanelBody({
   agents,
   machines,
   intents,
+  digest,
   outsidePrs,
   detail,
   inboxItem,
@@ -195,6 +196,8 @@ const LivePanelBody = memo(function LivePanelBody({
   machines: Feed<MachineRow>;
   /** The latest requests to the runners, which actions and cards follow. */
   intents: Feed<IntentFeedRow>;
+  /** The latest digest; loaded for the inbox view only. */
+  digest: Feed<DigestRow> | undefined;
   /** PRs no factory job opened, newest first; loaded for the activity view only. */
   outsidePrs: readonly PullRequest[];
   detail: OpenRun | undefined;
@@ -272,7 +275,8 @@ const LivePanelBody = memo(function LivePanelBody({
   const content = (() => {
     switch (view) {
       case "inbox":
-        return <Inbox jobs={shownJobs} issues={shownIssues} cards={cards} selected={inboxItem} repoLabels={repoLabels} fullView={fullView} />;
+        if (!digest) throw new Error("the inbox view loads the digest");
+        return <Inbox digest={digest} jobs={shownJobs} issues={shownIssues} cards={cards} selected={inboxItem} repoLabels={repoLabels} fullView={fullView} />;
       case "jobs":
         return showArchive ? (
           <JobList cards={shownCards} agentsBySession={agentsBySession} selected={detail?.sessionId} machines={machineById} repoLabels={repoLabels} archived />

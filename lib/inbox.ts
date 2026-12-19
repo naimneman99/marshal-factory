@@ -178,7 +178,7 @@ export const INBOX_ACTIONS = {
   ready: ["queue"],
   needs_you: ["mark_done"],
 } as const satisfies Record<InboxKind, readonly InboxAction[]>;
-export type InboxAction = "answer" | "approve" | "request_changes" | "follow_up" | "close" | "dismiss" | "retry_stop" | "retry" | "queue" | "mark_done";
+export type InboxAction = "answer" | "approve" | "request_changes" | "follow_up" | "close" | "dismiss" | "retry_stop" | "retry" | "queue" | "mark_done" | "archive" | "keep";
 
 export const allows = (kind: InboxKind | null, action: InboxAction) =>
   kind !== null && (INBOX_ACTIONS[kind] as readonly InboxAction[]).includes(action);

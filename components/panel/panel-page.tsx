@@ -11,6 +11,7 @@ import {
   jobEvidenceQuery,
   jobsQuery,
   jobStagesQuery,
+  latestDigestQuery,
   load,
   machinesQuery,
   parseJobKey,
@@ -59,7 +60,7 @@ async function Panel({ view, searchParams }: { view: PanelView; searchParams: Pr
   const sessionId = parseSessionId(typeof run === "string" ? run : undefined);
   // Not awaited: the page streams while the run's own feeds load, and the side panel waits for them on its own.
   const detail = sessionId ? { sessionId, data: loadDetail(sessionId) } : undefined;
-  const [jobs, backlog, runs, agents, machines, intents, repos, jar] = await Promise.all([
+  const [jobs, backlog, runs, agents, machines, intents, repos, digest, jar] = await Promise.all([
     load(jobsQuery()),
     load(backlogQuery()),
     load(runsQuery()),
@@ -67,6 +68,7 @@ async function Panel({ view, searchParams }: { view: PanelView; searchParams: Pr
     load(machinesQuery()),
     load(recentIntentsQuery()),
     load(repoSettingsQuery()),
+    view === "inbox" ? load(latestDigestQuery()) : undefined,
     cookies(),
   ]);
   const jobView = parseJobView(rawView) ?? parseJobView(jar.get(JOB_VIEW_COOKIE)?.value) ?? "board";
@@ -85,6 +87,7 @@ async function Panel({ view, searchParams }: { view: PanelView; searchParams: Pr
       agents={agents}
       machines={machines}
       intents={intents}
+      digest={digest}
       outsidePrs={outsidePrs}
       detail={detail}
       inboxItem={inboxItem(job, issue)}
