@@ -129,3 +129,16 @@ export function freshUsageLimit(message: string | null, now: Date, resumed: stri
   const limit = parseUsageLimit(message, now);
   return limit && limit.notice !== resumed ? limit : null;
 }
+
+/**
+ * Until when the plan's usage limit holds, read from the jobs waiting on it: the latest reset still
+ * ahead of now, or null when no job waits on a limit in force.
+ */
+export function usageLimitUntil(jobs: readonly Parameters<typeof activeUsageLimit>[0][], now: Date): Date | null {
+  const resets = jobs.flatMap((job) => {
+    const limit = activeUsageLimit(job);
+    const at = limit ? Date.parse(limit.resetsAt) : NaN;
+    return at > now.getTime() ? [at] : [];
+  });
+  return resets.length ? new Date(Math.max(...resets)) : null;
+}

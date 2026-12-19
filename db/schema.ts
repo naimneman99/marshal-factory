@@ -34,7 +34,7 @@ import type { UsageLimitRecord } from "../lib/usage-limit";
 import type { Blocker } from "../lib/backlog";
 import type { PackSection } from "../lib/context-pack";
 import type { SourcePerson } from "../lib/sources/types";
-import type { DigestFacts } from "../lib/digest";
+import type { DigestFacts, DigestNarrative } from "../lib/digest";
 
 // Keys equal column names: the Neon Realtime Drizzle adapter requires it.
 // Token counters are float8 because int8 and numeric reach live subscribers as strings.
@@ -616,8 +616,8 @@ export const digests = pgTable(
     /** The configured hour this digest is for, so a restart in the same slot writes no second row. */
     at: ts("at").notNull(),
     facts: jsonb("facts").$type<DigestFacts>().notNull(),
-    /** A later writer's prose over the facts; null until one exists. */
-    narrative: jsonb("narrative"),
+    /** Sonnet's brief over the facts, or why the digest is facts only; null while it is being written. */
+    narrative: jsonb("narrative").$type<DigestNarrative>(),
     /** When the owner first read it; null while unread. */
     seen_at: ts("seen_at"),
   },
