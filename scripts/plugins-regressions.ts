@@ -99,6 +99,7 @@ assert.deepEqual(runner.tick.order, [
   "baseImage",
   "launched",
   "announced",
+  "digest",
   "cleaned",
   "labels",
 ]);
