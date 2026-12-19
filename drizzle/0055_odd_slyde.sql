@@ -1,0 +1,1 @@
+ALTER TABLE "digests" ADD COLUMN "kept" jsonb DEFAULT '{}'::jsonb NOT NULL;
