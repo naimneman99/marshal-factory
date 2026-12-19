@@ -34,6 +34,7 @@ import type { UsageLimitRecord } from "../lib/usage-limit";
 import type { Blocker } from "../lib/backlog";
 import type { PackSection } from "../lib/context-pack";
 import type { SourcePerson } from "../lib/sources/types";
+import type { DigestFacts } from "../lib/digest";
 
 // Keys equal column names: the Neon Realtime Drizzle adapter requires it.
 // Token counters are float8 because int8 and numeric reach live subscribers as strings.
@@ -607,6 +608,22 @@ export const backlogIssues = pgTable(
   (t) => [index("backlog_issues_repo_idx").on(t.repo)],
 );
 
+/** Twice-daily comparison of the team's open issues with their jobs and PRs (lib/digest.ts, runner/digest.ts). */
+export const digests = pgTable(
+  "digests",
+  {
+    id: text("id").primaryKey(),
+    /** The configured hour this digest is for, so a restart in the same slot writes no second row. */
+    at: ts("at").notNull(),
+    facts: jsonb("facts").$type<DigestFacts>().notNull(),
+    /** A later writer's prose over the facts; null until one exists. */
+    narrative: jsonb("narrative"),
+    /** When the owner first read it; null while unread. */
+    seen_at: ts("seen_at"),
+  },
+  (t) => [uniqueIndex("digests_at_idx").on(t.at)],
+);
+
 export type EventRow = typeof events.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type AgentRow = typeof agents.$inferSelect;
@@ -618,6 +635,7 @@ export type MachineRow = typeof machines.$inferSelect;
 export type PersonRow = typeof people.$inferSelect;
 export type SettingsRow = typeof settings.$inferSelect;
 export type BacklogIssueRow = typeof backlogIssues.$inferSelect;
+export type DigestRow = typeof digests.$inferSelect;
 export type RepoSettingsRow = typeof repoSettings.$inferSelect;
 export type AuditRow = typeof auditLog.$inferSelect;
 export type JobEvidenceRow = typeof jobEvidence.$inferSelect;
