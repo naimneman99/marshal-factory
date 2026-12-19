@@ -1,5 +1,6 @@
 import type { JobRow } from "../../db/schema";
 import type { Blocker } from "../backlog";
+import type { DigestIssue } from "../digest";
 import type { Stage } from "../events";
 import type { SourceOverrides } from "../ticket-overrides";
 import type { IntentDraft, Verdict } from "../webhooks";
@@ -101,6 +102,8 @@ export interface SourceAdapter<S extends JobSource> {
   requeue(job: Job<S>): Promise<void>;
   /** The open issues nobody has queued, with their blockers; a source without it has no backlog. */
   backlog?(): Promise<BacklogDraft<S>[]>;
+  /** The team's open issues and the ones named in `externalIds` whatever their state, for the digest; reads only. A source without it has no digest. */
+  digestIssues?(externalIds: readonly string[]): Promise<DigestIssue[]>;
   /** Puts an issue where the source's intake offers it, as a person adding the factory label does. */
   queue?(externalId: string): Promise<void>;
   /** Closes an issue as done, as a person would; does nothing once it is closed. */

@@ -48,6 +48,20 @@ const backlogIssueSchema = z.object({
 });
 export type LinearBacklogIssue = z.infer<typeof backlogIssueSchema>;
 
+const digestIssueSchema = z.object({
+  id: z.string(),
+  identifier: z.string(),
+  title: z.string(),
+  url: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  state: z.object({ name: z.string(), type: z.string() }),
+  labels: z.object({ nodes: z.array(z.object({ name: z.string() })) }),
+  project: z.object({ name: z.string(), labels: z.object({ nodes: z.array(z.object({ name: z.string(), parent: z.object({ name: z.string() }).nullish() })) }) }).nullish(),
+  projectMilestone: z.object({ name: z.string() }).nullish(),
+});
+export type LinearDigestIssue = z.infer<typeof digestIssueSchema>;
+
 const commentSchema = z.object({ id: z.string(), body: z.string(), createdAt: z.string() });
 export type LinearComment = z.infer<typeof commentSchema>;
 
@@ -182,6 +196,38 @@ export function linearClient(apiKey: string, { fetch: fetchImpl = realFetch, sle
             }
           }`,
           { team: teamKey, after },
+          page,
+        );
+        issues.push(...data.issues.nodes);
+        after = data.issues.pageInfo.hasNextPage ? data.issues.pageInfo.endCursor : null;
+      } while (after);
+      return issues;
+    },
+
+    /** The team's open issues, plus the ones named in `ids` whatever their state, for the digest; every page, read only. */
+    async digestIssues(teamKey: string, ids: readonly string[]) {
+      const page = z.object({
+        issues: z.object({ pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }), nodes: z.array(digestIssueSchema) }),
+      });
+      const issues: LinearDigestIssue[] = [];
+      let after: string | null = null;
+      do {
+        // first: 50 and bounded label lists keep each page well under Linear's complexity limit of 10 000.
+        const data: z.infer<typeof page> = await gql(
+          `query($team: String!, $after: String, $ids: [ID!]) {
+            issues(first: 50, after: $after, filter: {
+              team: { key: { eq: $team } },
+              or: [{ state: { type: { nin: ["completed", "canceled"] } } }, { id: { in: $ids } }]
+            }) {
+              pageInfo { hasNextPage endCursor }
+              nodes {
+                id identifier title url createdAt updatedAt state { name type } labels(first: 20) { nodes { name } }
+                project { name labels(first: 20) { nodes { name parent { name } } } }
+                projectMilestone { name }
+              }
+            }
+          }`,
+          { team: teamKey, after, ids },
           page,
         );
         issues.push(...data.issues.nodes);

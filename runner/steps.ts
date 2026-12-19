@@ -1,5 +1,6 @@
 import { refreshBacklog } from "./backlog";
 import { rebuildBaseImage } from "./base-image";
+import { writeDigest } from "./digest";
 import { expirePairings } from "./intents/jobs";
 import { launchQueued } from "./launch";
 import { tickSandboxes } from "./lifecycle";
@@ -100,6 +101,8 @@ export const builtinSteps = [
     // It returns nothing on success, so only a failure shows in the log.
     run: () => ops.announceClaims(),
   }),
+  // At each of factory.digestHours; reads Linear, never writes to it.
+  defineStep({ name: "digest", after: ["outbox"], run: () => writeDigest() }),
   // Cleanup only frees disk; the startup reconcile runs it too.
   defineStep({ name: "cleaned", every: 3_600_000, run: () => ops.cleanup() }),
   defineStep({

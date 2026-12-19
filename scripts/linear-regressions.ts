@@ -135,6 +135,34 @@ for (const status of [500, 429] as const) {
   assert.equal(requests[0]!.variables.id, "b1");
 }
 
+// The digest's read: paged by 50, open issues plus the named ones, no mutation.
+{
+  const node = (id: string) => ({
+    id,
+    identifier: `INS-${id}`,
+    title: "t",
+    url: "u",
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-02T00:00:00Z",
+    state: { name: "Backlog", type: "backlog" },
+    labels: { nodes: [] },
+    project: null,
+    projectMilestone: null,
+  });
+  const sent: { query: string; variables: Record<string, unknown> }[] = [];
+  const fetch = (async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string);
+    sent.push(body);
+    const first = body.variables.after === null;
+    return Response.json({ data: { issues: { pageInfo: { hasNextPage: first, endCursor: first ? "c1" : null }, nodes: [node(first ? "1" : "2")] } } });
+  }) as typeof globalThis.fetch;
+  const got = await linearClient("key", { fetch }).digestIssues("INS", ["closed-1"]);
+  assert.deepEqual(got.map((i) => i.id), ["1", "2"], "every page");
+  assert.deepEqual(sent.map((b) => b.variables), [{ team: "INS", after: null, ids: ["closed-1"] }, { team: "INS", after: "c1", ids: ["closed-1"] }]);
+  assert.match(sent[0]!.query, /issues\(first: 50,/);
+  assert.doesNotMatch(sent[0]!.query, /mutation/, "reads only");
+}
+
 await assert.rejects(linearClient("key").team("FAC"), /Linear API was called during a regression run/, "the real client refuses to run under the test harness");
 
 console.log("linear regressions passed");
