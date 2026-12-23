@@ -56,7 +56,7 @@ assert.deepEqual(
   rows.map((r) => [r.who, r.model, r.effort, r.spend.turns, r.spend.output, r.spend.cacheRead, r.spend.cacheWrite, r.spend.total, r.spend.known]),
   [
     [LEAD, "claude-opus-5-5", "medium", 5, 20, 0.2, 8, 28.2, true],
-    ["Implement it", "claude-sonnet-5-5", "high", 11, 10, 0.2, 0, 12.2, true],
+    ["Implement it", "claude-sonnet-5-5", "high", 11, 10, 0.1, 0, 12.1, true],
     ["Explore", "claude-haiku-5-5", "low", 4, 0.5, 0, 0, 0.5, true],
     ["agent a3", "gpt-9-nova", "high", 1, 0, 0, 0, 0, false],
   ],
@@ -67,11 +67,11 @@ assert.deepEqual(
   [
     ["start", 8.2, 0],
     ["triage", 20, 2],
-    ["implementing", 0, 10.2 + 0.5],
+    ["implementing", 0, 10.1 + 0.5],
   ],
   "the lead's and the subagents' cost per stage, in stage order",
 );
-assert.equal(Math.round(total.total * 100) / 100, 40.9, "the total sums every slice");
+assert.equal(Math.round(total.total * 100) / 100, 40.8, "the total sums every slice");
 assert.equal(total.known, false, "and is not fully known with an unpriced model in it");
 
 const totals = spendTotals(priceSlices(slices, agents));

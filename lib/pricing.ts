@@ -16,8 +16,7 @@ export type Price = z.infer<typeof priceSchema>;
 export const pricingSchema = z.record(z.string().min(1), priceSchema.nullable());
 export type PricingOverrides = z.infer<typeof pricingSchema>;
 
-// Claude: claude-api skill model table, cached 2026-10-06
-// (https://docs.claude.com/en/docs/about-claude/pricing). `cacheWrite` is the 5-minute TTL at
+// Claude: https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-23. `cacheWrite` is the 5-minute TTL at
 // 1.25x input; writes with the 1-hour TTL (Claude Code's default for its prompt cache) cost 2x
 // input, which `cacheWrite1h` defaults to. Haiku 5.5 is the at-or-below-100K-prompt tier.
 // OpenAI: https://platform.openai.com/docs/pricing, Standard tier, read 2026-10-27. The
@@ -25,8 +24,10 @@ export type PricingOverrides = z.infer<typeof pricingSchema>;
 // write price. A longer request costs more than this counts. Under a ChatGPT login Codex is not
 // billed per token; these are what the same tokens cost on the API.
 export const DEFAULT_PRICES: Readonly<Record<string, Price>> = {
+  "claude-opus-5-6": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
-  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
   "claude-fable-5-1": { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 },
   "gpt-6-astra": { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
