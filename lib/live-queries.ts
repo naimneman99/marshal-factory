@@ -1,10 +1,12 @@
 import { createRealtime } from "@neon/realtime/server";
 import { drizzleAdapter } from "@neon/realtime-drizzle";
-import { and, asc, desc, eq, getTableColumns, ne } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, ne, notInArray, or } from "drizzle-orm";
+import { cache } from "react";
 import { db } from "@/db/client";
 import { agents, auditLog, backlogIssues, digests, events, intents, jobEvidence, jobs, machines, repoSettings, runs, spendSlices } from "@/db/schema";
 import { isJobKey } from "@/lib/factory";
 import { INTENT_FEED_LIMIT, intentFeedColumns } from "@/lib/intent-feed";
+import { panelJobColumns } from "@/lib/panel-jobs";
 import type { JobId } from "@/lib/sources/shapes";
 import { assertOwner } from "@/lib/auth/server";
 
@@ -16,27 +18,29 @@ const realtime = createRealtime({
 
 type SealableQuery = Parameters<typeof realtime.seal>[0]["query"];
 
-export const RUN_LIMIT = 200;
-export const AGENT_OVERVIEW_LIMIT = 1000;
 export const SESSION_AGENT_LIMIT = 200;
 export const FEED_LIMIT = 50;
 
-// Live queries must be deterministic, so none of these read the clock.
+// Live queries must be deterministic, so none of these call now(); feedFloor passes a fixed date instead.
+//
+// Realtime sends one changed row for a plain or filtered select, but the whole result again for any
+// change to a query with ORDER BY or LIMIT, in a subquery too, and every byte counts against Neon's
+// network transfer. So the feeds of whole tables that the runner keeps writing have neither: a filter
+// bounds them and components/panel/feeds.ts sorts them. The small and per-run ones keep their ORDER BY.
 
-export const runsQuery = () =>
-  db
-    .select(getTableColumns(runs))
-    .from(runs)
-    .orderBy(desc(runs.last_event_at))
-    .limit(RUN_LIMIT);
+/**
+ * The start (UTC) of the month two months back: the panel shows two to three months of runs, agents
+ * and finished jobs. It moves only once a month, since a feed can renew only the query it began with;
+ * a tab open across that moment has its renewal refused and recovers as from any lost feed.
+ */
+export const feedFloor = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1));
+
+export const runsQuery = (floor = feedFloor()) =>
+  db.select(getTableColumns(runs)).from(runs).where(gte(runs.last_event_at, floor));
 
 /** Feeds per-card agent counts and cost on the board. */
-export const agentsOverviewQuery = () =>
-  db
-    .select(getTableColumns(agents))
-    .from(agents)
-    .orderBy(desc(agents.started_at))
-    .limit(AGENT_OVERVIEW_LIMIT);
+export const agentsOverviewQuery = (floor = feedFloor()) =>
+  db.select(getTableColumns(agents)).from(agents).where(gte(agents.started_at, floor));
 
 export const sessionAgentsQuery = (sessionId: string) =>
   db
@@ -66,24 +70,15 @@ export const sessionEventsQuery = (sessionId: string) =>
     .orderBy(desc(events.at), desc(events.event_id))
     .limit(FEED_LIMIT);
 
-export const JOB_LIMIT = 200;
-
-export const jobsQuery = () =>
+/** Every open job, however old, and the finished ones since the floor. */
+export const jobsQuery = (floor = feedFloor()) =>
   db
-    .select(getTableColumns(jobs))
+    .select(panelJobColumns)
     .from(jobs)
-    .orderBy(desc(jobs.claimed_at))
-    .limit(JOB_LIMIT);
-
-export const BACKLOG_LIMIT = 500;
+    .where(or(gte(jobs.claimed_at, floor), notInArray(jobs.stage, ["merged", "failed"])));
 
 /** Every backlog issue; the Backlog page, the inbox and its count group and filter them in the browser. */
-export const backlogQuery = () =>
-  db
-    .select(getTableColumns(backlogIssues))
-    .from(backlogIssues)
-    .orderBy(asc(backlogIssues.id))
-    .limit(BACKLOG_LIMIT);
+export const backlogQuery = () => db.select(getTableColumns(backlogIssues)).from(backlogIssues);
 
 /** The latest digest alone: the next one replaces it on the inbox, so older ones are never listed. */
 export const latestDigestQuery = () =>
@@ -101,8 +96,7 @@ export const recentIntentsQuery = () =>
     .orderBy(desc(intents.created_at), desc(intents.id))
     .limit(INTENT_FEED_LIMIT);
 
-export const machinesQuery = () =>
-  db.select(getTableColumns(machines)).from(machines).orderBy(asc(machines.name), asc(machines.id));
+export const machinesQuery = () => db.select(getTableColumns(machines)).from(machines);
 
 /** The repo registry; every page derives its repo names, filter and onboarding state from it. */
 export const repoSettingsQuery = () =>
@@ -172,6 +166,11 @@ export async function load<Q extends SealableQuery>(
   const [initialData, sealedQuery] = await Promise.all([query, realtime.seal({ query })]);
   return { initialData, sealedQuery };
 }
+
+// The layout and the page both show these, so one request reads each once.
+export const loadJobs = cache(() => load(jobsQuery()));
+export const loadBacklog = cache(() => load(backlogQuery()));
+export const loadMachines = cache(() => load(machinesQuery()));
 
 /** Answers a live route's renewal with a fresh seal of the same query. */
 export async function sealedResponse(query: SealableQuery) {

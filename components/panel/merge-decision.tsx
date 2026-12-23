@@ -1,6 +1,6 @@
 import { CheckIcon, XIcon } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
-import type { JobRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { parseAssessment, type MergeAssessment } from "@/lib/assessment";
 import { AUTONOMY_LABELS, mergeDecisionSchema, type FactoryMerge, type MergeDecision, type MergeWatch } from "@/lib/merge-decision";
 import { cn } from "@/lib/utils";
@@ -68,7 +68,7 @@ export function Confidence({ assessment: { confidence } }: { assessment: MergeAs
   );
 }
 
-function Assessment({ job, assessment }: { job: JobRow; assessment: MergeAssessment }) {
+function Assessment({ job, assessment }: { job: PanelJobRow; assessment: MergeAssessment }) {
   return (
     <div className="flex flex-col gap-2.5">
       <p className="text-muted-foreground">
@@ -132,7 +132,7 @@ function Watch({ merged, watch }: { merged: FactoryMerge; watch: MergeWatch | un
 }
 
 /** The runner's decision for a job in pr, or its watch on main once the factory merged it, and the agent's assessment behind it. */
-export function MergeDecisionSection({ job }: { job: JobRow }) {
+export function MergeDecisionSection({ job }: { job: PanelJobRow }) {
   const decision = shownDecision(job);
   const assessment = parseAssessment(job.merge_assessment);
   if (!decision && job.stage !== "pr" && !assessment) return null;

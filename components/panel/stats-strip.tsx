@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { AgentRow, JobRow, MachineRow } from "@/db/schema";
+import type { AgentRow, MachineRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { INBOX_KINDS, type InboxKind } from "@/lib/inbox";
 import { parseHeartbeat, UNKNOWN } from "@/lib/machine";
 import { currentPercent, freshestPlanUsage, type PlanUsage } from "@/lib/plan-usage";
@@ -133,7 +134,7 @@ export function StatsStrip({
 }: {
   cards: readonly BoardCard[];
   /** Every job the page covers, the archived ones too, for what was completed today. */
-  jobs: readonly JobRow[];
+  jobs: readonly PanelJobRow[];
   machines: readonly MachineRow[];
   agentsBySession: Map<string, AgentRow[]>;
   startOfToday: number;

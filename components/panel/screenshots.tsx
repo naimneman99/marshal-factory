@@ -1,9 +1,9 @@
-import type { JobRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import type { MergeAssessment } from "@/lib/assessment";
 import { screenshotUrl } from "@/lib/screenshots";
 
 /** What the agent saw in the browser, as it attached it to its assessment; each opens full size in a new tab. */
-export function Screenshots({ job, assessment }: { job: Pick<JobRow, "key" | "assessment_event_id">; assessment: MergeAssessment }) {
+export function Screenshots({ job, assessment }: { job: Pick<PanelJobRow, "key" | "assessment_event_id">; assessment: MergeAssessment }) {
   const shots = assessment.screenshots ?? [];
   if (shots.length === 0) return null;
   return (

@@ -4,13 +4,13 @@ import { ArchiveIcon, ArchiveRestoreIcon } from "lucide-react";
 import { useTransition } from "react";
 import { archiveJobs, unarchiveJobs } from "@/app/actions/archive";
 import { toastManager } from "@/components/ui/toast";
-import type { JobRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { archiveRefusal, isArchived } from "@/lib/archive";
 
 export type ArchiveAction = NonNullable<ReturnType<typeof useArchiveAction>>;
 
 /** Archive for a finished job, and Unarchive once it is archived; null while the job can be neither. */
-export function useArchiveAction(job: JobRow) {
+export function useArchiveAction(job: PanelJobRow) {
   const [pending, startTransition] = useTransition();
   const archived = isArchived(job);
   const act = () =>

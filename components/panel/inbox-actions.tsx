@@ -30,7 +30,8 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { toastManager } from "@/components/ui/toast";
-import type { BacklogIssueRow, JobRow } from "@/db/schema";
+import type { BacklogIssueRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { ownerTasks } from "@/lib/backlog";
 import {
   followUpHint,
@@ -168,7 +169,7 @@ function Compose({
   );
 }
 
-function ApproveButton({ job, headSha, disabled, loading, onApprove }: { job: JobRow; headSha: string | null; disabled: boolean; loading: boolean; onApprove: () => void }) {
+function ApproveButton({ job, headSha, disabled, loading, onApprove }: { job: PanelJobRow; headSha: string | null; disabled: boolean; loading: boolean; onApprove: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
@@ -204,7 +205,7 @@ function ApproveButton({ job, headSha, disabled, loading, onApprove }: { job: Jo
   );
 }
 
-function CloseButton({ job, kind, disabled, loading, onClose }: { job: JobRow; kind: JobInboxKind; disabled: boolean; loading: boolean; onClose: (reason: string) => void }) {
+function CloseButton({ job, kind, disabled, loading, onClose }: { job: PanelJobRow; kind: JobInboxKind; disabled: boolean; loading: boolean; onClose: (reason: string) => void }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const failing = kind !== "failed";
@@ -256,7 +257,7 @@ export function InboxActions({
   headSha,
   reviewReady,
 }: {
-  job: JobRow;
+  job: PanelJobRow;
   kind: JobInboxKind;
   decision: MergeDecision | null;
   headSha: string | null;

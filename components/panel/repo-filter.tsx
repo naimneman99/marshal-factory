@@ -3,14 +3,15 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { startTransition, useEffect, useMemo, useOptimistic } from "react";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { JobRow, RepoSettingsRow } from "@/db/schema";
+import type { RepoSettingsRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { ALL_REPOS, REPO_FILTER_COOKIE } from "@/lib/repo-filter";
 import { displayName, repoName } from "@/lib/repo-name";
 
 /** A repo the filter offers: every registered one, and any other a loaded job ran in. */
 export type RepoOption = { repo: string; name: string; jobs: number };
 
-export function repoOptions(registry: readonly Pick<RepoSettingsRow, "repo" | "display_name">[], jobs: readonly Pick<JobRow, "repo">[]): RepoOption[] {
+export function repoOptions(registry: readonly Pick<RepoSettingsRow, "repo" | "display_name">[], jobs: readonly Pick<PanelJobRow, "repo">[]): RepoOption[] {
   const count = (repo: string) => jobs.filter((j) => j.repo === repo).length;
   const registered = registry.map((r) => ({ repo: r.repo, name: displayName(r), jobs: count(r.repo) }));
   const others = [...new Set(jobs.map((j) => j.repo))].filter((repo) => !registry.some((r) => r.repo === repo)).map((repo) => ({ repo, name: repoName(repo), jobs: count(repo) }));

@@ -3,7 +3,7 @@
 import { SparklesIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { JobRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { parseAssessment } from "@/lib/assessment";
 import { playgroundUrl } from "@/lib/playground";
 import { cn } from "@/lib/utils";
@@ -17,7 +17,7 @@ type View = "closed" | "inline" | "full";
  * playground both are null. The viewer is a sandboxed iframe (the route also serves it under
  * `sandbox allow-scripts`), so the agent's HTML runs in an opaque origin with no reach into the panel.
  */
-export function usePlayground(job: JobRow | undefined) {
+export function usePlayground(job: PanelJobRow | undefined) {
   const playground = job && parseAssessment(job.merge_assessment)?.playground;
   const src = playground && job ? playgroundUrl(job.key, job.assessment_event_id) : null;
   // Keyed by the URL, so another job or a newer report starts closed.

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { memo, startTransition, Suspense, use, useMemo, useOptimistic, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
-import type { AgentRow, AuditRow, BacklogIssueRow, DigestRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RepoSettingsRow, RunRow, SpendSliceRow } from "@/db/schema";
+import type { AgentRow, AuditRow, BacklogIssueRow, DigestRow, EventRow, JobEvidenceRow, MachineRow, RepoSettingsRow, RunRow, SpendSliceRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import type { PanelRepo } from "@/lib/panel-repos";
 import { Board } from "./board";
 import { matchesFilter, panelCards, type JobFilter } from "./cards";
@@ -29,6 +30,7 @@ import { RunDetail } from "./run-detail";
 import { RunDetailSkeleton } from "./skeletons";
 import { worstFeed, type FeedHealth } from "./feed-recovery";
 import { usePanelRepos } from "./repo-feed";
+import { useAgents, useBacklog, useJobs, useMachines, useRuns } from "./feeds";
 import { useFeed, type Feed } from "./sealed";
 import { PanelFooter, PanelHeader, type KeyHint } from "./panel-header";
 import { RepoSelect, repoOptions, useRepoFilter, useRepoLabels } from "./repo-filter";
@@ -189,7 +191,7 @@ const LivePanelBody = memo(function LivePanelBody({
   reposHealth: FeedHealth;
   /** The inbox item open on the right, by its itemId. */
   inboxItem: string | undefined;
-  jobs: Feed<JobRow>;
+  jobs: Feed<PanelJobRow>;
   backlog: Feed<BacklogIssueRow>;
   runs: Feed<RunRow>;
   agents: Feed<AgentRow>;
@@ -202,11 +204,11 @@ const LivePanelBody = memo(function LivePanelBody({
   outsidePrs: readonly PullRequest[];
   detail: OpenRun | undefined;
 }) {
-  const { rows: jobRows, ...jobsHealth } = useFeed(jobs, "/api/live/jobs");
-  const { rows: issueRows, ...backlogHealth } = useFeed(backlog, "/api/live/backlog");
-  const { rows: runRows, ...runsHealth } = useFeed(runs, "/api/live/runs");
-  const { rows: agentRows, ...agentsHealth } = useFeed(agents, "/api/live/agents");
-  const { rows: machineRows, ...machinesHealth } = useFeed(machines, "/api/live/machines");
+  const { rows: jobRows, ...jobsHealth } = useJobs(jobs);
+  const { rows: issueRows, ...backlogHealth } = useBacklog(backlog);
+  const { rows: runRows, ...runsHealth } = useRuns(runs);
+  const { rows: agentRows, ...agentsHealth } = useAgents(agents);
+  const { rows: machineRows, ...machinesHealth } = useMachines(machines);
   const { rows: intentRows, ...intentsHealth } = useFeed(intents, "/api/live/intents");
   const { status, error } = worstFeed([jobsHealth, backlogHealth, runsHealth, agentsHealth, machinesHealth, intentsHealth, reposHealth]);
   const machineById = useMemo(() => new Map(machineRows.map((m) => [m.id, m])), [machineRows]);

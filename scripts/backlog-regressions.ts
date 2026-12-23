@@ -385,6 +385,12 @@ try {
     },
     "two runners at once converge: ready keeps its time, a new entry is stamped, a gone issue is deleted",
   );
+  const written = await db.select({ key: backlogIssues.key, at: backlogIssues.seen_at }).from(backlogIssues).where(like(backlogIssues.id, `linear:${ns}-%`));
+  assert.deepEqual(
+    Object.fromEntries(written.map((r) => [r.key, r.at.toISOString()])),
+    { "R-1": t0.toISOString(), "N-1": t1.toISOString(), "B-1": t0.toISOString(), FAILED: t0.toISOString() },
+    "only the row that changed is written, so an unchanged backlog sends the open panels nothing",
+  );
 
   failRead = true;
   await assert.rejects(refresh(t1), /Linear is down/, "a source that fails says so");

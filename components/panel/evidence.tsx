@@ -2,7 +2,8 @@
 
 import { CheckIcon, ShieldCheckIcon, ShieldAlertIcon, XIcon } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
-import type { JobEvidenceRow, JobRow } from "@/db/schema";
+import type { JobEvidenceRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { CHECK_NAME_LABELS, formatDuration, parseSummary, PRODUCER_LABELS, shortSha, type EvidenceCheck, type EvidenceLine as Line, type EvidenceSummary } from "@/lib/evidence";
 import { cn } from "@/lib/utils";
 import { jobEvidenceLine, shownDecision } from "./cards";
@@ -57,7 +58,7 @@ function provenance(row: { producer: EvidenceSummary["producer"]; source: Eviden
 }
 
 /** Run detail's evidence: every commit the job's checks ran at, newest first, with each check's output. */
-export function EvidenceSection({ feed, path, job }: { feed: Feed<JobEvidenceRow>; path: string; job: JobRow }) {
+export function EvidenceSection({ feed, path, job }: { feed: Feed<JobEvidenceRow>; path: string; job: PanelJobRow }) {
   const { rows } = useFeed(feed, path);
   const line = jobEvidenceLine(job);
   const head = shownDecision(job)?.headSha ?? null;
@@ -95,7 +96,7 @@ export function EvidenceSection({ feed, path, job }: { feed: Feed<JobEvidenceRow
 }
 
 /** The inbox's evidence: the latest commit's checks, without output, held against the PR head. */
-export function EvidenceSummaryList({ job }: { job: JobRow }) {
+export function EvidenceSummaryList({ job }: { job: PanelJobRow }) {
   const line = jobEvidenceLine(job);
   const summary = parseSummary(job.evidence);
   const current = summary?.attempt === job.attempt ? summary : null;

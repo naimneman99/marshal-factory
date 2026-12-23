@@ -8,6 +8,17 @@ import type { RunnerContext } from "./context";
 import * as ops from "./ops";
 import { keepSubscribed } from "./realtime";
 
+/** Only what the listener below reads: Realtime sends every column of a changed row, and all rows on each reconnect. */
+const watchedColumns = {
+  id: jobs.id,
+  stage: jobs.stage,
+  stage_event_id: jobs.stage_event_id,
+  synced_event_id: jobs.synced_event_id,
+  stop_event_id: jobs.stop_event_id,
+  stop_sent_to: jobs.stop_sent_to,
+  t3_thread_id: jobs.t3_thread_id,
+};
+
 /**
  * The runner's Neon Realtime subscriptions. Realtime does not promise every change, so a snapshot
  * is read as the current state: open intents are taken, and this machine's jobs whose stage has not
@@ -32,7 +43,7 @@ export function liveUpdates(ctx: RunnerContext, takeIntents: () => Promise<void>
     intentsLive.onChange((snapshot) => {
       if (snapshot.status === "live") void takeIntents();
     });
-    const jobsLive = await realtime.subscribe(db.select(getTableColumns(jobs)).from(jobs).where(eq(jobs.machine_id, ctx.machine.id)));
+    const jobsLive = await realtime.subscribe(db.select(watchedColumns).from(jobs).where(eq(jobs.machine_id, ctx.machine.id)));
     jobsLive.onChange((snapshot) => {
       if (snapshot.status !== "live") return;
       const rows = snapshot.data ?? [];

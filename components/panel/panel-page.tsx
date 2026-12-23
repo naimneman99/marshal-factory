@@ -6,14 +6,14 @@ import { PanelPageSkeleton } from "@/components/panel/skeletons";
 import { db } from "@/db/client";
 import {
   agentsOverviewQuery,
-  backlogQuery,
   jobAuditQuery,
   jobEvidenceQuery,
-  jobsQuery,
   jobStagesQuery,
   latestDigestQuery,
   load,
-  machinesQuery,
+  loadBacklog,
+  loadJobs,
+  loadMachines,
   parseJobKey,
   recentIntentsQuery,
   repoSettingsQuery,
@@ -61,11 +61,11 @@ async function Panel({ view, searchParams }: { view: PanelView; searchParams: Pr
   // Not awaited: the page streams while the run's own feeds load, and the side panel waits for them on its own.
   const detail = sessionId ? { sessionId, data: loadDetail(sessionId) } : undefined;
   const [jobs, backlog, runs, agents, machines, intents, repos, digest, jar] = await Promise.all([
-    load(jobsQuery()),
-    load(backlogQuery()),
+    loadJobs(),
+    loadBacklog(),
     load(runsQuery()),
     load(agentsOverviewQuery()),
-    load(machinesQuery()),
+    loadMachines(),
     load(recentIntentsQuery()),
     load(repoSettingsQuery()),
     view === "inbox" ? load(latestDigestQuery()) : undefined,

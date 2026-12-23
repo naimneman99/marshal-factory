@@ -3,12 +3,12 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { Backlog } from "@/components/panel/backlog";
 import { PageSkeleton, RowsSkeleton } from "@/components/panel/skeletons";
-import { backlogQuery, load, repoSettingsQuery } from "@/lib/live-queries";
+import { load, loadBacklog, repoSettingsQuery } from "@/lib/live-queries";
 import { REPO_FILTER_COOKIE, repoFilter } from "@/lib/repo-filter";
 
 async function Panel({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
-  const [{ repo }, backlog, repos, jar] = await Promise.all([searchParams, load(backlogQuery()), load(repoSettingsQuery()), cookies()]);
+  const [{ repo }, backlog, repos, jar] = await Promise.all([searchParams, loadBacklog(), load(repoSettingsQuery()), cookies()]);
   return (
     <Backlog
       backlog={backlog}
