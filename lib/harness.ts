@@ -3,7 +3,7 @@ import { z } from "zod";
 // A harness is one T3 provider instance: the agent CLI a factory thread runs on, and the models it offers.
 
 export const DEFAULT_PROVIDER = "claudeAgent";
-export const DEFAULT_MODEL = "claude-opus-5-5";
+export const DEFAULT_MODEL = "claude-opus-5-6";
 
 export const harnessSchema = z.object({
   /** The provider instance id, which `t3 thread start --provider` takes. */
