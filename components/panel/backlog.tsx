@@ -13,7 +13,8 @@ import { worstFeed, type FeedHealth } from "./feed-recovery";
 import { usePanelRepos } from "./repo-feed";
 import { PanelFooter, PanelHeader } from "./panel-header";
 import { RepoSelect, repoOptions, useRepoFilter, useRepoLabels } from "./repo-filter";
-import { useFeed, type Feed } from "./sealed";
+import { useBacklog } from "./feeds";
+import type { Feed } from "./sealed";
 
 /** Each group's dot, in the order the page shows them: what the owner can act on first. */
 const GROUPS: readonly { kind: BacklogKind | null; label: string; dot: string }[] = [
@@ -93,7 +94,7 @@ const BacklogBody = memo(function BacklogBody({
   reposHealth: FeedHealth;
   repo: string | null;
 }) {
-  const { rows, ...backlogHealth } = useFeed(backlog, "/api/live/backlog");
+  const { rows, ...backlogHealth } = useBacklog(backlog);
   const { status, error } = worstFeed([backlogHealth, reposHealth]);
   const options = useMemo(() => repoOptions(registry, rows), [registry, rows]);
   const repoLabels = useRepoLabels(options);

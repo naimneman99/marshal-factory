@@ -4,7 +4,7 @@ import { ExternalLinkIcon, PlayIcon, RotateCwIcon, SquareIcon } from "lucide-rea
 import { useState } from "react";
 import { requestReviewDemo } from "@/app/actions/demo";
 import { Button } from "@/components/ui/button";
-import type { JobRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { demoRefusal, demoSource, parseDemo, type DemoAction, type DemoTarget } from "@/lib/demo";
 import { cn } from "@/lib/utils";
 import { Time } from "./time";
@@ -18,7 +18,7 @@ import { Time } from "./time";
  * repository's section passes target: "main" to run the default branch's head on the job's runner.
  */
 export function useTryDemo(
-  job: JobRow | undefined,
+  job: PanelJobRow | undefined,
   machineName: string | null,
   { titled = true, target = "job" }: { titled?: boolean; target?: DemoTarget } = {},
 ) {

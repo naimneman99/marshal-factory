@@ -15,7 +15,8 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/c
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import type { JobRow, MachineRow, RepoSettingsRow } from "@/db/schema";
+import type { MachineRow, RepoSettingsRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { EXECUTIONS, type Execution } from "@/lib/execution";
 import { forRepo, type MainHead, type PullRequest } from "@/lib/github-activity";
 import { EFFORT_LABELS, EFFORTS, supportsEffort, type Effort, type Harness } from "@/lib/harness";
@@ -28,6 +29,7 @@ import { RUNS_ON_LABELS } from "@/lib/ticket-overrides";
 import { cn } from "@/lib/utils";
 import { useRowKeys } from "./row-keys";
 import { worstFeed } from "./feed-recovery";
+import { useJobs, useMachines } from "./feeds";
 import { useFeed, type Feed } from "./sealed";
 import { PanelFooter, PanelHeader, type KeyHint } from "./panel-header";
 import { RepoDemoSection } from "./repo-demo";
@@ -165,7 +167,7 @@ function Detail({
   entry: Entry;
   harnesses: readonly Harness[];
   panelTakesSecrets: boolean;
-  jobs: readonly JobRow[];
+  jobs: readonly PanelJobRow[];
   machines: readonly MachineRow[];
 }) {
   const router = useRouter();
@@ -448,15 +450,15 @@ export function Repositories({
   pullRequests: readonly PullRequest[];
   machines: Feed<MachineRow>;
   /** The jobs feed, for each repo's Try demo; see repoDemo. */
-  jobs: Feed<JobRow>;
+  jobs: Feed<PanelJobRow>;
   selected: string | undefined;
   /** The panel holds a Modal token, so it takes secret values itself. */
   panelTakesSecrets: boolean;
 }) {
   const { rows: registryRows, ...registryHealth } = useFeed(registry, REPOS_PATH);
   useRefreshOnRegistryChange(registryRows);
-  const { rows, ...machinesHealth } = useFeed(machines, "/api/live/machines");
-  const { rows: jobRows, ...jobsHealth } = useFeed(jobs, "/api/live/jobs");
+  const { rows, ...machinesHealth } = useMachines(machines);
+  const { rows: jobRows, ...jobsHealth } = useJobs(jobs);
   const { status, error } = worstFeed([registryHealth, machinesHealth, jobsHealth]);
   const now = useNow(CLOCK_TICK_MS) ?? 0;
   const harnesses = useMemo(() => (reportedHarnesses(rows, now) ?? []).filter((h) => h.enabled), [rows, now]);

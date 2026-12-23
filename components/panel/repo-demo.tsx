@@ -3,7 +3,8 @@
 import { ExternalLinkIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
-import type { JobRow, MachineRow, RepoSettingsRow } from "@/db/schema";
+import type { MachineRow, RepoSettingsRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { parseDemo, repoDemo, type DemoRecord } from "@/lib/demo";
 import type { MainHead, PullRequest, PullRequestState } from "@/lib/github-activity";
 import { parseDetail } from "@/lib/onboarding";
@@ -42,7 +43,7 @@ const PR_STATE: Record<PullRequestState, { label: string; dot: string }> = {
 };
 
 /** The newest PR to show: GitHub's, which includes PRs opened outside the factory, else the factory's own. */
-function newestPr(lastPr: PullRequest | undefined, jobs: readonly JobRow[], fromJobs: JobRow | undefined) {
+function newestPr(lastPr: PullRequest | undefined, jobs: readonly PanelJobRow[], fromJobs: PanelJobRow | undefined) {
   if (lastPr) {
     const job = lastPr.factory ? jobs.find((j) => j.pr_url === lastPr.url) : undefined;
     const stage = job ? { ...STAGE_META[job.stage], at: job.stage_at } : { ...PR_STATE[lastPr.state], at: lastPr.at };
@@ -72,7 +73,7 @@ export function RepoDemoSection({
   lastPr,
 }: {
   row: RepoSettingsRow;
-  jobs: readonly JobRow[];
+  jobs: readonly PanelJobRow[];
   machines: readonly MachineRow[];
   /** The default branch's newest head GitHub reported. */
   head: MainHead | undefined;

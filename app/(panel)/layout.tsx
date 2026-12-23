@@ -5,15 +5,15 @@ import { InboxCount } from "@/components/panel/inbox-count";
 import { COLLAPSED_COOKIE, PanelShell } from "@/components/panel/panel-shell";
 import { RealtimeRoot } from "@/components/panel/realtime-root";
 import { ServiceWorker } from "@/components/panel/service-worker";
-import { backlogQuery, jobsQuery, load, machinesQuery } from "@/lib/live-queries";
+import { loadBacklog, loadJobs, loadMachines } from "@/lib/live-queries";
 
 async function LiveInboxCount() {
-  const [jobs, backlog] = await Promise.all([load(jobsQuery()), load(backlogQuery())]);
+  const [jobs, backlog] = await Promise.all([loadJobs(), loadBacklog()]);
   return <InboxCount jobs={jobs} backlog={backlog} />;
 }
 
 async function LiveActivityBar() {
-  return <ActivityBar machines={await load(machinesQuery())} />;
+  return <ActivityBar machines={await loadMachines()} />;
 }
 
 export default async function PanelLayout({ children }: LayoutProps<"/">) {

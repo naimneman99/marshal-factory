@@ -603,6 +603,7 @@ export const backlogIssues = pgTable(
     responsible_id: text("responsible_id").references(() => people.id, { onDelete: "set null" }),
     /** When the issue last became ready or needed the owner first; null while it is neither. A new occurrence is a new notification. */
     kind_at: ts("kind_at"),
+    /** When a refresh last changed the row; one that finds it unchanged writes nothing. */
     seen_at: ts("seen_at").notNull(),
   },
   (t) => [index("backlog_issues_repo_idx").on(t.repo)],

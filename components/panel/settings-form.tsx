@@ -17,7 +17,8 @@ import { componentName, IMAGE_COMPONENTS, rebuildText, reportedDrift, reportedHa
 import type { NotificationsView } from "@/lib/notifications";
 import { parseRouting, ROLE_TABLE, ROLES, ROUTE_MODELS, type Role, type Route, type RouteModel, type Routing } from "@/lib/routing";
 import { NotificationsCard } from "./notifications-card";
-import { useFeed, type Feed } from "./sealed";
+import { useMachines } from "./feeds";
+import type { Feed } from "./sealed";
 import { PanelFooter, PanelHeader } from "./panel-header";
 import { SettingsSection } from "./settings-section";
 import { useAfterHydration, useNow } from "./time";
@@ -310,7 +311,7 @@ function Current({ saved, harnesses }: { saved: SettingsRow | null; harnesses: r
 
 export function SettingsForm({ machines, saved, notifications }: { machines: Feed<MachineRow>; saved: SettingsRow | null; notifications: NotificationsView }) {
   const router = useRouter();
-  const { rows, status, error } = useFeed(machines, "/api/live/machines");
+  const { rows, status, error } = useMachines(machines);
   const now = useNow(CLOCK_TICK_MS);
   const reported = reportedHarnesses(rows, now ?? 0);
   const harnesses = reported?.filter((h) => h.enabled) ?? [];

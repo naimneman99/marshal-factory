@@ -10,7 +10,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { BacklogIssueRow, DigestRow, JobRow } from "@/db/schema";
+import type { BacklogIssueRow, DigestRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { parseAssessment } from "@/lib/assessment";
 import { INBOX_LABELS, inboxItems, inboxReason, itemHref, itemId, type InboxItem, type InboxKind, type IssueItem, type JobItem } from "@/lib/inbox";
 import { stopLine, stopView } from "@/lib/stop";
@@ -43,8 +44,8 @@ const KIND_DOT: Record<InboxKind, string> = {
   needs_you: "bg-info",
 };
 
-type Item = InboxItem<JobRow, BacklogIssueRow>;
-type JobEntry = JobItem<JobRow>;
+type Item = InboxItem<PanelJobRow, BacklogIssueRow>;
+type JobEntry = JobItem<PanelJobRow>;
 type IssueEntry = IssueItem<BacklogIssueRow>;
 
 function Row({
@@ -169,7 +170,7 @@ function Why({ item }: { item: JobEntry }) {
   }
 }
 
-function Assessment({ job }: { job: JobRow }) {
+function Assessment({ job }: { job: PanelJobRow }) {
   const assessment = parseAssessment(job.merge_assessment);
   if (!assessment) return null;
   return (
@@ -203,7 +204,7 @@ function Assessment({ job }: { job: JobRow }) {
 type Loaded = { kind: "loading" } | { kind: "ready"; review: ReviewSummary | null } | { kind: "failed"; message: string };
 
 /** The PR's files and Bugbot's findings, read on the server so the browser never calls GitHub. */
-function useReview(job: JobRow, wanted: boolean) {
+function useReview(job: PanelJobRow, wanted: boolean) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const head = job.stage_event_id;
   useEffect(() => {
@@ -444,7 +445,7 @@ export function Inbox({
 }: {
   /** The latest digest, shown as one card above the items. */
   digest: Feed<DigestRow>;
-  jobs: readonly JobRow[];
+  jobs: readonly PanelJobRow[];
   /** Backlog issues; those ready to start or needing the owner first are items. */
   issues: readonly BacklogIssueRow[];
   cards: readonly BoardCard[];

@@ -8,7 +8,8 @@ import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } f
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import type { AgentRow, AuditRow, EventRow, JobEvidenceRow, JobRow, MachineRow, RunRow, SpendSliceRow } from "@/db/schema";
+import type { AgentRow, AuditRow, EventRow, JobEvidenceRow, MachineRow, RunRow, SpendSliceRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { sandboxState } from "@/lib/execution";
 import { harnessLabel, type Harness } from "@/lib/harness";
 import { inboxKind } from "@/lib/inbox";
@@ -41,7 +42,7 @@ import { STAGE_META } from "./stages";
 import { ATTENTION, StatusDot } from "./status-dot";
 
 /** The job's audit feed, read once for both the sandbox's last login check and the audit log. */
-function JobRecords({ feed, path, job }: { feed: Feed<AuditRow>; path: string; job: JobRow | undefined }) {
+function JobRecords({ feed, path, job }: { feed: Feed<AuditRow>; path: string; job: PanelJobRow | undefined }) {
   const { rows } = useFeed(feed, path);
   return (
     <>
@@ -52,7 +53,7 @@ function JobRecords({ feed, path, job }: { feed: Feed<AuditRow>; path: string; j
 }
 
 /** What the ticket's override labels chose for this attempt, and what the runner did instead where it could not. */
-function TicketOverrides({ job, harnesses }: { job: JobRow; harnesses: readonly Harness[] }) {
+function TicketOverrides({ job, harnesses }: { job: PanelJobRow; harnesses: readonly Harness[] }) {
   const ticket = ticketRecordSchema.safeParse(job.ticket_overrides).data;
   if (!ticket) return null;
   const provider = ticket.provider;
@@ -73,7 +74,7 @@ function TicketOverrides({ job, harnesses }: { job: JobRow; harnesses: readonly 
 }
 
 /** The model and effort each role's subagents were routed to when this attempt launched; nothing for a launch before routing was kept. */
-function LaunchRouting({ job }: { job: JobRow }) {
+function LaunchRouting({ job }: { job: PanelJobRow }) {
   const routing = job.routing;
   if (!routing) return null;
   return (
@@ -142,7 +143,7 @@ function ActionsMenu({
 }
 
 /** A job's menu: its sandbox pairs with T3 through a dialog that outlives the menu. */
-function JobActions({ job, source, sandboxed, t3Link }: { job: JobRow; source: MenuLink | null; sandboxed: boolean; t3Link: MenuLink | null }) {
+function JobActions({ job, source, sandboxed, t3Link }: { job: PanelJobRow; source: MenuLink | null; sandboxed: boolean; t3Link: MenuLink | null }) {
   const pairing = useSandboxT3(job.id);
   const archive = useArchiveAction(job);
   return (
@@ -160,7 +161,7 @@ const STOP_BOX = {
 } as const;
 
 /** Where the job's stop is: what the runner last did, why it counts as stopped, or why it could not tell. */
-function StopBanner({ job, t3Href }: { job: JobRow; t3Href: string | null }) {
+function StopBanner({ job, t3Href }: { job: PanelJobRow; t3Href: string | null }) {
   const sandboxed = runsOn(job)?.kind === "modal";
   const view = stopView(job.stop, sandboxed);
   const stop = parseStop(job.stop);
@@ -219,7 +220,7 @@ export function RunDetail({
   evidence: { feed: Feed<JobEvidenceRow>; path: string } | undefined;
   jobSpend: { usd: number; attempt: number } | undefined;
   stagesPath: string;
-  job: JobRow | undefined;
+  job: PanelJobRow | undefined;
   machine: MachineRow | undefined;
   run: RunRow;
   agents: Feed<AgentRow>;

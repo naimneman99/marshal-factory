@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Separator } from "@/components/ui/separator";
-import type { AuditRow, JobRow } from "@/db/schema";
+import type { AuditRow } from "@/db/schema";
+import type { PanelJobRow } from "@/lib/panel-jobs";
 import { sandboxState } from "@/lib/execution";
 import { SandboxBadge } from "./run-card";
 import { Time } from "./time";
@@ -17,7 +18,7 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Where a sandboxed job runs: no ids beyond the sandbox's, and no credentials. */
-export function SandboxSection({ job, audit }: { job: JobRow; audit: readonly AuditRow[] }) {
+export function SandboxSection({ job, audit }: { job: PanelJobRow; audit: readonly AuditRow[] }) {
   const state = sandboxState(job);
   if (!state) return null;
   const loginFailure = audit.find((row) => row.action === "sandbox_login_failed");

@@ -6,7 +6,8 @@ import type { MachineRow } from "@/db/schema";
 import { runnerState, type ActivityLine, type RunnerState } from "@/lib/activity";
 import { parseHeartbeat, UNKNOWN } from "@/lib/machine";
 import { cn } from "@/lib/utils";
-import { useFeed, type Feed } from "./sealed";
+import { useMachines } from "./feeds";
+import type { Feed } from "./sealed";
 import { useNow } from "./time";
 
 type Runner = { id: string; name: string; state: RunnerState; lines: ActivityLine[] };
@@ -80,7 +81,7 @@ function Log({ runners, named }: { runners: Runner[]; named: boolean }) {
 
 /** The left of the status bar: what each runner is doing, which opens their last steps in a drawer. */
 export function ActivityBar({ machines }: { machines: Feed<MachineRow> }) {
-  const { rows } = useFeed(machines, "/api/live/machines");
+  const { rows } = useMachines(machines);
   const now = useNow(1_000);
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<string | null>(null);

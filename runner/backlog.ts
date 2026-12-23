@@ -66,10 +66,17 @@ async function writeRows(source: JobSource, rows: readonly Routed[], now: Date) 
     });
     if (values.length > 0) {
       const columns = Object.keys(values[0]!).filter((column) => column !== "id");
+      // A row nothing changed on is left alone: rewriting it would send it to every open panel, each tick.
+      const compared = columns.filter((column) => column !== "seen_at");
+      const row = (of: string) => sql.raw(`(${compared.map((column) => `${of}.${column}`).join(", ")})`);
       await tx
         .insert(backlogIssues)
         .values(values)
-        .onConflictDoUpdate({ target: backlogIssues.id, set: Object.fromEntries(columns.map((column) => [column, sql.raw(`excluded.${column}`)])) });
+        .onConflictDoUpdate({
+          target: backlogIssues.id,
+          set: Object.fromEntries(columns.map((column) => [column, sql.raw(`excluded.${column}`)])),
+          setWhere: sql`${row("backlog_issues")} is distinct from ${row("excluded")}`,
+        });
     }
     const seen = values.map((v) => v.id);
     await tx.delete(backlogIssues).where(and(eq(backlogIssues.source, source), seen.length > 0 ? notInArray(backlogIssues.id, seen) : undefined));
