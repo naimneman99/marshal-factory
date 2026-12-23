@@ -90,6 +90,8 @@ export const factorySchema = z
     digestHours: z.array(z.number().int().min(0).max(23)).default([9, 17]),
     /** How often the runner's timer runs the watchdog and usage reconcile. */
     tickSeconds: z.number().positive().default(90),
+    /** How often it runs instead while there is nothing to watch, which lets a serverless database sleep; at or below tickSeconds it never slows down. See runner/cadence.ts. */
+    idleTickSeconds: z.number().positive().default(900),
     /** The email of the person this runner works for: it launches their assigned tickets and unassigned ones. Without it, only unassigned ones. See runner/person.ts. */
     person: z.email().optional(),
     /** Overrides this machine's hardware id (IOPlatformUUID on macOS, /etc/machine-id on Linux) as its id in the machines table, so test runners keep their own row. */

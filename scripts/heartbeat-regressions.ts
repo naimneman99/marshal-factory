@@ -89,8 +89,8 @@ assert.deepEqual(await readProjects({ statePath: missing, repos: [], probe: asyn
 
 assert.deepEqual(
   parseHeartbeat({ cpu: { load1: 1, cores: 8 }, memory: { usedBytes: -1 }, disk: { freeBytes: 1, totalBytes: 2 }, capacity: "unknown" }),
-  { cpu: { load1: 1, cores: 8 }, memory: "unknown", disk: { freeBytes: 1, totalBytes: 2 }, capacity: "unknown", version: "unknown", planUsage: "unknown" },
-  "a bad field is unknown on its own, the others still show, and a runner that reports no version or plan usage shows them as unknown",
+  { cpu: { load1: 1, cores: 8 }, memory: "unknown", disk: { freeBytes: 1, totalBytes: 2 }, capacity: "unknown", version: "unknown", planUsage: "unknown", tickSeconds: "unknown" },
+  "a bad field is unknown on its own, the others still show, and a runner that reports no version, plan usage or tick shows them as unknown",
 );
 assert.equal(parseHeartbeat(null), null, "no heartbeat at all");
 
@@ -134,8 +134,13 @@ assert.deepEqual(
 );
 
 const at = new Date("2026-10-24T12:00:00Z");
-assert.equal(isOnline(new Date(at.getTime() - 269_000), at.getTime()), true, "269 s ago is online");
-assert.equal(isOnline(new Date(at.getTime() - 271_000), at.getTime()), false, "271 s ago is offline");
+const seenAgo = (ms: number, heartbeat?: unknown) => ({ last_seen_at: new Date(at.getTime() - ms), heartbeat });
+assert.equal(isOnline(seenAgo(269_000), at.getTime()), true, "269 s ago is online");
+assert.equal(isOnline(seenAgo(271_000), at.getTime()), false, "271 s ago is offline");
+const beating = (tickSeconds: number) => ({ cpu: "unknown", memory: "unknown", disk: "unknown", capacity: "unknown", version: "unknown", planUsage: "unknown", tickSeconds });
+assert.equal(isOnline(seenAgo(271_000, beating(90)), at.getTime()), false, "the short tick keeps the same window");
+assert.equal(isOnline(seenAgo(929_000, beating(900)), at.getTime()), true, "an idle runner is online until its next beat is due");
+assert.equal(isOnline(seenAgo(931_000, beating(900)), at.getTime()), false, "and offline once it misses it");
 
 const machine = { id: `heartbeat-regress-${Date.now()}`, name: "Test Mac", idFrom: "config" as const };
 const ok = {

@@ -108,7 +108,7 @@ const settle = <T>(collect: () => Promise<T>) => collect().catch((): typeof UNKN
 export function systemCollectors(
   capacity: () => Promise<Heartbeat["capacity"]>,
   version: () => Promise<Heartbeat["version"]>,
-  tickSeconds: number,
+  tickSeconds: () => number,
 ): HeartbeatCollectors {
   const linux = process.platform === "linux";
   return {
@@ -119,7 +119,7 @@ export function systemCollectors(
     capacity,
     version,
     planUsage: planUsageCollector(),
-    tickSeconds: async () => tickSeconds,
+    tickSeconds: async () => tickSeconds(),
   };
 }
 

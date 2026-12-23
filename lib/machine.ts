@@ -151,17 +151,30 @@ export const parseInventory = (value: unknown): Inventory | null => {
 
 export const ONLINE_WINDOW_MS = 270_000;
 
-export const isOnline = (lastSeenAt: Date, now: number) => now - lastSeenAt.getTime() <= ONLINE_WINDOW_MS;
+/** How far past its reported tick a runner may be before it reads offline. */
+export const TICK_GRACE_MS = 30_000;
+
+type Seen = { last_seen_at: Date; heartbeat?: unknown };
+
+/** The wait until the machine's next heartbeat, as its last one reported; null from a runner that reports none. */
+export function reportedTickMs({ heartbeat }: Pick<Seen, "heartbeat">) {
+  const tick = parseHeartbeat(heartbeat)?.tickSeconds;
+  return tick === undefined || tick === UNKNOWN ? null : tick * 1000;
+}
+
+/** An idle runner beats less often (runner/cadence.ts), so its window follows the tick it reported. */
+export const isOnline = (machine: Seen, now: number) =>
+  now - machine.last_seen_at.getTime() <= Math.max(ONLINE_WINDOW_MS, (reportedTickMs(machine) ?? 0) + TICK_GRACE_MS);
 
 /**
  * Every harness the machines report, one per provider id. Each id takes its entry from an online
  * machine over an offline one, and an enabled entry over a disabled one. Null when no machine has
  * reported its harnesses yet.
  */
-export function reportedHarnesses(machines: readonly { last_seen_at: Date; inventory: unknown }[], now: number): Harness[] | null {
+export function reportedHarnesses(machines: readonly (Seen & { inventory: unknown })[], now: number): Harness[] | null {
   const lists = machines.flatMap((m) => {
     const harnesses = parseInventory(m.inventory)?.harnesses;
-    return Array.isArray(harnesses) ? [{ online: isOnline(m.last_seen_at, now), harnesses }] : [];
+    return Array.isArray(harnesses) ? [{ online: isOnline(m, now), harnesses }] : [];
   });
   if (lists.length === 0) return null;
   const best = new Map<string, { harness: Harness; rank: number }>();
@@ -184,10 +197,10 @@ export const imageOutdated = (readiness: SandboxReadiness) => reportedDrift(read
 export const sandboxLogin = (readiness: SandboxReadiness) => readiness.claude || readiness.codexSlots > 0;
 
 /** The most ready sandbox report among online machines; null when none reports one. */
-export function reportedSandbox(machines: readonly { last_seen_at: Date; inventory: unknown }[], now: number): SandboxReadiness | null {
+export function reportedSandbox(machines: readonly (Seen & { inventory: unknown })[], now: number): SandboxReadiness | null {
   const reports = machines.flatMap((m) => {
     const sandbox = parseInventory(m.inventory)?.sandbox;
-    return isOnline(m.last_seen_at, now) && sandbox && sandbox !== UNKNOWN ? [sandbox] : [];
+    return isOnline(m, now) && sandbox && sandbox !== UNKNOWN ? [sandbox] : [];
   });
   const score = (r: SandboxReadiness) =>
     Number(r.modal) + Number(sandboxLogin(r)) + Number(r.image && !imageOutdated(r)) + (Number(r.claude) + Number(r.codexSlots > 0)) / 4;
@@ -198,10 +211,10 @@ export function reportedSandbox(machines: readonly { last_seen_at: Date; invento
 export type PushReadiness = { publicKeys: string[] };
 
 /** Web Push as the online machines report it; configured when any has the keys. Null when none reports it. */
-export function reportedPush(machines: readonly { last_seen_at: Date; inventory: unknown }[], now: number): PushReadiness | null {
+export function reportedPush(machines: readonly (Seen & { inventory: unknown })[], now: number): PushReadiness | null {
   const reports = machines.flatMap((m) => {
     const push = parseInventory(m.inventory)?.push;
-    return isOnline(m.last_seen_at, now) && push && push !== UNKNOWN ? [push] : [];
+    return isOnline(m, now) && push && push !== UNKNOWN ? [push] : [];
   });
   if (reports.length === 0) return null;
   return { publicKeys: [...new Set(reports.flatMap((r) => (r.publicKey ? [r.publicKey] : [])))] };

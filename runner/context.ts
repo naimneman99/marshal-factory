@@ -1,6 +1,8 @@
 import { activityWriter } from "../lib/activity";
 import { errorDetail } from "../lib/error-detail";
 import * as ops from "./ops";
+import { tickTimer } from "../lib/tick-timer";
+import { nothingToWatch } from "./cadence";
 import { createBeat, inventoryCollectors, runnerVersion, systemCollectors, thisMachine, writeActivity } from "./heartbeat";
 import { launchQueued } from "./launch";
 import { pushFromEnv } from "./notify";
@@ -61,12 +63,20 @@ export async function createContext(log: Log) {
     now: Date.now,
   });
 
+  const { tickSeconds, idleTickSeconds } = ops.config.factory;
+  const timer = tickTimer({
+    idle: nothingToWatch,
+    activeMs: tickSeconds * 1000,
+    idleMs: idleTickSeconds * 1000,
+    onError: (error) => log("cadence:error", errorDetail(error)),
+  });
+
   const beat = createBeat({
     machine,
     heartbeatCollectors: systemCollectors(async () => ({
       max: ops.config.factory.maxInFlight,
       inFlight: await ops.machineInFlight(machine.id),
-    }), async () => version.report(), ops.config.factory.tickSeconds),
+    }), async () => version.report(), () => timer.everyMs() / 1000),
     inventoryCollectors: inventoryCollectors(),
     inventoryMs: ops.config.factory.inventoryMinutes * 60_000,
     log,
@@ -85,6 +95,7 @@ export async function createContext(log: Log) {
     launchAndAnnounce,
     recheck,
     beat,
+    timer,
     /** Whether this runner holds the VAPID keys, which decides who takes a push-routed intent. */
     hasPush: () => pushFromEnv() !== null,
   };

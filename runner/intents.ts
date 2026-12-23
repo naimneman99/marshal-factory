@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { db } from "../db/client";
 import { intentReceipts, intents, jobs, type IntentRow } from "../db/schema";
 import { INTENT_KINDS, isIntentKind, type IntentKind, type IntentRoute } from "../lib/intent-kinds";
-import { ONLINE_WINDOW_MS } from "../lib/machine";
+import { ONLINE_WINDOW_MS, TICK_GRACE_MS } from "../lib/machine";
 import type { RunnerContext } from "./context";
 import { errorDetail } from "../lib/error-detail";
 
@@ -128,9 +128,11 @@ export async function recordReceipt(id: string, machineId: string, result: unkno
 /** Closes a broadcast once no online machine is missing a receipt, or once it is too old to matter. */
 export async function closeBroadcast(id: string) {
   const receipts = sql`(select count(*) from intent_receipts r where r.intent_id = ${id})`;
+  // isOnline as SQL: the window follows the tick the machine reported, when it reported one.
+  const online = sql`case when jsonb_typeof(m.heartbeat->'tickSeconds') = 'number' then (m.heartbeat->>'tickSeconds')::float8 + ${TICK_GRACE_MS / 1000} else 0 end`;
   const missing = sql`exists (
     select 1 from machines m
-    where m.last_seen_at > now() - make_interval(secs => ${ONLINE_WINDOW_MS / 1000})
+    where m.last_seen_at > now() - make_interval(secs => greatest(${ONLINE_WINDOW_MS / 1000}, ${online}))
       and not exists (select 1 from intent_receipts r where r.intent_id = ${id} and r.machine_id = m.id)
   )`;
   await db

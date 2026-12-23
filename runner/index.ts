@@ -58,7 +58,19 @@ if (process.argv.includes("--once")) {
 
 log("start", { pid: process.pid, tickSeconds: ops.config.factory.tickSeconds, machine: ctx.machine });
 await beat({ inventory: false });
-setInterval(() => void beat(), ops.config.factory.tickSeconds * 1000);
+// Started here so the runner keeps beating through a long startup; the ticks begin once it is done.
+let started = false;
+ctx.timer.start(async () => {
+  // Beside the queue, so a long step never makes the runner read offline.
+  void beat();
+  if (!started) return;
+  // Each step is its own queue step, so an owner's intent waits for one step, not the whole tick.
+  const tick = runner.tick.queued(serial).then(({ results, stepsMs, ms, waitMs }) => log("tick", { ms, waitMs, result: results, stepsMs }));
+  const passes = runner.queuePasses("tick");
+  // Intents the subscription may not have delivered.
+  void runner.takeIntents();
+  await Promise.all([tick, passes]);
+});
 await person();
 // Before the first claim, so a fresh install has its checkouts registered and a default repo.
 await serial("registry", ops.registerCheckouts);
@@ -66,17 +78,13 @@ await serial("reconcile", startupReconcile);
 void beat();
 await runner.takeIntents();
 
-const realtime = liveUpdates(ctx, runner.takeIntents);
+const realtime = liveUpdates(ctx, () => {
+  ctx.timer.soon();
+  return runner.takeIntents();
+});
 await realtime.start();
 void runner.queuePasses("start");
-
-setInterval(() => {
-  // Each step is its own queue step, so an owner's intent waits for one step, not the whole tick.
-  void runner.tick.queued(serial).then(({ results, stepsMs, ms, waitMs }) => log("tick", { ms, waitMs, result: results, stepsMs }));
-  void runner.queuePasses("tick");
-  // Intents the subscription may not have delivered.
-  void runner.takeIntents();
-}, ops.config.factory.tickSeconds * 1000);
+started = true;
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.once(signal, () => {
