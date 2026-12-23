@@ -218,7 +218,7 @@ function Facts({ machine, heartbeat, inventory }: { machine: MachineRow; heartbe
 function MachineSection({ machine, now }: { machine: MachineRow; now: number | null }) {
   const heartbeat = parseHeartbeat(machine.heartbeat);
   const inventory = parseInventory(machine.inventory);
-  const online = now === null ? null : isOnline(machine.last_seen_at, now);
+  const online = now === null ? null : isOnline(machine, now);
   return (
     <section aria-label={machine.name} className="flex flex-col gap-4 py-6 first:pt-0 last:pb-0">
       <header className="flex flex-col gap-1.5">
@@ -253,14 +253,14 @@ export function Machines({ machines }: { machines: Feed<MachineRow> }) {
   const { rows, status, error } = useFeed(machines, "/api/live/machines");
   const now = useNow(CLOCK_TICK_MS);
   const onlineMachines =
-    now === null ? null : rows.filter((m) => isOnline(m.last_seen_at, now)).length;
+    now === null ? null : rows.filter((m) => isOnline(m, now)).length;
   // Online machines first, then the most recently seen.
   const sorted =
     now === null
       ? rows
       : [...rows].sort(
           (a, b) =>
-            Number(isOnline(b.last_seen_at, now)) - Number(isOnline(a.last_seen_at, now)) || b.last_seen_at.getTime() - a.last_seen_at.getTime(),
+            Number(isOnline(b, now)) - Number(isOnline(a, now)) || b.last_seen_at.getTime() - a.last_seen_at.getTime(),
         );
 
   return (

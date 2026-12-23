@@ -21,6 +21,7 @@ const DB_FREE = [
   "settle-pooled-regressions.ts",
   "smoke-regressions.ts",
   "queue-regressions.ts",
+  "tick-timer-regressions.ts",
 ];
 
 const env = { ...process.env };
